@@ -133,6 +133,13 @@ interface SegmentHit {
   t: number; // Parameter along the segment (0-1)
 }
 
+/** Keep additive selection consistent with the Selection tool across platforms. */
+function isAdditiveSelection(
+  event: Pick<CanvasPointerEvent, 'shiftKey' | 'ctrlKey' | 'metaKey'>
+): boolean {
+  return event.shiftKey || event.ctrlKey || event.metaKey;
+}
+
 type Hit = PointHit | HandleHit | SegmentHit | null;
 
 interface SelectedPoint {
@@ -262,8 +269,8 @@ export class DirectSelectionTool extends BaseTool {
     if (pointHit) {
       const isAlreadySelected = this.isPointSelected(pointHit.nodeId, pointHit.pointIndex);
 
-      if (event.shiftKey) {
-        // Shift+click: toggle selection
+      if (isAdditiveSelection(event)) {
+        // Shift/Ctrl/Cmd+click: toggle point selection
         if (isAlreadySelected) {
           this.deselectPoint(pointHit.nodeId, pointHit.pointIndex);
           // Don't start dragging if we just deselected
@@ -340,7 +347,7 @@ export class DirectSelectionTool extends BaseTool {
         start: allPts[segmentHit.segmentIndex]!,
         end: allPts[endIndex]!,
         frame: this.pointFrames(node)(segmentHit.segmentIndex),
-        shiftKey: event.shiftKey,
+        shiftKey: isAdditiveSelection(event),
       };
       this.rememberPoints(node);
       this.dragMode = 'bending-segment';
@@ -353,7 +360,7 @@ export class DirectSelectionTool extends BaseTool {
     // click picks a layer (handled on release, once it's clearly a click)
     this.dragMode = 'marquee';
     this.marqueeRect = null;
-    this.marqueeAdditive = event.shiftKey;
+    this.marqueeAdditive = isAdditiveSelection(event);
     this.state.isDragging = true;
   }
 

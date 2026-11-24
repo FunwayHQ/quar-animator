@@ -272,6 +272,25 @@ describe('DirectSelectionTool', () => {
       expect(tool.getSelectedPoints().length).toBe(0);
     });
 
+    it('supports Ctrl/Cmd additive point selection like the Selection tool', () => {
+      const path = createTestPath(context, [createPoint(0, 0), createPoint(100, 0)]);
+
+      tool.onPointerDown(createMockPointerEvent({ worldPosition: { x: 0, y: 0 }, button: 0 }));
+      tool.onPointerUp(createMockPointerEvent({ worldPosition: { x: 0, y: 0 } }));
+
+      tool.onPointerDown(
+        createMockPointerEvent({ worldPosition: { x: 100, y: 0 }, button: 0, metaKey: true })
+      );
+      tool.onPointerUp(
+        createMockPointerEvent({ worldPosition: { x: 100, y: 0 }, metaKey: true })
+      );
+
+      expect(tool.getSelectedPoints()).toEqual([
+        { nodeId: path.id, pointIndex: 0 },
+        { nodeId: path.id, pointIndex: 1 },
+      ]);
+    });
+
     it('should replace selection when clicking different point without shift', () => {
       const path = createTestPath(context, [
         createPoint(0, 0),
