@@ -22,6 +22,7 @@ import { vec2, mat3 } from '../math';
 import { tessellatePathToVertices, createPolygonPath } from '../path/pathUtils';
 import { generateBrushOutline, cornerPoint } from '../path/brushOutline';
 import { transformContour } from '../path/pathEditing';
+import { getNodeLocalBounds, transformBoundsToWorld } from '../selection/localBounds';
 import { nodeToPolygon, performBoolean, polygonToContours } from '../boolean/booleanOps';
 import type { MultiPolygon, Polygon, Ring } from 'polygon-clipping';
 
@@ -267,76 +268,17 @@ export class EraserTool extends BaseTool {
   }
 
   /**
-   * Compute AABB of a node in world space for quick rejection.
+   * The box a node covers on the page: its curves and every contour, as the
+   * selection measures it (not just its main contour's points).
    */
   private computeNodeWorldAABB(
     node: Node,
     worldMatrix: import('@quar/types').Matrix3
   ): { minX: number; minY: number; maxX: number; maxY: number } | null {
-    // Get local-space corners based on node type
-    let corners: Vector2[];
-
-    if (node.type === 'rectangle') {
-      const hw = node.width / 2;
-      const hh = node.height / 2;
-      corners = [
-        { x: -hw, y: -hh },
-        { x: hw, y: -hh },
-        { x: hw, y: hh },
-        { x: -hw, y: hh },
-      ];
-    } else if (node.type === 'ellipse') {
-      const n = node;
-      corners = [
-        { x: -n.radiusX, y: -n.radiusY },
-        { x: n.radiusX, y: -n.radiusY },
-        { x: n.radiusX, y: n.radiusY },
-        { x: -n.radiusX, y: n.radiusY },
-      ];
-    } else if (node.type === 'polygon') {
-      const n = node;
-      corners = [
-        { x: -n.radius, y: -n.radius },
-        { x: n.radius, y: -n.radius },
-        { x: n.radius, y: n.radius },
-        { x: -n.radius, y: n.radius },
-      ];
-    } else if (node.type === 'path') {
-      const pathNode = node;
-      if (pathNode.points.length === 0) return null;
-      let pMinX = Infinity,
-        pMaxX = -Infinity,
-        pMinY = Infinity,
-        pMaxY = -Infinity;
-      for (const pt of pathNode.points) {
-        if (pt.position.x < pMinX) pMinX = pt.position.x;
-        if (pt.position.x > pMaxX) pMaxX = pt.position.x;
-        if (pt.position.y < pMinY) pMinY = pt.position.y;
-        if (pt.position.y > pMaxY) pMaxY = pt.position.y;
-      }
-      corners = [
-        { x: pMinX, y: pMinY },
-        { x: pMaxX, y: pMinY },
-        { x: pMaxX, y: pMaxY },
-        { x: pMinX, y: pMaxY },
-      ];
-    } else {
-      return null;
-    }
-
-    // Transform to world space
-    const worldCorners = corners.map((c) => mat3.transformPoint(worldMatrix, c));
-    let minX = Infinity,
-      maxX = -Infinity,
-      minY = Infinity,
-      maxY = -Infinity;
-    for (const c of worldCorners) {
-      if (c.x < minX) minX = c.x;
-      if (c.x > maxX) maxX = c.x;
-      if (c.y < minY) minY = c.y;
-      if (c.y > maxY) maxY = c.y;
-    }
-    return { minX, minY, maxX, maxY };
+    const local = getNodeLocalBounds(node);
+    if (!local) return null;
+    const box = transformBoundsToWorld(local, worldMatrix);
+    return { minX: box.x, minY: box.y, maxX: box.x + box.width, maxY: box.y + box.height };
   }
 
   /**

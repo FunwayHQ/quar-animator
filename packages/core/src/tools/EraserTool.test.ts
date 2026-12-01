@@ -1267,4 +1267,67 @@ describe('EraserTool', () => {
       expect(context.sceneGraph.getNode(path.id)).toBeUndefined();
     });
   });
+  describe('reaching curves and every contour (D1)', () => {
+    beforeEach(() => {
+      tool.setMode('stroke');
+      tool.setSize(4);
+    });
+
+    it('cuts a two-point lens where its curve bulges past its points', () => {
+      // Points at y 0 only; the curves bulge to y ±45
+      const lens: PathNode = {
+        ...createTestPath(0, 0, [], true),
+        points: [
+          {
+            position: { x: -50, y: 0 },
+            handleIn: { x: 0, y: -60 },
+            handleOut: { x: 0, y: 60 },
+            type: 'smooth',
+          },
+          {
+            position: { x: 50, y: 0 },
+            handleIn: { x: 0, y: 60 },
+            handleOut: { x: 0, y: -60 },
+            type: 'smooth',
+          },
+        ],
+      };
+      context.sceneGraph.addNode(lens);
+      const before = structuredClone(lens.points);
+
+      performStrokeErase({ x: -80, y: 40 }, { x: 80, y: 40 });
+
+      // The cap above y 42 is cut off as a piece of its own
+      expect(context.sceneGraph.getNodeCount()).toBe(2);
+      expect((context.sceneGraph.getNode(lens.id) as PathNode).points).not.toEqual(before);
+    });
+
+    it('cuts a contour after the first, as in outlined text', () => {
+      const letters: PathNode = {
+        ...createClosedRectPath(0, 0, 20, 20),
+        subpaths: [
+          [
+            { x: 90, y: -10 },
+            { x: 110, y: -10 },
+            { x: 110, y: 10 },
+            { x: 90, y: 10 },
+          ].map((p) => ({
+            position: p,
+            handleIn: null,
+            handleOut: null,
+            type: 'corner' as const,
+          })),
+        ],
+      };
+      context.sceneGraph.addNode(letters);
+
+      // Down through the second letter only
+      performStrokeErase({ x: 100, y: -30 }, { x: 100, y: 30 });
+
+      // The first letter, and the second's two halves: one layer still
+      const node = context.sceneGraph.getNode(letters.id) as PathNode;
+      expect(context.sceneGraph.getNodeCount()).toBe(1);
+      expect(node.subpaths).toHaveLength(2);
+    });
+  });
 });
