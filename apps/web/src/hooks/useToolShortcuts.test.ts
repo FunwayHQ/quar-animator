@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { useToolShortcuts, getToolShortcut } from './useToolShortcuts';
 import { useEditorStore, DEFAULT_FILL, DEFAULT_STROKE } from '../stores/editorStore';
+import { setCanvasTool } from '../services/canvasTool';
 
 // ============================================================================
 // Test Helpers
@@ -56,6 +57,20 @@ describe('useToolShortcuts', () => {
   // ==========================================================================
   // Basic Shortcuts
   // ==========================================================================
+
+  describe('mid-drag (T2.1)', () => {
+    it('switches no tool while the canvas tool’s gesture is live', () => {
+      useEditorStore.setState({ activeTool: 'brush' });
+      setCanvasTool({ isBusy: () => true, undoStep: () => false });
+      try {
+        renderHook(() => useToolShortcuts());
+        dispatchKeyDown('v');
+        expect(useEditorStore.getState().activeTool).toBe('brush');
+      } finally {
+        setCanvasTool(null);
+      }
+    });
+  });
 
   describe('basic shortcuts', () => {
     it('should switch to selection tool with V', () => {

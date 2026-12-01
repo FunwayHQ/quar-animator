@@ -206,7 +206,12 @@ have. A `.quar` file of up to 512 MB opens.
 - **Redo:** [[Mod+Shift+Z]] or [[Mod+Y]], or **Edit › Redo**.
 
 Undo works wherever you are in the editor, except while you're typing in a
-field: there it undoes your typing.
+field: there it undoes your typing. While you're drawing a path with the Pen,
+it takes away the path's last point. In the middle of a drag it does nothing:
+press [[Esc]] to put the drag back.
+
+Tool keys wait for the drag, too: pressing [[V]] halfway through a brush
+stroke doesn't drop the stroke.
 
 Each page keeps its own history, up to the last 50 changes. The history starts
 afresh when you open or start a project, and isn't kept when you reload.

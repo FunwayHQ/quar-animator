@@ -244,18 +244,41 @@ export class PenTool extends BaseTool {
 
       case 'Backspace':
       case 'Delete':
-        // Remove last point (back to the path being continued: leave it as it was)
-        if (this.continuing && this.currentPath.length <= this.continuing.node.points.length) {
-          this.cancelPath();
-        } else if (this.currentPath.length > 0) {
-          this.currentPath.pop();
-          if (this.currentPath.length === 0) {
-            this.cancelPath();
-          } else {
-            this.updatePreviewNode();
-          }
-        }
+        this.removeLastPoint();
         break;
+    }
+  }
+
+  /** While a point's handle is dragged out (the button held). */
+  isBusy(): boolean {
+    return this.isDraggingHandle;
+  }
+
+  /** Escape: the path being drawn goes. */
+  cancel(): boolean {
+    if (!this.isDrawing && !this.isDraggingHandle) return false;
+    this.cancelPath();
+    return true;
+  }
+
+  /** Undo while drawing takes back the last point, as Backspace does (not mid-drag). */
+  undoStep(): boolean {
+    if (!this.isDrawing || this.isDraggingHandle) return false;
+    this.removeLastPoint();
+    return true;
+  }
+
+  /** The last point goes; back to the path being continued, it's left as it was. */
+  private removeLastPoint(): void {
+    if (this.continuing && this.currentPath.length <= this.continuing.node.points.length) {
+      this.cancelPath();
+    } else if (this.currentPath.length > 0) {
+      this.currentPath.pop();
+      if (this.currentPath.length === 0) {
+        this.cancelPath();
+      } else {
+        this.updatePreviewNode();
+      }
     }
   }
 

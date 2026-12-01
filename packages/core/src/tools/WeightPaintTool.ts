@@ -128,6 +128,19 @@ export class WeightPaintTool extends BaseTool {
   onDeactivate(): void {
     this.isPainting = false;
     this.undoPushed = false;
+    this.state.isDragging = false;
+  }
+
+  isBusy(): boolean {
+    return this.isPainting;
+  }
+
+  /** Escape mid-stroke: the weights painted come back as they were, by the app's revert. */
+  cancel(): boolean {
+    if (!this.isPainting) return false;
+    if (this.undoPushed) this.context.revertChange?.();
+    this.onDeactivate();
+    return true;
   }
 
   // --------------------------------------------------------------------------

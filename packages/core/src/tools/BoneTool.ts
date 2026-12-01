@@ -160,17 +160,22 @@ export class BoneTool extends BaseTool {
 
   onKeyDown(event: KeyboardEvent): void {
     if (event.key === 'Escape') {
-      if (this.state.isDragging) {
-        // Cancel current drag
-        this.previewNode = null;
-        this.startPoint = null;
-        this.resetState();
-      }
-      // Finish chain, switch to selection
+      // Mid-drag, Escape drops the bone being drawn; another one finishes
+      // the chain and switches to the selection tool
+      if (this.cancel()) return;
       this.lastCreatedBoneId = null;
       this.chainParentId = null;
       this.context.setActiveTool('selection');
     }
+  }
+
+  /** Escape mid-drag: the bone being drawn isn't made. */
+  cancel(): boolean {
+    if (!this.state.isDragging) return false;
+    this.previewNode = null;
+    this.startPoint = null;
+    this.resetState();
+    return true;
   }
 
   // --------------------------------------------------------------------------

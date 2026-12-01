@@ -42,7 +42,9 @@ While you draw:
 - [[Alt]]-click a point of the path you're drawing to switch it between corner
   and smooth. A corner made smooth gets handles a third of the way to the
   points beside it.
-- Press [[Backspace]] or [[Delete]] to take away the last point.
+- Press [[Backspace]] or [[Delete]] to take away the last point. Undo
+  ([[Mod+Z]]) does the same while you're drawing, so it never takes back the
+  layer before the path.
 - Press [[Esc]] to throw away the path you're drawing.
 
 Choosing another tool finishes the path, open, if it has two points or more.

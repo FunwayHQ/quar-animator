@@ -10,6 +10,7 @@ import { Camera, SceneGraph } from '@quar/core';
 import { createKeyframe, createTimeline, createTrack } from '@quar/animation';
 import { toast } from '../components/common/Toast';
 import { videoLayer } from '../test/videoLayer';
+import { canvasToolBusy, undoEdit } from '../services/canvasTool';
 import type React from 'react';
 import type { Node } from '@quar/types';
 
@@ -1431,6 +1432,138 @@ describe('useCanvasTools', () => {
         .timeline?.tracks.find((t) => t.nodeId === 'line' && t.property === 'points')?.keyframes[0]
         ?.value as { closed?: boolean } | undefined;
       expect(shape?.closed).toBe(true);
+    });
+  });
+
+  describe('the tool lifecycle (T2.1)', () => {
+    beforeEach(() => {
+      useEditorStore.getState().resetProject();
+      useEditorStore.getState().clearHistory();
+    });
+    const down = (
+      result: { current: ReturnType<typeof useCanvasTools> },
+      at: { x: number; y: number }
+    ) =>
+      act(() =>
+        result.current.handlePointerDown(camera.worldToScreen(at), at, createMockPointerEvent())
+      );
+    const move = (
+      result: { current: ReturnType<typeof useCanvasTools> },
+      at: { x: number; y: number }
+    ) =>
+      act(() =>
+        result.current.handlePointerMove(camera.worldToScreen(at), at, createMockPointerEvent())
+      );
+    const up = (
+      result: { current: ReturnType<typeof useCanvasTools> },
+      at: { x: number; y: number }
+    ) =>
+      act(() =>
+        result.current.handlePointerUp(
+          camera.worldToScreen(at),
+          at,
+          createMockPointerEvent({ buttons: 0 })
+        )
+      );
+    const escape = (result: { current: ReturnType<typeof useCanvasTools> }) =>
+      act(() => result.current.handleKeyDown(createMockKeyboardEvent('Escape')));
+
+    it('drops the preview at once on Escape, not at the next pointer move', () => {
+      const { result } = renderHook(() => useCanvasTools({ camera, sceneGraph }));
+      act(() => useEditorStore.getState().setActiveTool('rectangle'));
+      down(result, { x: 0, y: 0 });
+      move(result, { x: 80, y: -60 });
+      expect(result.current.previewNode).not.toBeNull();
+
+      escape(result);
+
+      expect(result.current.previewNode).toBeNull();
+    });
+
+    it('says the tool is busy while a drag is live, for keys handled elsewhere', () => {
+      const { result } = renderHook(() => useCanvasTools({ camera, sceneGraph }));
+      act(() => useEditorStore.getState().setActiveTool('brush'));
+      expect(canvasToolBusy()).toBe(false);
+      down(result, { x: 0, y: 0 });
+      expect(canvasToolBusy()).toBe(true);
+      up(result, { x: 0, y: 0 });
+      expect(canvasToolBusy()).toBe(false);
+    });
+
+    it('takes back the Pen’s last point on undo, leaving the last edit be', () => {
+      sceneGraph.addNode({ ...videoLayer('kept'), name: 'kept' } as Node);
+      useEditorStore.getState().pushUndo(sceneGraph);
+      const { result } = renderHook(() => useCanvasTools({ camera, sceneGraph }));
+      act(() => useEditorStore.getState().setActiveTool('pen'));
+      for (const at of [
+        { x: 0, y: 0 },
+        { x: 50, y: 0 },
+        { x: 50, y: 50 },
+      ]) {
+        down(result, at);
+        up(result, at);
+      }
+      const steps = useEditorStore.getState().undoStack.length;
+
+      act(() => undoEdit(sceneGraph));
+
+      const preview = result.current.previewNode as { points: unknown[] } | null;
+      expect(preview?.points).toHaveLength(2);
+      expect(useEditorStore.getState().undoStack).toHaveLength(steps);
+      expect(sceneGraph.getNode('kept')).toBeDefined();
+    });
+
+    it('puts erased points back on Escape, with their keyframes, and leaves no undo step', () => {
+      const corner = (x: number, y: number) => ({
+        position: { x, y },
+        handleIn: null,
+        handleOut: null,
+        type: 'corner' as const,
+      });
+      sceneGraph.addNode({
+        id: 'sq',
+        name: 'sq',
+        type: 'path',
+        parent: null,
+        children: [],
+        transform: {
+          position: { x: 0, y: 0 },
+          rotation: 0,
+          scale: { x: 1, y: 1 },
+          anchor: { x: 0, y: 0 },
+          skew: { x: 0, y: 0 },
+        },
+        visible: true,
+        locked: false,
+        opacity: 1,
+        blendMode: 'normal',
+        points: [corner(0, 0), corner(100, 0), corner(100, 100), corner(0, 100)],
+        closed: true,
+        fills: [],
+        strokes: [],
+      } as never);
+      const store = useEditorStore.getState();
+      store.addKeyframeAtFrame('sq', 'points.3.position.x', 0, 0);
+      store.addKeyframeAtFrame('sq', 'points.3.position.x', 10, -20);
+      const scene = JSON.stringify(sceneGraph.getNode('sq'));
+      const tracks = JSON.stringify(useEditorStore.getState().timeline.tracks);
+      const steps = useEditorStore.getState().undoStack.length;
+
+      const { result } = renderHook(() => useCanvasTools({ camera, sceneGraph }));
+      act(() => {
+        useEditorStore.getState().setActiveTool('eraser');
+        useEditorStore.getState().setEraserMode('point');
+        useEditorStore.getState().setEraserSize(10);
+      });
+      down(result, { x: 100, y: 100 });
+      expect((sceneGraph.getNode('sq') as { points: unknown[] }).points).toHaveLength(3);
+
+      escape(result);
+      up(result, { x: 100, y: 100 });
+
+      expect(JSON.stringify(sceneGraph.getNode('sq'))).toBe(scene);
+      expect(JSON.stringify(useEditorStore.getState().timeline.tracks)).toBe(tracks);
+      expect(useEditorStore.getState().undoStack).toHaveLength(steps);
     });
   });
 });

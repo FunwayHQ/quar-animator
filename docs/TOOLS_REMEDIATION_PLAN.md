@@ -181,7 +181,7 @@ _Every drag gets one owner from press to release: it ends cleanly however the po
   - **Approach:** `apps/web/src/test/canvasHarness.ts` renders the Canvas with a scene and offers `press/move/release/click/wheel/key` at a given zoom. Core gets a `toolHarness` that drives a tool through its context.
   - The T2 tests are written with them, and the T1 tests move onto them where that helps.
 
-- [ ] **T2.1 — A tool lifecycle** [D23, D10, P5] · M · risk medium
+- [x] **T2.1 — A tool lifecycle** [D23, D10, P5] · M · risk medium
   - **Approach:**
     - `BaseTool` gains `isBusy()`, `cancel(): boolean` (true when it had something to cancel) and `undoStep(): boolean` (take back the last thing while busy, e.g. the Pen's last point).
     - `ToolManager` ignores tool-switch keys while the active tool is busy, sends Escape to `cancel()` first, and asks for a preview refresh after key events.
@@ -446,3 +446,24 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - `apps/web/src/test/pointerCapture.ts`, installed by the web test setup, gives jsdom `setPointerCapture`, `releasePointerCapture` and `hasPointerCapture`, with pending capture processed before each harness pointer event and released after up or cancel. So the canvas can be tested on today's mouse events and on T2.3's Pointer Events alike.
   - Core `packages/core/src/test/toolHarness.ts`: `toolHarness(make, {zoom})` drives a tool on a mock context, `driveTool(managerTarget(manager), camera)` a ToolManager. The events carry the zoom's screen point, buttons (1 pressed, 0 hovering), pressure, click count and a 16 ms clock.
   - The rotate tests (T1.1, T1.21) moved onto it. One of them now releases after Escape, as a real pointer must, before it turns again.
+- 2026-12-01: T2.1 — `BaseTool.isBusy()` (default `state.isDragging`), `cancel()` and `undoStep()`.
+  - Every tool cancels its gesture:
+    - the drag-to-create tools and Text drop their preview;
+    - the Brush drops its stroke, and the Eraser's stroke cuts nothing;
+    - Hand puts the view back, Selection and Direct Selection put the drag back;
+    - the Pen drops the path;
+    - Bone drops the bone being drawn (a second Escape ends the chain);
+    - Point Magnet restores the sculpt as the stroke found it.
+  - The Eraser's point mode and Weight Paint change the scene live, so they call the new `ToolContext.revertChange()`. The web restores the undo step its `onTransformStart` pushed with the store's new `revertStep` (no redo, no step left), keyframes included.
+  - Busy means a gesture is live, i.e. the button is held. A Pen between clicks isn't busy, so a tool key still switches from it.
+  - ToolManager:
+    - sends Escape to `cancel()` first;
+    - ignores tool keys while busy;
+    - adds `isBusy()`, `cancel()` and `undoStep()`.
+  - Web:
+    - `services/canvasTool.ts` lets keys handled outside the canvas reach its tool. `useToolShortcuts` ignores tool keys while it's busy.
+    - `undoEdit`/`redoEdit` serve Ctrl/Cmd+Z and Edit › Undo/Redo: the tool's own step first (the Pen's last point, P5), nothing mid-drag, else the store's undo.
+    - `useCanvasTools.refreshToolState` updates the preview, cursor, points and box after keys, undo steps and tool changes (D10).
+  - The canvas harness now focuses what a press lands on, as a browser does.
+  - Guide: getting-started (undo while drawing, tool keys mid-drag), paths, brush-and-eraser, rigging-bones, rigging-weights, shortcuts. The in-app shortcut list also changed.
+  - Left for T2.3: a press whose release never comes (a window switch mid-drag) keeps the tool busy until the next press. Until then tool keys and undo wait. T2.3's lost-pointer handling ends that.

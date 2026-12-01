@@ -732,10 +732,7 @@ export class DirectSelectionTool extends BaseTool {
         break;
 
       case 'Escape': {
-        if (this.dragMode !== 'idle') {
-          this.cancelDrag();
-          break;
-        }
+        if (this.cancel()) break;
         const groupId = this.context.getEnteredGroupId?.() ?? null;
         if (this.selectedPoints.length > 0) {
           this.clearPointSelection();
@@ -1436,6 +1433,17 @@ export class DirectSelectionTool extends BaseTool {
     // When activating, clear the point selection
     // User can click to select specific points
     this.selectedPoints = [];
+  }
+
+  isBusy(): boolean {
+    return this.dragMode !== 'idle';
+  }
+
+  /** Escape mid-drag: the points, handles or box go back (T2.1). */
+  cancel(): boolean {
+    if (this.dragMode === 'idle') return false;
+    this.cancelDrag();
+    return true;
   }
 
   onDeactivate(): void {

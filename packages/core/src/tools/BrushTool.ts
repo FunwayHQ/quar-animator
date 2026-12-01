@@ -152,11 +152,18 @@ export class BrushTool extends BaseTool {
   // --------------------------------------------------------------------------
 
   onKeyDown(event: KeyboardEvent): void {
-    if (!this.isDrawing) return;
+    if (event.key === 'Escape') this.cancel();
+  }
 
-    if (event.key === 'Escape') {
-      this.cancelStroke();
-    }
+  isBusy(): boolean {
+    return this.isDrawing;
+  }
+
+  /** Escape mid-stroke: the stroke goes. */
+  cancel(): boolean {
+    if (!this.isDrawing) return false;
+    this.cancelStroke();
+    return true;
   }
 
   // --------------------------------------------------------------------------

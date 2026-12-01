@@ -56,7 +56,8 @@ and whether you're adding or subtracting.
   make room; when you take it off, they grow to fill the gap.
 - The brush paints the shape where the bones have bent it. Pose the bones
   first, and you can see a bad bend get better as you paint.
-- Each stroke is a step you can undo with [[Mod+Z]].
+- Each stroke is a step you can undo with [[Mod+Z]]. Press [[Esc]] before you
+  let go to put the weights back as the stroke found them.
 - To stop painting, choose another tool, such as Selection ([[V]]).
 
 If no bound layer is selected, the editor says "Select a layer bound to bones

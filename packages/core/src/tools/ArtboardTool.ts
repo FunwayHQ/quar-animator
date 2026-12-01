@@ -100,11 +100,16 @@ export class ArtboardTool extends BaseTool {
   // --------------------------------------------------------------------------
 
   onKeyDown(event: KeyboardEvent): void {
-    if (event.key === 'Escape' && this.state.isDragging) {
-      this.previewNode = null;
-      this.startPoint = null;
-      this.resetState();
-    }
+    if (event.key === 'Escape') this.cancel();
+  }
+
+  /** Escape mid-drag: no artboard is made. */
+  cancel(): boolean {
+    if (!this.state.isDragging) return false;
+    this.previewNode = null;
+    this.startPoint = null;
+    this.resetState();
+    return true;
   }
 
   onDeactivate(): void {

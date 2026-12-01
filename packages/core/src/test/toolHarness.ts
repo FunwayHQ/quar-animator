@@ -13,10 +13,11 @@
  */
 
 import type { CanvasPointerEvent, Vector2 } from '@quar/types';
-import type { Camera } from '../Camera';
 import type { ToolContext } from '../tools/BaseTool';
-import type { ToolManager } from '../tools/ToolManager';
-import { createMockToolContext } from './setup';
+import { ToolManager, type ToolManagerOptions } from '../tools/ToolManager';
+import { SceneGraph } from '../SceneGraph';
+import { Camera } from '../Camera';
+import { createMockToolContext, mockDefaultFill, mockDefaultStroke } from './setup';
 
 /** What takes the events: a tool, or a ToolManager through managerTarget. */
 export interface ToolTarget {
@@ -240,4 +241,33 @@ export function toolHarness<T extends ToolTarget & { onActivate?(): void }>(
   const driver = driveTool(tool, context.camera);
   driver.view(options.zoom ?? 1, options.center);
   return Object.assign(driver, { context });
+}
+
+/** A ToolManager on a scene, camera and selection of its own, driven as the canvas drives it. */
+export function managerHarness(
+  overrides: Partial<ToolManagerOptions> = {}
+): ToolDriver<ToolTarget> & {
+  manager: ToolManager;
+  sceneGraph: SceneGraph;
+  selected: Set<string>;
+} {
+  const selected = new Set<string>();
+  const sceneGraph = overrides.sceneGraph ?? new SceneGraph();
+  const camera = overrides.camera ?? new Camera();
+  const manager = new ToolManager({
+    sceneGraph,
+    camera,
+    getSelectedIds: () => selected,
+    setSelectedIds: (ids) => {
+      selected.clear();
+      ids.forEach((id) => selected.add(id));
+    },
+    addToSelection: (id) => selected.add(id),
+    clearSelection: () => selected.clear(),
+    getDefaultFill: () => mockDefaultFill,
+    getDefaultStroke: () => mockDefaultStroke,
+    ...overrides,
+  });
+  const driver = driveTool(managerTarget(manager), camera);
+  return Object.assign(driver, { manager, sceneGraph, selected });
 }

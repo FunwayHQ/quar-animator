@@ -118,15 +118,16 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     entries: [
       key('Shift', 'Hold: a rectangle, ellipse or artboard square, or round'),
       key('Alt', 'Hold: a shape or artboard drawn out from the middle'),
-      key('Esc', 'Give up on the shape or brush stroke'),
+      key('Esc', 'Give up on the shape, brush or eraser stroke, or the drag'),
       key('Shift', 'Hold, with the Pen: lines in steps of 45°'),
       key('Enter', 'Pen: finish the path, open'),
       either(['Backspace', 'Delete'], 'Pen: take away the last point'),
+      key(KEYS.undo, 'Pen: take away the last point'),
       key('Esc', 'Pen: give up on the path'),
       key('Alt+Click', 'Pen, on a point: corner or smooth'),
       key('Alt+Drag', 'Pen, dragging out a point: break its handles'),
       pair(['[', ']'], 'Eraser: smaller / bigger'),
-      key('Esc', 'Bone: end the chain, back to Selection'),
+      key('Esc', 'Bone: drop the bone being drawn; again, end the chain'),
     ],
   },
   {

@@ -4,6 +4,7 @@ import { SceneGraph } from '@quar/core';
 import { addKeyframe, getOrCreateTrack } from '@quar/animation';
 import { useEditorStore } from '../stores/editorStore';
 import { useUndoShortcuts } from './useUndoShortcuts';
+import { setCanvasTool } from '../services/canvasTool';
 
 function press(key: string, init: KeyboardEventInit = {}, target: EventTarget = document.body) {
   const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
@@ -26,6 +27,38 @@ describe('useUndoShortcuts', () => {
   afterEach(() => {
     useEditorStore.setState(original);
     document.body.innerHTML = '';
+    setCanvasTool(null);
+  });
+
+  describe('with a tool drawing on the canvas (T2.1)', () => {
+    it('takes back the tool’s last step (the Pen’s last point) rather than the last edit', () => {
+      const undoStep = vi.fn(() => true);
+      setCanvasTool({ isBusy: () => false, undoStep });
+      renderHook(() => useUndoShortcuts(sg));
+
+      expect(press('z', { ctrlKey: true }).defaultPrevented).toBe(true);
+
+      expect(undoStep).toHaveBeenCalledTimes(1);
+      expect(undo).not.toHaveBeenCalled();
+    });
+
+    it('changes nothing under a live drag, undo or redo', () => {
+      setCanvasTool({ isBusy: () => true, undoStep: () => false });
+      renderHook(() => useUndoShortcuts(sg));
+
+      press('z', { metaKey: true });
+      press('z', { metaKey: true, shiftKey: true });
+
+      expect(undo).not.toHaveBeenCalled();
+      expect(redo).not.toHaveBeenCalled();
+    });
+
+    it('undoes the last edit once the tool has nothing of its own', () => {
+      setCanvasTool({ isBusy: () => false, undoStep: () => false });
+      renderHook(() => useUndoShortcuts(sg));
+      press('z', { ctrlKey: true });
+      expect(undo).toHaveBeenCalledWith(sg);
+    });
   });
 
   it('undoes with Cmd+Z or Ctrl+Z wherever focus is', () => {

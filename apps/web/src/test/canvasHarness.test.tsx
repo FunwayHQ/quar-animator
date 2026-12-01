@@ -153,11 +153,18 @@ describe('the canvas harness', () => {
     expect(h.toScreen(point).y).toBeCloseTo(before.y, 6);
   });
 
+  it('focuses the canvas on a press, as a browser does, and the page on one outside', () => {
+    const h = renderCanvasHarness();
+    h.click({ x: 0, y: 0 });
+    expect(document.activeElement).toBe(h.canvas);
+    h.click({ x: 0, y: 0 }, { on: 'outside' });
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('sends keys to the focused element: an arrow nudges the selection', () => {
     const h = renderCanvasHarness();
     h.sceneGraph.addNode(rectangle('r', 0, 0, 100, 100));
     h.click({ x: 0, y: 0 });
-    h.canvas.focus();
 
     h.key('ArrowRight');
     h.key('ArrowUp', { shiftKey: true });

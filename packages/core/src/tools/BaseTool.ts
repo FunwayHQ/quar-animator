@@ -77,6 +77,13 @@ export interface ToolContext {
   generateId: () => string;
   setActiveTool: (tool: ToolType) => void;
   onTransformStart?: () => void;
+  /**
+   * Put back what the tool changed since its last onTransformStart, and drop
+   * that undo step: for a gesture Escape cancels that the tool can't take back
+   * itself (erased points and the keyframes that went with them, painted
+   * weights). T2.1.
+   */
+  revertChange?: () => void;
   onTransformComplete?: (nodeIds: Set<string>, type: TransformType) => void;
   /** A path gained or lost points; `before` is the path as it was. */
   onPathPointsChange?: (nodeId: string, before: PathNode, change: PathPointsChange) => void;
@@ -207,6 +214,35 @@ export abstract class BaseTool {
    * Returns null when not showing preview
    */
   getPreviewNode?(): Node | null;
+
+  // --------------------------------------------------------------------------
+  // Lifecycle (T2.1)
+  // --------------------------------------------------------------------------
+
+  /**
+   * Whether a gesture is live (a drag, a stroke): a tool key then switches
+   * nothing, and undo doesn't change the scene under it.
+   */
+  isBusy(): boolean {
+    return this.state.isDragging;
+  }
+
+  /**
+   * Escape: give up the live gesture, or the work in progress, with the scene
+   * as it was before it. True when there was something to cancel; Escape then
+   * does nothing else.
+   */
+  cancel(): boolean {
+    return false;
+  }
+
+  /**
+   * Undo while drawing: take back the tool's own last step (the Pen's last
+   * point). True when it took one; otherwise undo is the app's.
+   */
+  undoStep(): boolean {
+    return false;
+  }
 
   // --------------------------------------------------------------------------
   // Helper Methods

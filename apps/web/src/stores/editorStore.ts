@@ -1363,6 +1363,12 @@ export interface EditorStore
   endUndoGroup: (group?: UndoGroup) => void;
   undo: (sceneGraph: SceneGraphLike) => void;
   redo: (sceneGraph: SceneGraphLike) => void;
+  /**
+   * Take back a change that was cancelled (Escape mid-stroke): if `step` is
+   * still the last undo step, the scene and timeline go back to it and the
+   * step goes, leaving no redo. False if another step came after it (T2.1).
+   */
+  revertStep: (sceneGraph: SceneGraphLike, step: HistorySnapshot) => boolean;
   clearHistory: () => void;
   /**
    * Clear what belongs to the editing session rather than the file — undo,
@@ -4453,6 +4459,24 @@ function createHistoryActions(
         isDirty: true,
         ...restoredState(snapshot, now, state),
       });
+    },
+
+    revertStep: (sceneGraph: SceneGraphLike, step: HistorySnapshot) => {
+      const state = get();
+      const { undoStack } = state;
+      if (undoStack[undoStack.length - 1] !== step) return false;
+      const now = makeHistorySnapshot(sceneGraph, state);
+      sceneGraph.fromJSON(structuredClone(step.sceneData));
+      const symbols = libraryBefore(state.symbols, step);
+      const newUndoStack = undoStack.slice(0, -1);
+      if (undoGroup?.step === step) undoGroup.step = null;
+      set({
+        undoStack: newUndoStack,
+        ...(symbols ? { symbols } : {}),
+        canUndo: newUndoStack.length > 0,
+        ...restoredState(step, now, state),
+      });
+      return true;
     },
 
     redo: (sceneGraph: SceneGraphLike) => {

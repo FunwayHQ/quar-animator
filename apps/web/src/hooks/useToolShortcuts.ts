@@ -6,6 +6,7 @@
 import { useEffect, useCallback } from 'react';
 import { useEditorStore } from '../stores/editorStore';
 import { keyStaysThere } from './useEditShortcuts';
+import { canvasToolBusy } from '../services/canvasTool';
 import { POINT_MAGNET_KEYS } from '@quar/core';
 import type { ToolType } from '@quar/types';
 
@@ -67,6 +68,9 @@ export function useToolShortcuts() {
       // Not while typing (a dropdown's letters pick its options), nor in a
       // dialog, a menu or the presentation, which have keys of their own (C14)
       if (keyStaysThere(event)) return;
+
+      // Not mid-drag: the switch would drop the stroke, or the move's keyframes (T2.1)
+      if (canvasToolBusy()) return;
 
       // The Point Magnet's F cycles its falloff rather than picking the Artboard tool
       if (TOOL_OWN_KEYS[useEditorStore.getState().activeTool]?.includes(event.key)) {

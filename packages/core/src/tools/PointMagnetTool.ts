@@ -49,6 +49,8 @@ export class PointMagnetTool extends BaseTool {
 
   /** Current morph offsets being edited (nodeId → offsets) */
   private workingOffsets: Map<string, MorphVertexOffset[]> = new Map();
+  /** The sculpt as the stroke found it, for Escape. */
+  private offsetsBeforeStroke: Map<string, MorphVertexOffset[]> | null = null;
 
   /** Last pointer position for computing drag delta */
   private lastWorldX = 0;
@@ -113,6 +115,7 @@ export class PointMagnetTool extends BaseTool {
 
     this.isSculpting = true;
     this.state.isDragging = true;
+    this.offsetsBeforeStroke = structuredClone(this.workingOffsets);
     this.lastWorldX = event.worldPosition.x;
     this.lastWorldY = event.worldPosition.y;
 
@@ -146,6 +149,22 @@ export class PointMagnetTool extends BaseTool {
     this.isSculpting = false;
     this.state.isDragging = false;
     this.undoPushed = false;
+    this.offsetsBeforeStroke = null;
+  }
+
+  isBusy(): boolean {
+    return this.isSculpting;
+  }
+
+  /** Escape mid-stroke: the sculpt goes back to how the stroke found it. */
+  cancel(): boolean {
+    if (!this.isSculpting) return false;
+    if (this.offsetsBeforeStroke) this.workingOffsets = this.offsetsBeforeStroke;
+    this.offsetsBeforeStroke = null;
+    this.isSculpting = false;
+    this.state.isDragging = false;
+    this.undoPushed = false;
+    return true;
   }
 
   // --------------------------------------------------------------------------

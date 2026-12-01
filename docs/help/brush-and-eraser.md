@@ -98,6 +98,8 @@ makes it **Uniform**.
 ![The circle cut in two where the Eraser went](img/brush-erased.png 'When you let go, the trail is cut out of the shape.')
 
 - A click without dragging rubs out a round spot.
+- Press [[Esc]] before you let go to erase nothing. In point mode, the points
+  already gone come back, with their keyframes.
 - The Eraser stays chosen, so you can go on rubbing out. Undo ([[Mod+Z]])
   brings back what one drag took away.
 - It cuts rectangles, ellipses, polygons, stars, closed paths and brush

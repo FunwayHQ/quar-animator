@@ -546,93 +546,20 @@ export class SelectionTool extends BaseTool {
         }
         break;
 
-      case 'Escape':
-        // Cancel current operation or clear selection
-        if (this.mode === 'moving' && this.state.isDragging) {
-          // Revert move
-          for (const [id, startPos] of this.moveStartPositions) {
-            const node = this.context.sceneGraph.getNode(id);
-            if (node) {
-              this.context.sceneGraph.updateNode(id, {
-                transform: {
-                  ...node.transform,
-                  position: startPos,
-                },
-              });
-            }
-          }
-          this.mode = 'idle';
-          this.state.isDragging = false;
-          this.moveStartPositions.clear();
-          this.moveStartBounds = null;
-          this.moveGuideTargets = [];
-          this.publishSmartGuides([]);
-        } else if (this.mode === 'resizing' && this.resizeState) {
-          // Revert resize to initial node states
-          for (const [id, initialState] of this.resizeState.initialNodeStates) {
-            const node = this.context.sceneGraph.getNode(id);
-            if (!node) continue;
-
-            const updates: Record<string, unknown> = {
-              transform: {
-                ...node.transform,
-                position: initialState.position,
-                ...(initialState.scale ? { scale: initialState.scale } : {}),
-              },
-            };
-            if (initialState.width !== undefined) updates.width = initialState.width;
-            if (initialState.height !== undefined) updates.height = initialState.height;
-            if (initialState.radiusX !== undefined) updates.radiusX = initialState.radiusX;
-            if (initialState.radiusY !== undefined) updates.radiusY = initialState.radiusY;
-            if (initialState.radius !== undefined) updates.radius = initialState.radius;
-            // A text box's size and sizing (a side handle makes auto width text wrap)
-            if (initialState.textSizing) Object.assign(updates, initialState.textSizing);
-            if (initialState.vertexOffsets) updates.vertexOffsets = initialState.vertexOffsets;
-
-            this.context.sceneGraph.updateNode(id, updates as Partial<Node>);
-          }
-          // And what's on a resized artboard
-          for (const { children } of this.resizeState.artboards.values()) {
-            this.placeLayers(children, null);
-          }
-          this.resizeState = null;
-          this.mode = 'idle';
-          this.state.isDragging = false;
-        } else if (this.mode === 'rotating' && this.rotationState) {
-          // Put each node's rotation and position back
-          for (const [id, start] of this.rotationState.nodes) {
-            const node = this.context.sceneGraph.getNode(id);
-            if (node) {
-              this.context.sceneGraph.updateNode(id, {
-                transform: {
-                  ...node.transform,
-                  rotation: start.rotation,
-                  position: { ...start.position },
-                },
-              });
-            }
-          }
-          this.rotationState = null;
-          this.mode = 'idle';
-          this.state.isDragging = false;
-        } else if (this.mode === 'marquee') {
-          // Cancel marquee selection
-          this.marqueeRect = null;
-          this.startPoint = null;
-          this.mode = 'idle';
-          this.state.isDragging = false;
+      case 'Escape': {
+        // Cancel the drag; with none, go up a level or clear the selection
+        if (this.cancel()) break;
+        // Inside a group: go up one level, to the group around it if there's
+        // one (as in Figma), and select the group left
+        const groupId = this.context.getEnteredGroupId?.() ?? null;
+        if (groupId) {
+          this.context.setEnteredGroupId?.(this.scopeAround(groupId));
+          this.context.setSelectedIds([groupId]);
         } else {
-          // Inside a group: go up one level, to the group around it if there's
-          // one (as in Figma), and select the group left
-          const groupId = this.context.getEnteredGroupId?.() ?? null;
-          if (groupId) {
-            this.context.setEnteredGroupId?.(this.scopeAround(groupId));
-            this.context.setSelectedIds([groupId]);
-          } else {
-            this.context.clearSelection();
-          }
+          this.context.clearSelection();
         }
         break;
+      }
 
       case 'a':
         if (event.ctrlKey || event.metaKey) {
@@ -1956,6 +1883,96 @@ export class SelectionTool extends BaseTool {
         ...(skinData ? ({ skinData } as Partial<Node>) : {}),
       });
     }
+  }
+
+  /** Escape mid-gesture: a move, resize or rotate goes back, a box select goes (T2.1). */
+  cancel(): boolean {
+    if (this.mode === 'moving' && this.state.isDragging) {
+      // Revert move
+      for (const [id, startPos] of this.moveStartPositions) {
+        const node = this.context.sceneGraph.getNode(id);
+        if (node) {
+          this.context.sceneGraph.updateNode(id, {
+            transform: {
+              ...node.transform,
+              position: startPos,
+            },
+          });
+        }
+      }
+      this.mode = 'idle';
+      this.state.isDragging = false;
+      this.moveStartPositions.clear();
+      this.moveStartBounds = null;
+      this.moveGuideTargets = [];
+      this.publishSmartGuides([]);
+      return true;
+    }
+    if (this.mode === 'resizing' && this.resizeState) {
+      // Revert resize to initial node states
+      for (const [id, initialState] of this.resizeState.initialNodeStates) {
+        const node = this.context.sceneGraph.getNode(id);
+        if (!node) continue;
+
+        const updates: Record<string, unknown> = {
+          transform: {
+            ...node.transform,
+            position: initialState.position,
+            ...(initialState.scale ? { scale: initialState.scale } : {}),
+          },
+        };
+        if (initialState.width !== undefined) updates.width = initialState.width;
+        if (initialState.height !== undefined) updates.height = initialState.height;
+        if (initialState.radiusX !== undefined) updates.radiusX = initialState.radiusX;
+        if (initialState.radiusY !== undefined) updates.radiusY = initialState.radiusY;
+        if (initialState.radius !== undefined) updates.radius = initialState.radius;
+        // A text box's size and sizing (a side handle makes auto width text wrap)
+        if (initialState.textSizing) Object.assign(updates, initialState.textSizing);
+        if (initialState.vertexOffsets) updates.vertexOffsets = initialState.vertexOffsets;
+
+        this.context.sceneGraph.updateNode(id, updates as Partial<Node>);
+      }
+      // And what's on a resized artboard
+      for (const { children } of this.resizeState.artboards.values()) {
+        this.placeLayers(children, null);
+      }
+      this.resizeState = null;
+      this.mode = 'idle';
+      this.state.isDragging = false;
+      return true;
+    }
+    if (this.mode === 'rotating' && this.rotationState) {
+      // Put each node's rotation and position back
+      for (const [id, start] of this.rotationState.nodes) {
+        const node = this.context.sceneGraph.getNode(id);
+        if (node) {
+          this.context.sceneGraph.updateNode(id, {
+            transform: {
+              ...node.transform,
+              rotation: start.rotation,
+              position: { ...start.position },
+            },
+          });
+        }
+      }
+      this.rotationState = null;
+      this.mode = 'idle';
+      this.state.isDragging = false;
+      return true;
+    }
+    if (this.mode === 'marquee') {
+      // Cancel marquee selection
+      this.marqueeRect = null;
+      this.startPoint = null;
+      this.mode = 'idle';
+      this.state.isDragging = false;
+      return true;
+    }
+    return false;
+  }
+
+  isBusy(): boolean {
+    return this.mode !== 'idle';
   }
 
   /**

@@ -146,7 +146,9 @@ export class EraserTool extends BaseTool {
   // --------------------------------------------------------------------------
 
   onKeyDown(event: KeyboardEvent): void {
-    if (event.key === '[') {
+    if (event.key === 'Escape') {
+      this.cancel();
+    } else if (event.key === '[') {
       this.setSize(this.options.size - 5);
     } else if (event.key === ']') {
       this.setSize(this.options.size + 5);
@@ -535,6 +537,21 @@ export class EraserTool extends BaseTool {
       this.undoPushed = false;
       this.resetState();
     }
+  }
+
+  isBusy(): boolean {
+    return this.isErasing;
+  }
+
+  /**
+   * Escape mid-stroke: a stroke erases nothing (it cuts on release); points
+   * already erased come back, with their keyframes, by the app's revert.
+   */
+  cancel(): boolean {
+    if (!this.isErasing) return false;
+    if (this.undoPushed) this.context.revertChange?.();
+    this.onDeactivate();
+    return true;
   }
 }
 

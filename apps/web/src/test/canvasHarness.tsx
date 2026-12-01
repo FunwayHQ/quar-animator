@@ -7,8 +7,9 @@
  * event, then the compatibility mouse event (none while the pointerdown was
  * cancelled, as over a handle), then `click`. Pointer capture is kept as a
  * browser keeps it (pointerCapture.ts): a captured pointer's events go to the
- * element that holds it, and a release lets it go. So the canvas can be tested
- * on today's mouse events and on Pointer Events alike.
+ * element that holds it, and a release lets it go. A press focuses what it's
+ * on (the canvas takes focus), so keys go where a browser would send them. So
+ * the canvas can be tested on today's mouse events and on Pointer Events alike.
  *
  *   const h = renderCanvasHarness({ zoom: 2, tool: 'rectangle' });
  *   h.drag({ x: 0, y: 0 }, { x: 100, y: -50 });
@@ -246,10 +247,25 @@ export function renderCanvasHarness(options: CanvasHarnessOptions = {}): CanvasH
       );
     });
     if (type === 'pointerdown' && !notCancelled) mouseSuppressed = true;
+    let focusAllowed = type === 'pointerdown';
     if (!mouseSuppressed && pointerType === 'mouse') {
       const mouseType = type.replace('pointer', 'mouse');
       act(() => {
-        target.dispatchEvent(new MouseEvent(mouseType, { ...init, detail: o.clickCount ?? 1 }));
+        const mouseEvent = new MouseEvent(mouseType, { ...init, detail: o.clickCount ?? 1 });
+        target.dispatchEvent(mouseEvent);
+        // A cancelled mousedown keeps focus where it was
+        if (mouseType === 'mousedown' && mouseEvent.defaultPrevented) focusAllowed = false;
+      });
+    }
+    // A press focuses what it's on, as a browser's does: the nearest element
+    // that takes focus, else nothing (the page)
+    if (focusAllowed) {
+      act(() => {
+        const focusable = target.closest<HTMLElement>(
+          '[tabindex], button, input, select, textarea, a[href]'
+        );
+        if (focusable) focusable.focus();
+        else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       });
     }
     return notCancelled;

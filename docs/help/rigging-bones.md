@@ -21,6 +21,7 @@ chapter, so you can try them as you read.
 3. Drag again. Wherever you start this drag, the new bone starts at the tip of
    the last one and becomes its child. Go on to make a chain.
 4. Press [[Esc]] to end the chain. The editor goes back to the Selection tool.
+   (While you're dragging out a bone, [[Esc]] first drops that bone.)
 
 ![Three bones drawn in a chain, and the Layers panel listing each bone inside the one before it](img/rigging-bones-chain.png 'A chain of three bones. In the Layers panel, each bone is inside its parent.')
 

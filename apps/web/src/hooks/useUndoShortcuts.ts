@@ -9,8 +9,8 @@
 
 import { useEffect } from 'react';
 import type { SceneGraphLike } from '../stores/editorStore';
-import { useEditorStore } from '../stores/editorStore';
 import { CONTROL_INPUTS } from './useUndoableEdits';
+import { redoEdit, undoEdit } from '../services/canvasTool';
 
 function isTextField(target: EventTarget | null): boolean {
   if (target instanceof HTMLInputElement) return !CONTROL_INPUTS.has(target.type);
@@ -30,8 +30,9 @@ export function useUndoShortcuts(sceneGraph: SceneGraphLike): void {
       const undo = key === 'z' && !event.shiftKey;
       if (!undo && !redo) return;
       event.preventDefault();
-      if (undo) useEditorStore.getState().undo(sceneGraph);
-      else useEditorStore.getState().redo(sceneGraph);
+      // The canvas's tool first: the Pen's last point, nothing mid-drag (T2.1)
+      if (undo) undoEdit(sceneGraph);
+      else redoEdit(sceneGraph);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);

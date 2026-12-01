@@ -64,9 +64,14 @@ export class TextTool extends BaseTool {
   }
 
   onKeyDown(event: KeyboardEvent): void {
-    if (event.key === 'Escape' && this.state.isDragging) {
-      this.reset();
-    }
+    if (event.key === 'Escape') this.cancel();
+  }
+
+  /** Escape while dragging out a box: no text is made. */
+  cancel(): boolean {
+    if (!this.state.isDragging) return false;
+    this.reset();
+    return true;
   }
 
   onDeactivate(): void {

@@ -35,7 +35,9 @@ import type {
   Vector2,
 } from '@quar/types';
 import { useEditorStore } from '../stores/editorStore';
+import type { EditorStore } from '../stores/editorStore';
 import { remapVertexTracks } from '../stores/vertexTracks';
+import { setCanvasTool } from '../services/canvasTool';
 import { tracksAfterErase } from '../stores/eraseTracks';
 import { backdropColorAt, strokeAgainst } from '../components/canvas/backdrop';
 import { toast } from '../components/common/Toast';
@@ -298,12 +300,28 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
     return spacing / minorDivisions;
   }, [camera]);
 
+  // The undo step the tool's change began with, which Escape can revert (T2.1)
+  const changeStepRef = useRef<EditorStore['undoStack'][number] | null>(null);
+
   // Undo snapshot before canvas transform operations (move/resize/rotate/shape create)
   const onTransformStart = useCallback(() => {
+    changeStepRef.current = null;
     // A Smart Bone recording is one undo step, taken when it started: strokes
     // during it sculpt the brush's working set, which store undo can't revert
     if (useEditorStore.getState().smartBoneRecordingActionId) return;
+    const stack = () => useEditorStore.getState().undoStack;
+    const before = stack()[stack().length - 1];
     useEditorStore.getState().pushUndo(sceneGraphRef.current);
+    // Only a step of its own (an undo group may have taken the change in its step)
+    const top = stack()[stack().length - 1];
+    if (top && top !== before) changeStepRef.current = top;
+  }, []);
+
+  // Escape mid-gesture: the change the tool began goes, with its undo step
+  const revertChange = useCallback(() => {
+    const step = changeStepRef.current;
+    changeStepRef.current = null;
+    if (step) useEditorStore.getState().revertStep(sceneGraphRef.current, step);
   }, []);
 
   // Auto-keyframe callback for canvas transform operations (move/resize/rotate)
@@ -498,6 +516,7 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
         setCursor((toolManagerRef.current?.getCursor() as string) ?? 'default');
       },
       onTransformStart,
+      revertChange,
       onTransformComplete,
       strokeAt: (point: Vector2) =>
         strokeAgainst(
@@ -664,6 +683,9 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
     if (toolManagerRef.current) {
       toolManagerRef.current.setActiveTool(activeTool);
       setCursor(toolManagerRef.current.getCursor());
+      // The last tool's preview goes with it (D10)
+      setPreviewNode(toolManagerRef.current.getPreviewNode());
+      syncMarqueeState();
       syncDirectSelectionState();
 
       // Leaving the Point Magnet finishes a Smart Bone recording
@@ -688,7 +710,7 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
         }
       }
     }
-  }, [activeTool, syncDirectSelectionState]);
+  }, [activeTool, syncDirectSelectionState, syncMarqueeState]);
 
   // Bridge Smart Bone recording: load existing offsets on start, save on stop
   useEffect(() => {
@@ -901,6 +923,31 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
     []
   );
 
+  // What the tool shows, after a key or an undo step changed it without a
+  // pointer move: its preview, cursor, points and box (D10)
+  const refreshToolState = useCallback(() => {
+    const manager = toolManagerRef.current;
+    if (!manager) return;
+    setPreviewNode(manager.getPreviewNode());
+    setCursor(manager.getCursor());
+    syncPenToolState();
+    syncDirectSelectionState();
+    syncMarqueeState();
+  }, [syncPenToolState, syncDirectSelectionState, syncMarqueeState]);
+
+  // Keys handled outside the canvas (tool keys, undo) reach its tool (T2.1)
+  useEffect(() => {
+    setCanvasTool({
+      isBusy: () => toolManagerRef.current?.isBusy() ?? false,
+      undoStep: () => {
+        if (!toolManagerRef.current?.undoStep()) return false;
+        refreshToolState();
+        return true;
+      },
+    });
+    return () => setCanvasTool(null);
+  }, [refreshToolState]);
+
   // The canvas's key events, or keys pressed elsewhere meant for it (useEditShortcuts)
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent | KeyboardEvent) => {
@@ -911,11 +958,9 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
       const tool = toolManagerRef.current.getActiveTool();
       if (tool?.type === 'weight-paint') reportWeightPaintSettings(tool as WeightPaintTool);
       if (tool?.type === 'eraser') reportEraserSettings(tool as EraserTool);
-      // Sync tool overlay state after key events
-      syncPenToolState();
-      syncDirectSelectionState();
+      refreshToolState();
     },
-    [inToolEvent, syncPenToolState, syncDirectSelectionState]
+    [inToolEvent, refreshToolState]
   );
 
   const handleKeyUp = useCallback(
@@ -923,10 +968,9 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
       if (!toolManagerRef.current) return;
       const keyUp = 'nativeEvent' in event ? event.nativeEvent : event;
       inToolEvent(() => toolManagerRef.current?.handleKeyUp(keyUp));
-      // Sync PenTool state after key events
-      syncPenToolState();
+      refreshToolState();
     },
-    [inToolEvent, syncPenToolState]
+    [inToolEvent, refreshToolState]
   );
 
   // Callbacks for PenTool handle/point manipulation

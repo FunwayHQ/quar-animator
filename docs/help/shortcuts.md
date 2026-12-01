@@ -47,15 +47,16 @@ you're drawing, goes to the canvas: it works once you've clicked on it.
 | ------------------------------------------------------------------------- | ------------------------------------------- | ----------------------------------------------------- |
 | [[Shift]] (hold)                                                          | Rectangle, Ellipse, Artboard                | keeps it square, or round                             |
 | [[Alt]] (hold)                                                            | Rectangle, Ellipse, Polygon, Star, Artboard | draws it out from the middle                          |
-| [[Esc]]                                                                   | any shape, a brush stroke                   | gives up on what you're drawing                       |
+| [[Esc]]                                                                   | any shape, a brush or eraser stroke, a drag | gives up on what you're drawing, or puts it back      |
 | [[Shift]] (hold)                                                          | Pen                                         | keeps the line to steps of 45°                        |
 | [[Enter]]                                                                 | Pen                                         | finishes the path, open                               |
 | [[Backspace]] or [[Delete]]                                               | Pen                                         | takes away the last point                             |
+| [[Mod+Z]]                                                                 | Pen, while drawing                          | takes away the last point too                         |
 | [[Esc]]                                                                   | Pen                                         | gives up on the path                                  |
 | [[Alt]]+click a point                                                     | Pen                                         | turns it between a corner and a smooth point          |
 | [[Alt]] (hold), dragging out a point                                      | Pen                                         | breaks its handles apart: only the one you drag moves |
 | <kbd class="keys"><kbd>[</kbd></kbd> <kbd class="keys"><kbd>]</kbd></kbd> | Eraser                                      | makes the eraser smaller or bigger                    |
-| [[Esc]]                                                                   | Bone                                        | ends the chain of bones and goes back to Selection    |
+| [[Esc]]                                                                   | Bone                                        | drops the bone you're drawing; again, ends the chain  |
 
 More in [Draw a shape](shapes.md#draw), [Draw with the Pen](paths.md#pen),
 [Rub out with the Eraser](brush-and-eraser.md#eraser) and

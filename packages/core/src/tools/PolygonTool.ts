@@ -169,12 +169,16 @@ export class PolygonTool extends BaseTool {
   // --------------------------------------------------------------------------
 
   onKeyDown(event: KeyboardEvent): void {
-    if (event.key === 'Escape' && this.state.isDragging) {
-      // Cancel drawing
-      this.previewNode = null;
-      this.startPoint = null;
-      this.resetState();
-    }
+    if (event.key === 'Escape') this.cancel();
+  }
+
+  /** Escape mid-drag: nothing is drawn. */
+  cancel(): boolean {
+    if (!this.state.isDragging) return false;
+    this.previewNode = null;
+    this.startPoint = null;
+    this.resetState();
+    return true;
   }
 
   onDeactivate(): void {

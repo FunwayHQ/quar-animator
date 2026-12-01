@@ -35,6 +35,7 @@ import { useToolsBelowMenus } from './useToolsBelowMenus';
 import { useProjectShortcuts } from '../../hooks/useProjectShortcuts';
 import { getAnimationEnd, getAnimationStart } from '../../hooks/usePlayback';
 import { okToDiscard } from '../../services/unsavedChanges';
+import { redoEdit, undoEdit } from '../../services/canvasTool';
 import { QuarLogo } from '../common/QuarLogo';
 import { KEYS, SHORTCUT_GROUPS, formatShortcut, type ShortcutEntry } from '../common/shortcuts';
 
@@ -211,8 +212,6 @@ export function MenuBar({ projectActions, toolbar }: MenuBarProps) {
   const activeTool = useEditorStore((state) => state.activeTool);
 
   // --- Store actions ---
-  const undoAction = useEditorStore((state) => state.undo);
-  const redoAction = useEditorStore((state) => state.redo);
   const duplicateSelectionAction = useEditorStore((state) => state.duplicateSelection);
   const deleteSelectionAction = useEditorStore((state) => state.deleteSelection);
   const selectAllAction = useEditorStore((state) => state.selectAll);
@@ -633,7 +632,7 @@ export function MenuBar({ projectActions, toolbar }: MenuBarProps) {
                     disabled={!canUndo}
                     onClick={() => {
                       closeMenu();
-                      undoAction(sceneGraph);
+                      undoEdit(sceneGraph);
                     }}
                   />
                   <MenuItem
@@ -642,7 +641,7 @@ export function MenuBar({ projectActions, toolbar }: MenuBarProps) {
                     disabled={!canRedo}
                     onClick={() => {
                       closeMenu();
-                      redoAction(sceneGraph);
+                      redoEdit(sceneGraph);
                     }}
                   />
                   <Separator />

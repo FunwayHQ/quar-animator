@@ -77,6 +77,7 @@ export interface ToolManagerOptions {
   getSymbolDefinitions?: () => SymbolDefinition[];
   onSmartGuidesChange?: (guides: SmartGuide[]) => void;
   moveNodeKeepingPlacement?: (id: string, parentId: string | null, index?: number) => void;
+  revertChange?: () => void;
 }
 
 // ============================================================================
@@ -217,10 +218,29 @@ export class ToolManager {
     this.activeTool?.onPointerUp(event);
   }
 
+  /** Whether the active tool's gesture is live (T2.1). */
+  isBusy(): boolean {
+    return this.activeTool?.isBusy() ?? false;
+  }
+
+  /** Escape: the active tool gives up what it's doing; true if it had something (T2.1). */
+  cancel(): boolean {
+    return this.activeTool?.cancel() ?? false;
+  }
+
+  /** Undo while drawing: the active tool takes back its own last step; true if it had one (T2.1). */
+  undoStep(): boolean {
+    return this.activeTool?.undoStep() ?? false;
+  }
+
   /**
    * Route key down event to active tool
    */
   handleKeyDown(event: KeyboardEvent): void {
+    // Escape cancels the tool's gesture first; only with nothing to cancel
+    // does it go on to the tool (to leave a group, say)
+    if (event.key === 'Escape' && this.cancel()) return;
+
     // A key the active tool uses itself goes to it, even when it's a tool
     // shortcut (the Point Magnet's F would otherwise switch to the Artboard tool)
     if (this.activeTool?.consumesKey?.(event)) {
@@ -232,7 +252,8 @@ export class ToolManager {
     if (!event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
       const newTool = this.getToolForShortcut(event.key);
       if (newTool) {
-        this.setActiveTool(newTool);
+        // Not mid-drag: the switch would drop the stroke, or the move's keyframes
+        if (!this.isBusy()) this.setActiveTool(newTool);
         return;
       }
     }
@@ -302,6 +323,7 @@ export class ToolManager {
       getSymbolDefinitions: options.getSymbolDefinitions,
       onSmartGuidesChange: options.onSmartGuidesChange,
       moveNodeKeepingPlacement: options.moveNodeKeepingPlacement,
+      revertChange: options.revertChange,
     };
   }
 
