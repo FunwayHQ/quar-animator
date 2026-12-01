@@ -257,7 +257,7 @@ _Every drag gets one owner from press to release: it ends cleanly however the po
   - **Test:** a table test of every node type: local bounds × world matrix = the drawn extent.
   - **Files:** `SelectionTool.ts`, `DirectSelectionTool.ts`, `selection/*`
 
-- [ ] **T3.3 — One selection frame** [S6, S7, S27, known zero-size symbols] · L · risk high
+- [x] **T3.3 — One selection frame** [S6, S7, S27, known zero-size symbols] · L · risk high
   - **Approach:** `getSelectionFrame(ids, sceneGraph, poser?)` returns an oriented box (center, size, world rotation, matrix):
     - a single node: its local bounds in its world matrix;
     - a group or symbol: its content bounds in its own space × its world matrix;
@@ -605,3 +605,21 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - a grouped layer is measured where its group puts it;
   - Direct Selection passes over an artboard.
 - Guide: the picture `shapes-star-settings` was retaken; its selection box now fits the rounded star.
+- 2026-12-02: T3.3. `selection/selectionFrame.getSelectionFrame` is the one selection frame: the canvas overlay draws it and the Selection tool takes hold of it (handles, cursor, rotation pivot). `SelectionManager.getSelectionBoundsForDisplay` hands over to it.
+  - One layer: its own box (T3.2's measure) in its world transform, turned as it's drawn. That turn is its parents' turn plus its own, mirrored under a flipping parent. Before, a layer in a turned group showed only its own turn.
+  - A group: what it draws, measured in its own space, turned with it (`groupContentBox`, which `getGroupContentBounds` now uses). Before, a turned group had an upright box round it.
+  - A symbol instance: its symbol's artwork in its own space, turned with it. One whose symbol draws nothing, or nothing wide or tall, gets a 10-unit box round its middle (`EMPTY_SYMBOL_FRAME`). Before, it had no frame at all.
+  - Bound meshes, and groups round them: their box as their bones pose it. The canvas measures it in the render loop (`deformedBounds`) and hands it to the tools as the new `ToolContext.posedBounds`, via `useCanvasTools`' `getPosedBounds`. Before, the overlay drew the posed box but the tool took hold of the unposed one, and with several bound meshes selected the overlay framed only the first. The Selection tool also takes a selected bound mesh's posed box as its body, so it can be dragged by what's drawn.
+  - Several layers: one upright box round them all, each posed where it is.
+  - Resize (`ResizeGesture`): the frame's stretch is taken along each layer's own axes (`alongAxes`). A layer at a right angle to the frame swaps its stretch; one at a slant gets the stretch along each of its axes. A text box lying across the frame takes its sides as its ends (`crossedHandle`). Each layer's place is measured in the unturned frame. Before, a bar turned 90° among several layers got thicker when the box got taller.
+  - The sequence badges' boxes now use plain `getSelectionBounds` (a world box per layer), which is what they drew before.
+- Tests: `selection/selectionFrame.test.ts` (11 of its 12 fail on the old code; the upright box round several layers passes and stays as a guard):
+  - a group turned 90° is framed on its bar, and the handle at the bar's end lengthens it;
+  - a child (15°) of a group turned 30° has a 45° frame, and its end handle lengthens it along that line;
+  - a bar turned 90° beside a square, the box's top handle pulled: the bar grows longer, not thicker;
+  - a bound mesh is framed, resized and dragged where its pose draws it;
+  - two posed meshes get one box;
+  - an instance of an empty symbol gets a small box round its place.
+  - a text box turned 90° among several, the box widened across it: it becomes a fixed box twice as tall (it fails without `crossedHandle`).
+- Checked in the browser: a group turned 60° (the frame on its content; the side handle stretches it along its own axis), the multi-select bar, and the Rigging tutorial's bound limb (moved by its bent part and resized from its posed right handle).
+- Guide: selecting-and-arranging.md (how the box sits round turned layers, groups, several layers and bound shapes). No picture shows a turned selection.

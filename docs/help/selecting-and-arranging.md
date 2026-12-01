@@ -58,6 +58,13 @@ A selection has eight square handles around it:
    joint a rigged part hangs from. Several layers turn together, about their
    middle. A small ring marks the pivot.
 
+The box sits on what you see. A turned layer or group gets a box turned with
+it, and so does a layer inside a turned group. A shape bound to bones gets
+its box round it as the bones bend it: drag that box's handles, or the shape
+itself. Several layers share one upright box. Resize it and each layer
+stretches along its own length and width, so a bar standing on end gets
+longer, not thicker, when you pull the top handle up.
+
 While you drag a handle:
 
 - Hold [[Shift]] to keep the proportions (when resizing), or to stop at every

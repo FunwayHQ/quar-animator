@@ -2,7 +2,9 @@
  * Resizing the selected layers by a handle of their box (T2.5). The box is
  * scaled from the handle, and each layer keeps its place in it: its position
  * maps proportionally and its size scales as its kind resizes
- * (resizeAdapters). A single turned layer resizes along its own axes (F054).
+ * (resizeAdapters). The box's stretch is taken along each layer's own axes
+ * (T3.3, S6): a layer turned in the box — one of several, or a turned
+ * group's — grows along its length when the box does, not across it.
  * What's on a resized artboard stays where it is on the page.
  */
 
@@ -24,6 +26,15 @@ interface ResizedLayer {
   worldPosition: Vector2;
   /** Page → its parent's space (null at the top level). */
   parentInverse: Matrix3 | null;
+  /** Its own axes in the box's frame, as unit vectors. */
+  axes: OwnAxes;
+}
+
+interface OwnAxes {
+  x: Vector2;
+  y: Vector2;
+  /** Its x axis lies nearer the box's y axis: the box's sides are its ends. */
+  crossed: boolean;
 }
 
 /**
@@ -68,6 +79,7 @@ export class ResizeGesture implements SelectionGesture {
           ? mat3.transformPoint(parentWorld, node.transform.position)
           : { ...node.transform.position },
         parentInverse: parentWorld ? mat3.invert(parentWorld) : null,
+        axes: ownAxes(sg.getWorldTransform(id), rotation),
       });
 
       if (node.type === 'artboard' && node.children.length > 0) {
@@ -104,19 +116,25 @@ export class ResizeGesture implements SelectionGesture {
     for (const [id, layer] of this.layers) {
       const node = sg.getNode(id);
       if (!node || !layer.adapter) continue;
-      // Its place in the box, kept in the resized one…
-      const relX = initial.width > 0 ? (layer.worldPosition.x - initial.x) / initial.width : 0;
-      const relY = initial.height > 0 ? (layer.worldPosition.y - initial.y) / initial.height : 0;
+      // Its place in the box (unturned), kept in the resized one…
+      const c = this.bounds.center;
+      const at = rad
+        ? vec2.add(c, vec2.rotate(vec2.subtract(layer.worldPosition, c), -rad))
+        : layer.worldPosition;
+      const relX = initial.width > 0 ? (at.x - initial.x) / initial.width : 0;
+      const relY = initial.height > 0 ? (at.y - initial.y) / initial.height : 0;
       let placed = { x: box.x + relX * box.width, y: box.y + relY * box.height };
       // …turned back round the box's middle, so the corner held stays put
-      if (rad) {
-        const c = this.bounds.center;
-        placed = vec2.add(c, vec2.rotate(vec2.subtract(placed, c), rad));
-      }
+      if (rad) placed = vec2.add(c, vec2.rotate(vec2.subtract(placed, c), rad));
       const position = layer.parentInverse
         ? mat3.transformPoint(layer.parentInverse, placed)
         : placed;
-      sg.updateNode(id, layer.adapter.apply(node, layer.start, scale, this.handle, position));
+      // …and the box's stretch taken along its own axes
+      const handle = layer.axes.crossed ? crossedHandle(this.handle) : this.handle;
+      sg.updateNode(
+        id,
+        layer.adapter.apply(node, layer.start, alongAxes(scale, layer.axes), handle, position)
+      );
     }
 
     for (const [id, { world: start, children }] of this.artboards) {
@@ -282,4 +300,44 @@ export function resizedBox(
   }
 
   return { x, y, width, height };
+}
+
+/** A layer's own axes in a box turned by `rotation` degrees, from its world transform. */
+function ownAxes(world: Matrix3, rotation: number): OwnAxes {
+  const rad = (-rotation * Math.PI) / 180;
+  const unit = (x: number, y: number): Vector2 => {
+    const v = vec2.rotate({ x, y }, rad);
+    const length = Math.hypot(v.x, v.y);
+    return length > 1e-12 ? { x: v.x / length, y: v.y / length } : { x: 0, y: 0 };
+  };
+  const x = unit(world.a, world.b);
+  const y = unit(world.c, world.d);
+  return { x, y, crossed: Math.abs(x.x) < Math.abs(x.y) };
+}
+
+/**
+ * The box's stretch (`scale`, along its own axes) as it lengthens a layer's
+ * axes: for a layer square to it, its own scale or the other way round; for
+ * one at a slant, how much each of its axes grows.
+ */
+function alongAxes(scale: Vector2, axes: OwnAxes): Vector2 {
+  const grow = (axis: Vector2, fallback: number) =>
+    axis.x === 0 && axis.y === 0 ? fallback : Math.hypot(scale.x * axis.x, scale.y * axis.y);
+  return { x: grow(axes.x, scale.x), y: grow(axes.y, scale.y) };
+}
+
+/** The handle as a layer lying across the box sees it: its sides are the box's ends. */
+function crossedHandle(handle: HandlePosition): HandlePosition {
+  switch (handle) {
+    case 'left':
+      return 'bottom';
+    case 'right':
+      return 'top';
+    case 'top':
+      return 'right';
+    case 'bottom':
+      return 'left';
+    default:
+      return handle;
+  }
 }

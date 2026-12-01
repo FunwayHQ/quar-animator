@@ -12,6 +12,7 @@ import type {
   PathNode,
   Vector2,
   Matrix3,
+  Rect,
 } from '@quar/types';
 import {
   BaseTool,
@@ -72,6 +73,8 @@ export interface ToolManagerOptions {
   isHiddenOnCanvas?: (nodeId: string) => boolean;
   /** A bound node's per-vertex skinning, bind-space offset → world ([a, b, c, d] each) */
   getVertexSkinMatrices?: (nodeId: string) => Float32Array | null;
+  /** See `ToolContext.posedBounds`. */
+  posedBounds?: (nodeId: string) => Rect | null;
   getGuides?: () => { id: string; axis: 'x' | 'y'; position: number }[];
   getSnapToGuides?: () => boolean;
   getSymbolDefinitions?: () => SymbolDefinition[];
@@ -322,6 +325,7 @@ export class ToolManager {
       getDeformedVertices: options.getDeformedVertices,
       isHiddenOnCanvas: options.isHiddenOnCanvas,
       getVertexSkinMatrices: options.getVertexSkinMatrices,
+      posedBounds: options.posedBounds,
       getGuides: options.getGuides,
       getSnapToGuides: options.getSnapToGuides,
       getSymbolDefinitions: options.getSymbolDefinitions,

@@ -14,6 +14,7 @@ import type {
   PathNode,
   PathPoint,
   Matrix3,
+  Rect,
 } from '@quar/types';
 import { isEffectivelyLocked, type SceneGraph } from '../SceneGraph';
 import type { Camera } from '../Camera';
@@ -116,6 +117,12 @@ export interface ToolContext {
   isHiddenOnCanvas?: (nodeId: string) => boolean;
   /** A bound node's per-vertex skinning, bind-space offset → world ([a, b, c, d] each) */
   getVertexSkinMatrices?: (nodeId: string) => Float32Array | null;
+  /**
+   * A selected layer's box on the page as its bones pose it, when that's not
+   * its own box (a bound mesh, a group round bound meshes): the box the
+   * canvas draws its selection round (T3.3). Null for the rest.
+   */
+  posedBounds?: (nodeId: string) => Rect | null;
   convertShapeToPath?: (nodeId: string) => string | null;
   getGuides?: () => { id: string; axis: 'x' | 'y'; position: number }[];
   getSnapToGuides?: () => boolean;

@@ -53,6 +53,8 @@ export interface UseCanvasToolsOptions {
   getTessellatedVertices?: (nodeId: string) => Float32Array | null;
   getDeformedVertices?: (nodeId: string) => Float32Array | null;
   getVertexSkinMatrices?: (nodeId: string) => Float32Array | null;
+  /** A selected layer's box as its bones pose it (bound meshes): see `ToolContext.posedBounds`. */
+  getPosedBounds?: (nodeId: string) => Rect | null;
 }
 
 /** What a tool hears of a pointer event: a PointerEvent, or the gesture's stand-in release. */
@@ -206,8 +208,14 @@ function reportEraserSettings(tool: EraserTool): void {
 }
 
 export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsReturn {
-  const { camera, sceneGraph, getTessellatedVertices, getDeformedVertices, getVertexSkinMatrices } =
-    options;
+  const {
+    camera,
+    sceneGraph,
+    getTessellatedVertices,
+    getDeformedVertices,
+    getVertexSkinMatrices,
+    getPosedBounds,
+  } = options;
 
   // Use the externally-provided SceneGraph
   const sceneGraphRef = useRef<SceneGraph>(sceneGraph);
@@ -557,6 +565,7 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
       getVertexSkinMatrices: (nodeId: string) => {
         return getVertexSkinMatrices?.(nodeId) ?? null;
       },
+      posedBounds: (nodeId: string) => getPosedBounds?.(nodeId) ?? null,
       convertShapeToPath: (nodeId: string) => {
         return useEditorStore.getState().convertShapeToPath(sceneGraphRef.current, nodeId);
       },

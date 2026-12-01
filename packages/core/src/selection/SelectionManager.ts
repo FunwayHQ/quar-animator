@@ -16,6 +16,7 @@ import type { SelectionBounds } from './types';
 import { rect, mat3 } from '../math';
 import { getSymbolBounds } from '../symbols/symbolResolver';
 import { getNodeLocalBounds, transformBoundsToWorld } from './localBounds';
+import { getSelectionFrame, groupContentBox, type SelectionFrame } from './selectionFrame';
 
 // ============================================================================
 // SelectionManager Class
@@ -85,76 +86,16 @@ export class SelectionManager {
   }
 
   /**
-   * Get un-rotated bounds of a node (position + scale, no rotation).
-   * Used for the visual selection overlay which applies rotation separately.
-   */
-  getNodeBoundsUnrotated(node: Node): Rect | null {
-    const transform = node.transform;
-    const localBounds = getNodeLocalBounds(node);
-    if (!localBounds) return null;
-
-    // Compose WITHOUT rotation — overlay handles rotation visually
-    const worldMatrix = mat3.compose(transform.position, 0, transform.scale);
-
-    return transformBoundsToWorld(localBounds, worldMatrix);
-  }
-
-  /**
-   * Get selection bounds without rotation (for visual overlay).
-   * For single selection, returns un-rotated bounds + rotation angle.
-   * For multi selection, returns rotation-aware AABB + rotation 0.
+   * The selection's frame, as the overlay draws it and the Selection tool
+   * takes hold of it: `getSelectionFrame` (T3.3), with this manager's
+   * symbols. `posed` gives the boxes of bound meshes as their bones pose them.
    */
   getSelectionBoundsForDisplay(
     selectedIds: Set<string>,
-    sceneGraph: SceneGraph
-  ): { bounds: SelectionBounds; rotation: number } | null {
-    if (selectedIds.size === 0) return null;
-
-    if (selectedIds.size === 1) {
-      const nodeId = [...selectedIds][0]!;
-      const node = sceneGraph.getNode(nodeId);
-      if (!node || !node.visible) return null;
-
-      // Groups and symbol instances: compute bounds from descendants using world transforms
-      if (node.type === 'group' || node.type === 'symbol-instance') {
-        const bounds = this.getGroupBounds(node, sceneGraph);
-        if (!bounds) return null;
-        return { bounds, rotation: 0 };
-      }
-
-      // For nested nodes (children of groups), the node's transform.position
-      // is relative to the parent, so we must include the parent's world transform.
-      let nodeBounds: Rect | null;
-      let rotationCenter: { x: number; y: number };
-
-      if (node.parent) {
-        const localBounds = getNodeLocalBounds(node);
-        if (!localBounds) return null;
-        const parentWorld = sceneGraph.getWorldTransform(node.parent);
-        // Compose child's local transform WITHOUT rotation (overlay applies rotation visually)
-        const localNoRot = mat3.compose(node.transform.position, 0, node.transform.scale);
-        const worldNoRot = mat3.multiply(parentWorld, localNoRot);
-        nodeBounds = transformBoundsToWorld(localBounds, worldNoRot);
-        rotationCenter = mat3.transformPoint(parentWorld, node.transform.position);
-      } else {
-        nodeBounds = this.getNodeBoundsUnrotated(node);
-        rotationCenter = node.transform.position;
-      }
-      if (!nodeBounds) return null;
-
-      return {
-        bounds: {
-          rect: nodeBounds,
-          center: rotationCenter,
-        },
-        rotation: node.transform.rotation,
-      };
-    }
-
-    // Multi-selection: use AABB (rotation-aware), no visual rotation
-    const bounds = this.getSelectionBounds(selectedIds, sceneGraph);
-    if (!bounds) return null;
-    return { bounds, rotation: 0 };
+    sceneGraph: SceneGraph,
+    posed?: (id: string) => Rect | null
+  ): SelectionFrame | null {
+    return getSelectionFrame(selectedIds, sceneGraph, { symbols: this.symbolDefinitions, posed });
   }
 
   // --------------------------------------------------------------------------
@@ -167,12 +108,9 @@ export class SelectionManager {
    * its parents'). Null when it draws nothing or is scaled to nothing.
    */
   getGroupContentBounds(group: Node, sceneGraph: SceneGraph): Rect | null {
-    if (group.type !== 'group') return null;
-    const toGroup = mat3.invert(sceneGraph.getWorldTransform(group.id));
-    if (!toGroup) return null;
-    const rects: Rect[] = [];
-    this.collectNodeBounds(group, sceneGraph, rects, toGroup);
-    return rects.length > 0 ? this.unionBounds(rects) : null;
+    return group.type === 'group'
+      ? groupContentBox(group, sceneGraph, this.symbolDefinitions)
+      : null;
   }
 
   /**
@@ -272,17 +210,6 @@ export class SelectionManager {
     }
   }
 
-  /**
-   * Get combined bounds for a group node from its descendants (world-space AABB).
-   */
-  private getGroupBounds(groupNode: Node, sceneGraph: SceneGraph): SelectionBounds | null {
-    const rects: Rect[] = [];
-    this.collectNodeBounds(groupNode, sceneGraph, rects);
-    if (rects.length === 0) return null;
-    const unionRect = this.unionBounds(rects);
-    return { rect: unionRect, center: rect.center(unionRect) };
-  }
-
   // --------------------------------------------------------------------------
   // Bounds Utilities
   // --------------------------------------------------------------------------
@@ -323,13 +250,9 @@ export class SelectionManager {
    * (a drawn shape's center, a rigged part's joint). A layer whose origin is
    * outside it (a Pen path or brush stroke whose origin is the page corner, a
    * Ctrl+G group) turns about its center, and so do several layers together.
-   * `frame` is the selection's display frame (getSelectionBoundsForDisplay).
+   * `frame` is the selection's frame (getSelectionFrame).
    */
-  getRotationPivot(
-    ids: Iterable<string>,
-    sceneGraph: SceneGraph,
-    frame: { bounds: SelectionBounds; rotation: number }
-  ): Vector2 {
+  getRotationPivot(ids: Iterable<string>, sceneGraph: SceneGraph, frame: SelectionFrame): Vector2 {
     // The display frame is the box `rect`, turned by `rotation` about
     // `bounds.center` (for one layer, its origin)
     const { rect: r, center: turnCenter } = frame.bounds;

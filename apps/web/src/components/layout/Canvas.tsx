@@ -13,6 +13,7 @@ import {
   toGlColor,
   inTimelineScope,
   findSvgMarkup,
+  getSelectionFrame,
 } from '@quar/core';
 import { scopedTimeline } from '@quar/animation';
 import type { SceneGraph, SceneGraphEvent } from '@quar/core';
@@ -337,6 +338,9 @@ export function Canvas({
         ? (shapeRendererRef.current?.getVertexSkinMatrices(node, sceneGraph) ?? null)
         : null;
     },
+    // The boxes the overlay frames bound meshes by, so the tool takes hold
+    // of the handles drawn (T3.3)
+    getPosedBounds: (nodeId: string) => deformedBoundsRef.current.get(nodeId) ?? null,
   });
 
   // Subscribe to scene graph changes to update selection bounds
@@ -493,36 +497,15 @@ export function Canvas({
     return () => window.removeEventListener('keydown', handleBooleanKeyDown);
   }, [sceneGraph, booleanUnion, booleanSubtract, booleanIntersect, booleanExclude, outlineStroke]);
 
-  // Selection bounds for display: un-rotated bounds + rotation angle for single selection,
-  // AABB + rotation 0 for multi-selection.
-  // For skinned nodes, use deformed vertex bounds instead of the node's own transform.
+  // The selection's frame (T3.3): the one box the Selection tool takes hold
+  // of too — turned with what's drawn, bound meshes where their bones pose
+  // them (measured in the render loop, after IK), several layers in one box
   const selectionDisplay = useMemo(() => {
     if (!sceneGraphRef.current || selectedNodeIds.size === 0) return null;
-
-    // Read deformed bounds from the ref (updated in RAF render loop after IK evaluation)
-    for (const nodeId of selectedNodeIds) {
-      const deformedRect = deformedBoundsRef.current.get(nodeId);
-      if (deformedRect) {
-        return {
-          bounds: {
-            rect: deformedRect,
-            center: {
-              x: deformedRect.x + deformedRect.width / 2,
-              y: deformedRect.y + deformedRect.height / 2,
-            },
-          },
-          rotation: 0,
-        };
-      }
-    }
-
-    // Pass symbol definitions so selection bounds work for symbol instances
-    selectionManagerRef.current.setSymbolDefinitions(useEditorStore.getState().symbols);
-
-    return selectionManagerRef.current.getSelectionBoundsForDisplay(
-      selectedNodeIds,
-      sceneGraphRef.current
-    );
+    return getSelectionFrame(selectedNodeIds, sceneGraphRef.current, {
+      symbols: useEditorStore.getState().symbols,
+      posed: (id) => deformedBoundsRef.current.get(id) ?? null,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sceneGraphVersion/deformedBoundsVersion trigger recalculation
   }, [selectedNodeIds, sceneGraphRef, sceneGraphVersion, deformedBoundsVersion]);
 
@@ -2793,8 +2776,8 @@ export function Canvas({
           steps={sequenceSteps}
           camera={cameraRef.current}
           getNodeBounds={(nodeId) =>
-            selectionManagerRef.current.getSelectionBoundsForDisplay(new Set([nodeId]), sceneGraph)
-              ?.bounds.rect ?? null
+            selectionManagerRef.current.getSelectionBounds(new Set([nodeId]), sceneGraph)?.rect ??
+            null
           }
           onBadgeClick={(stepId) => useEditorStore.getState().revealSequenceStep(stepId)}
         />

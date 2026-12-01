@@ -11,6 +11,7 @@ import { TransformHandles } from '../selection/TransformHandles';
 import { getSymbolBounds } from '../symbols/symbolResolver';
 import { isEffectivelyLocked } from '../SceneGraph';
 import { getNodeLocalBounds, pointInImage, transformBoundsToWorld } from '../selection/localBounds';
+import { getSelectionFrame, type SelectionFrame } from '../selection/selectionFrame';
 import { calculateSmartGuideSnap, type SmartGuide, type SmartGuideTarget } from './smartGuides';
 import type { SelectionGesture } from './selection/SelectionGesture';
 import { MoveGesture, translateRect, worldDeltaToLocal } from './selection/MoveGesture';
@@ -107,10 +108,7 @@ export class SelectionTool extends BaseTool {
     // Skip transform handle check on double-click — double-click should enter group/text edit
     const selectedIds = this.context.getSelectedIds();
     if (selectedIds.size > 0 && event.clickCount !== 2) {
-      const displayResult = this.selectionManager.getSelectionBoundsForDisplay(
-        selectedIds,
-        this.context.sceneGraph
-      );
+      const displayResult = this.frameOf(selectedIds);
 
       if (displayResult) {
         const { bounds, rotation } = displayResult;
@@ -597,11 +595,14 @@ export class SelectionTool extends BaseTool {
 
   /**
    * A node's box on the page: its own box (the one measure, `localBounds`)
-   * through its world transform. IK targets and Vitruvian switches are small
+   * through its world transform, or, for a selected bound mesh, its posed box. IK targets and Vitruvian switches are small
    * icons with a box of a fixed size on screen; a symbol instance is measured
    * by its symbol's artwork.
    */
   private getNodeBounds(node: Node): Rect | null {
+    // A selected bound mesh is where its bones pose it
+    const posed = this.context.posedBounds?.(node.id);
+    if (posed) return posed;
     const local = this.ownBox(node);
     return local
       ? transformBoundsToWorld(local, this.context.sceneGraph.getWorldTransform(node.id))
@@ -832,10 +833,7 @@ export class SelectionTool extends BaseTool {
       return;
     }
 
-    const displayResult = this.selectionManager.getSelectionBoundsForDisplay(
-      selectedIds,
-      this.context.sceneGraph
-    );
+    const displayResult = this.frameOf(selectedIds);
 
     if (!displayResult) {
       this.currentCursor = 'default';
@@ -881,9 +879,21 @@ export class SelectionTool extends BaseTool {
   /** Where these layers turn round: one's own pivot, else their frame's center. */
   private rotationPivotOf(ids: string[]): Vector2 | null {
     if (ids.length === 0) return null;
-    const sg = this.context.sceneGraph;
-    const frame = this.selectionManager.getSelectionBoundsForDisplay(new Set(ids), sg);
-    return frame ? this.selectionManager.getRotationPivot(ids, sg, frame) : null;
+    const frame = this.frameOf(ids);
+    return frame
+      ? this.selectionManager.getRotationPivot(ids, this.context.sceneGraph, frame)
+      : null;
+  }
+
+  /**
+   * The selection's frame: the box the canvas draws round it (T3.3), bound
+   * meshes where their bones pose them.
+   */
+  private frameOf(ids: Iterable<string>): SelectionFrame | null {
+    return getSelectionFrame(ids, this.context.sceneGraph, {
+      symbols: this.context.getSymbolDefinitions?.() ?? [],
+      posed: this.context.posedBounds,
+    });
   }
 
   /** Escape mid-gesture: a move, resize or rotate goes back, a box select goes (T2.1). */
