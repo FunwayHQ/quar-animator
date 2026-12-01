@@ -17,7 +17,12 @@ import type { ToolContext } from '../tools/BaseTool';
 import { ToolManager, type ToolManagerOptions } from '../tools/ToolManager';
 import { SceneGraph } from '../SceneGraph';
 import { Camera } from '../Camera';
-import { createMockToolContext, mockDefaultFill, mockDefaultStroke } from './setup';
+import {
+  createMockToolContext,
+  mockDefaultFill,
+  mockDefaultStroke,
+  moveKeepingPosition,
+} from './setup';
 
 /** What takes the events: a tool, or a ToolManager through managerTarget. */
 export interface ToolTarget {
@@ -266,6 +271,8 @@ export function managerHarness(
     clearSelection: () => selected.clear(),
     getDefaultFill: () => mockDefaultFill,
     getDefaultStroke: () => mockDefaultStroke,
+    moveNodeKeepingPlacement: (id, parentId, index) =>
+      moveKeepingPosition(sceneGraph, id, parentId, index),
     ...overrides,
   });
   const driver = driveTool(managerTarget(manager), camera);

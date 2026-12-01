@@ -5,7 +5,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createDefaultTransform, ToolManager } from '@quar/core';
-import type { Node } from '@quar/types';
+import type { Node, Vector2 } from '@quar/types';
 import { screen } from '@testing-library/react';
 import { renderCanvasHarness } from '../../test/canvasHarness';
 import { useEditorStore } from '../../stores/editorStore';
@@ -344,5 +344,65 @@ describe('Space-pan (T2.4)', () => {
     // The pan kept focus where it was
     expect(document.activeElement).toBe(button);
     button.remove();
+  });
+});
+
+describe('a resize keys what it changed (T2.5)', () => {
+  const keyed = (id: string) =>
+    useEditorStore
+      .getState()
+      .timeline.tracks.filter((t) => t.nodeId === id && t.keyframes.length > 0)
+      .map((t) => t.property)
+      .sort();
+  const warp: [Vector2, Vector2, Vector2, Vector2] = [
+    { x: 4, y: 0 },
+    { x: 0, y: 0 },
+    { x: 0, y: -6 },
+    { x: 0, y: 0 },
+  ];
+  const picture = (): Node =>
+    ({
+      ...rectangle('p'),
+      type: 'image',
+      src: 'data:image/png;base64,',
+      naturalWidth: 100,
+      naturalHeight: 100,
+      vertexOffsets: warp,
+    }) as Node;
+
+  it.each([
+    ['a rectangle', () => rectangle('r'), 'r', ['width', 'height']],
+    [
+      'a picture, its corner warp with it',
+      picture,
+      'p',
+      [
+        'width',
+        'height',
+        ...[0, 1, 2, 3].flatMap((i) => [`vertexOffsets.${i}.x`, `vertexOffsets.${i}.y`]),
+      ],
+    ],
+  ])('keys %s: its place and size', (_what, make, id, size) => {
+    const h = renderCanvasHarness();
+    h.sceneGraph.addNode(make());
+    h.click({ x: 0, y: 0 });
+    useEditorStore.setState({ autoKeyframe: true });
+    const corner = h.handle('bottom-right');
+    h.press({ x: 50, y: -50 }, { on: corner });
+    h.move({ x: 100, y: -100 }, { on: corner });
+    h.release({ x: 100, y: -100 }, { on: corner });
+
+    expect(keyed(id)).toEqual(['transform.position.x', 'transform.position.y', ...size].sort());
+    // Keyed as it now is: the warp stretched with the picture
+    const track = useEditorStore
+      .getState()
+      .timeline.tracks.find((t) => t.nodeId === id && t.property === 'width');
+    expect(track?.keyframes[0]?.value).toBeCloseTo(150);
+    if (id === 'p') {
+      const x = useEditorStore
+        .getState()
+        .timeline.tracks.find((t) => t.nodeId === 'p' && t.property === 'vertexOffsets.0.x');
+      expect(x?.keyframes[0]?.value).toBeCloseTo(6);
+    }
   });
 });

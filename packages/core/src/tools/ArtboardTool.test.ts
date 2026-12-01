@@ -344,11 +344,4 @@ describe('ArtboardTool — drawing around existing layers', () => {
     drawArtboard();
     expect(moves.map(([id]) => id)).toEqual(['target']);
   });
-
-  it('adds the artboard on its own when the editor can’t move layers', () => {
-    context.moveNodeKeepingPlacement = undefined;
-    context.sceneGraph.addNode(rect('inside', 50, 50));
-    drawArtboard();
-    expect(context.sceneGraph.getNode('inside')!.parent).toBeNull();
-  });
 });

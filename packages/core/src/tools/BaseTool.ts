@@ -123,9 +123,10 @@ export interface ToolContext {
   onSmartGuidesChange?: (guides: SmartGuide[]) => void;
   /**
    * Move a node to another parent without it moving on screen (its transform
-   * and keyframes are re-expressed in the new parent's space).
+   * and keyframes are re-expressed in the new parent's space). Required: a
+   * tool never reparents on its own, which would leave the keyframes behind.
    */
-  moveNodeKeepingPlacement?: (id: string, parentId: string | null, index?: number) => void;
+  moveNodeKeepingPlacement: (id: string, parentId: string | null, index?: number) => void;
 }
 
 export interface ToolState {
@@ -393,7 +394,7 @@ export abstract class BaseTool {
     const sceneGraph = this.context.sceneGraph;
     sceneGraph.addNode(node);
     const artboard = artboardAt(sceneGraph, node.transform.position);
-    if (artboard) this.context.moveNodeKeepingPlacement?.(node.id, artboard.id);
+    if (artboard) this.context.moveNodeKeepingPlacement(node.id, artboard.id);
   }
 
   /** Remove whole layers through the app (see `ToolContext.removeLayers`). */

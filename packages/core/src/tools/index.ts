@@ -4,6 +4,7 @@
 
 export * from './BaseTool';
 export * from './SelectionTool';
+export { resizeKeyedProperties } from './selection/resizeAdapters';
 export * from './DirectSelectionTool';
 export * from './RectangleTool';
 export * from './EllipseTool';

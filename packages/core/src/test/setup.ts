@@ -3,6 +3,7 @@ import { SceneGraph, createDefaultTransform } from '../SceneGraph';
 import { Camera } from '../Camera';
 import type { Fill, Stroke, VideoNode } from '@quar/types';
 import type { ToolContext } from '../tools/BaseTool';
+import { mat3 } from '../math';
 
 /**
  * Mock WebGL2RenderingContext for testing
@@ -281,12 +282,34 @@ export function createTestVideoNode(
 /**
  * Create a mock tool context for tool testing
  */
+/**
+ * The editor's move to another parent, as far as the tools' tests need it:
+ * the layer keeps its place on the page, its position re-expressed in the new
+ * parent's space (the app's re-expresses its turn, scale and keyframes too).
+ */
+export function moveKeepingPosition(
+  sceneGraph: SceneGraph,
+  id: string,
+  parentId: string | null,
+  index?: number
+): void {
+  const node = sceneGraph.getNode(id);
+  if (!node) return;
+  const from = node.parent ? sceneGraph.getWorldTransform(node.parent) : mat3.identity();
+  const onPage = mat3.transformPoint(from, node.transform.position);
+  sceneGraph.moveNode(id, parentId, index);
+  const toParent = parentId ? mat3.invert(sceneGraph.getWorldTransform(parentId)) : null;
+  const position = toParent ? mat3.transformPoint(toParent, onPage) : onPage;
+  const moved = sceneGraph.getNode(id);
+  if (moved) sceneGraph.updateNode(id, { transform: { ...moved.transform, position } });
+}
+
 export function createMockToolContext(): ToolContext {
   const selectedIds = new Set<string>();
   let idCounter = 0;
   let enteredGroupId: string | null = null;
 
-  return {
+  const context: ToolContext = {
     sceneGraph: new SceneGraph(),
     camera: new Camera(),
     getSelectedIds: () => selectedIds,
@@ -306,5 +329,8 @@ export function createMockToolContext(): ToolContext {
     },
     getGuides: () => [],
     getSnapToGuides: () => false,
+    moveNodeKeepingPlacement: (id, parentId, index) =>
+      moveKeepingPosition(context.sceneGraph, id, parentId, index),
   };
+  return context;
 }

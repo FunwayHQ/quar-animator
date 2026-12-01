@@ -12,6 +12,7 @@ import {
   DirectSelectionTool,
   SelectionTool,
   WeightPaintTool,
+  resizeKeyedProperties,
   PointMagnetTool,
   BrushTool,
   EraserTool,
@@ -20,7 +21,7 @@ import {
   type SmartGuide,
 } from '@quar/core';
 import type { TransformType, PathPointsChange, ErasedLayer } from '@quar/core';
-import { findTrack } from '@quar/animation';
+import { findTrack, getProperty } from '@quar/animation';
 import { compactMorphOffsets, getBoneVisibility } from '@quar/rigging';
 import type { MorphVertexOffset } from '@quar/types';
 import type {
@@ -362,40 +363,11 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
         if (shouldKf(nodeId, 'transform.position.y'))
           addKf(nodeId, 'transform.position.y', frame, node.transform.position.y);
       } else if (type === 'resize') {
-        // Position may change during resize (e.g. top-left handle drag)
-        if (shouldKf(nodeId, 'transform.position.x'))
-          addKf(nodeId, 'transform.position.x', frame, node.transform.position.x);
-        if (shouldKf(nodeId, 'transform.position.y'))
-          addKf(nodeId, 'transform.position.y', frame, node.transform.position.y);
-
-        if (node.type === 'rectangle' || node.type === 'artboard') {
-          if (shouldKf(nodeId, 'width')) addKf(nodeId, 'width', frame, node.width);
-          if (shouldKf(nodeId, 'height')) addKf(nodeId, 'height', frame, node.height);
-        } else if (node.type === 'ellipse') {
-          if (shouldKf(nodeId, 'radiusX')) addKf(nodeId, 'radiusX', frame, node.radiusX);
-          if (shouldKf(nodeId, 'radiusY')) addKf(nodeId, 'radiusY', frame, node.radiusY);
-        } else if (
-          node.type === 'polygon' ||
-          node.type === 'path' ||
-          node.type === 'text' ||
-          node.type === 'group' ||
-          node.type === 'symbol-instance'
-        ) {
-          if (shouldKf(nodeId, 'transform.scale.x'))
-            addKf(nodeId, 'transform.scale.x', frame, node.transform.scale.x);
-          if (shouldKf(nodeId, 'transform.scale.y'))
-            addKf(nodeId, 'transform.scale.y', frame, node.transform.scale.y);
-        } else if (node.type === 'image' || node.type === 'video') {
-          if (shouldKf(nodeId, 'width')) addKf(nodeId, 'width', frame, node.width);
-          if (shouldKf(nodeId, 'height')) addKf(nodeId, 'height', frame, node.height);
-          // A corner warp stretched with the picture
-          const warp = node.type === 'image' ? node.vertexOffsets : undefined;
-          warp?.forEach((offset, i) => {
-            for (const axis of ['x', 'y'] as const) {
-              const property = `vertexOffsets.${i}.${axis}`;
-              if (shouldKf(nodeId, property)) addKf(nodeId, property, frame, offset[axis]);
-            }
-          });
+        // What the resize changed (its position too: a top-left handle moves
+        // it), from the tool's own table of how each kind resizes (S25)
+        for (const property of resizeKeyedProperties(node)) {
+          if (shouldKf(nodeId, property))
+            addKf(nodeId, property, frame, getProperty(node, property));
         }
       } else if (type === 'rotate') {
         if (shouldKf(nodeId, 'transform.rotation'))

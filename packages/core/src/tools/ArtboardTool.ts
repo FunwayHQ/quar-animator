@@ -137,8 +137,6 @@ export class ArtboardTool extends BaseTool {
    * outside, layers inside groups, and other artboards stay where they are.
    */
   private adoptContainedLayers(artboard: ArtboardNode): void {
-    const move = this.context.moveNodeKeepingPlacement;
-    if (!move) return;
     const sceneGraph = this.context.sceneGraph;
     const bounds = new SelectionManager();
     const boundsOf = (id: string) => bounds.getSelectionBounds(new Set([id]), sceneGraph)?.rect;
@@ -161,7 +159,7 @@ export class ArtboardTool extends BaseTool {
       }
       return inside(rect.x, rect.y) && inside(rect.x + rect.width, rect.y + rect.height);
     });
-    for (const node of contained) move(node.id, artboard.id);
+    for (const node of contained) this.context.moveNodeKeepingPlacement(node.id, artboard.id);
   }
 
   private createArtboardNode(cx: number, cy: number, width: number, height: number): ArtboardNode {

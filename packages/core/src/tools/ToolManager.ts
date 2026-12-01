@@ -76,7 +76,8 @@ export interface ToolManagerOptions {
   getSnapToGuides?: () => boolean;
   getSymbolDefinitions?: () => SymbolDefinition[];
   onSmartGuidesChange?: (guides: SmartGuide[]) => void;
-  moveNodeKeepingPlacement?: (id: string, parentId: string | null, index?: number) => void;
+  /** See `ToolContext.moveNodeKeepingPlacement`. */
+  moveNodeKeepingPlacement: (id: string, parentId: string | null, index?: number) => void;
   revertChange?: () => void;
 }
 

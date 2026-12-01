@@ -218,7 +218,7 @@ _Every drag gets one owner from press to release: it ends cleanly however the po
   - **Files:** `Canvas.tsx`, `canvasGesture.ts`, `apps/web/src/hooks/useTimelineShortcuts.ts`
   - **Guide:** getting-started.md (Space to move around).
 
-- [ ] **T2.5 — Selection tool gestures** [S25, S28, S29] · L · risk medium
+- [x] **T2.5 — Selection tool gestures** [S25, S28, S29] · L · risk medium
   - **Approach:** Move, Resize and Rotate become gesture objects (`begin/update/commit/cancel`) behind the T2.1 lifecycle.
     - One table of resize adapters per node type (`capture / apply / revert / keyedProps`) serves the capture, the live resize, the Escape revert and the web `onTransformComplete` property list.
     - `onDeactivate` cancels a live gesture.
@@ -504,3 +504,22 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
     - Space+drag from a handle pans and the size doesn't change;
     - a Space tap plays.
   - Guide: getting-started (moving around), shortcuts.
+- 2026-12-01: T2.5. `SelectionTool.ts` went from 2051 lines to about 1070. Move, resize and turn are gesture objects under `packages/core/src/tools/selection/`:
+  - `SelectionGesture` (`update` / `commit` / `cancel`, `changed`), plus `MoveGesture`, `ResizeGesture` and `RotateGesture`;
+  - the tool holds one `gesture`, begins the undo step at its first `update` and takes it back at its `cancel`, as before. A gesture's `commit` tells the app only if an update came;
+  - `onDeactivate` now cancels a live drag, as Escape does (S28);
+  - snapping stays in the tool: the move is given a `snap` closure with its smart-guide targets, and a nudge passes none.
+- One resize table, `resizeAdapters.ts`: `capture / apply / revert / keyed` per node kind. It serves the live resize, Escape and the web's resize keyframes (`resizeKeyedProperties`, read with `getProperty`) (S25).
+  - Kinds without a size, such as bones, only move with the box, as before.
+  - `textResizeAfterHandle` is re-exported from the tool.
+- Departure: the plan said `begin/update/commit/cancel`. The begin is each gesture's constructor, at the press.
+- Removed (S29):
+  - the tool's Delete/Backspace and Ctrl/Cmd+A branches. The canvas sends those keys to the store. Their four tests became one, checking the tool leaves the keys alone;
+  - the reparent fallback. `moveNodeKeepingPlacement` is required in `ToolContext` and `ToolManagerOptions`;
+  - the ArtboardTool and `addDrawnNode` guards for a missing `moveNodeKeepingPlacement`, and the test of the old no-reparent case;
+  - core tests use `moveKeepingPosition` (`test/setup.ts`), the position-only move the fallback used to do.
+- Tests:
+  - switching tools mid move, resize or turn puts the layer back and drops the step;
+  - `resizeKeyedProperties` for every kind;
+  - a canvas resize keys a rectangle's and a warped picture's place and size, the warp keyed stretched.
+- Guide: unchanged. Nothing the user can do changed: tool keys are ignored mid-drag (T2.1), and the canvas holds the pointer.

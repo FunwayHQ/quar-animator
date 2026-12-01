@@ -599,25 +599,21 @@ describe('SelectionTool', () => {
   // ==========================================================================
 
   describe('keyboard events', () => {
-    it('should delete selected nodes on Delete', () => {
-      const rect = createTestRectangle('rect1', 50, 50, 100, 100);
-      context.sceneGraph.addNode(rect);
+    it('leaves Delete, Backspace and Ctrl/Cmd+A to the app (S29)', () => {
+      // The canvas deletes and selects all through the store, with undo and
+      // the layers' animation; the tool never hears those keys
+      context.sceneGraph.addNode(createTestRectangle('rect1', 50, 50, 100, 100));
+      context.sceneGraph.addNode(createTestRectangle('rect2', 200, 50, 100, 100));
       context.setSelectedIds(['rect1']);
 
-      tool.onKeyDown({ key: 'Delete' } as KeyboardEvent);
+      for (const key of ['Delete', 'Backspace']) {
+        tool.onKeyDown(new KeyboardEvent('keydown', { key }));
+      }
+      tool.onKeyDown(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true }));
+      tool.onKeyDown(new KeyboardEvent('keydown', { key: 'a', metaKey: true }));
 
-      expect(context.sceneGraph.getNodeCount()).toBe(0);
-      expect(context.getSelectedIds().size).toBe(0);
-    });
-
-    it('should delete selected nodes on Backspace', () => {
-      const rect = createTestRectangle('rect1', 50, 50, 100, 100);
-      context.sceneGraph.addNode(rect);
-      context.setSelectedIds(['rect1']);
-
-      tool.onKeyDown({ key: 'Backspace' } as KeyboardEvent);
-
-      expect(context.sceneGraph.getNodeCount()).toBe(0);
+      expect(context.sceneGraph.getNodeCount()).toBe(2);
+      expect([...context.getSelectedIds()]).toEqual(['rect1']);
     });
 
     it('should clear selection on Escape', () => {
@@ -628,18 +624,6 @@ describe('SelectionTool', () => {
       tool.onKeyDown({ key: 'Escape' } as KeyboardEvent);
 
       expect(context.getSelectedIds().size).toBe(0);
-    });
-
-    it('should select all on Ctrl+A', () => {
-      const rect1 = createTestRectangle('rect1', 50, 50, 100, 100);
-      const rect2 = createTestRectangle('rect2', 200, 50, 100, 100);
-      context.sceneGraph.addNode(rect1);
-      context.sceneGraph.addNode(rect2);
-
-      const event = { key: 'a', ctrlKey: true, preventDefault: () => {} } as KeyboardEvent;
-      tool.onKeyDown(event);
-
-      expect(context.getSelectedIds().size).toBe(2);
     });
 
     it('should nudge selected nodes with arrow keys', () => {
@@ -2636,7 +2620,7 @@ describe('SelectionTool', () => {
       expect(context.sceneGraph.getNode('child')!.transform.position.x).toBeCloseTo(childX0, 5);
     });
 
-    it('does not select or delete a locked node from the canvas (F053)', () => {
+    it('does not select a locked node from the canvas (F053)', () => {
       const rect = createTestRectangle('locked', 100, 100, 100, 100);
       rect.locked = true;
       context.sceneGraph.addNode(rect);
@@ -2657,10 +2641,6 @@ describe('SelectionTool', () => {
         })
       );
       expect(context.getSelectedIds().has('locked')).toBe(false);
-
-      context.setSelectedIds(['locked']);
-      tool.onKeyDown(new KeyboardEvent('keydown', { key: 'Delete' }));
-      expect(context.sceneGraph.getNode('locked')).toBeDefined();
     });
 
     it('resizes a rotated node along its own axes (F054)', () => {

@@ -3,40 +3,27 @@
  * Selects, moves, and resizes shapes
  */
 
-import type {
-  CanvasPointerEvent,
-  Node,
-  Vector2,
-  Rect,
-  Matrix3,
-  TextNode,
-  TextResize,
-  ImageNode,
-} from '@quar/types';
+import type { CanvasPointerEvent, Node, Vector2, Rect, Matrix3 } from '@quar/types';
 import { BaseTool, artboardLabelAt, type ToolContext } from './BaseTool';
 import { vec2, rect, mat3 } from '../math';
 import { SelectionManager } from '../selection/SelectionManager';
 import { TransformHandles } from '../selection/TransformHandles';
-import type { HandlePosition, SelectionBounds } from '../selection/types';
 import { getPolygonBounds, getPathBounds } from '../path/pathUtils';
 import { getTextLocalBounds } from '../font/textPlacement';
-import { getTextNodeBounds } from '../font/textMetrics';
 import { getSymbolBounds } from '../symbols/symbolResolver';
 import { isEffectivelyLocked } from '../SceneGraph';
 import { pointInImage } from '../selection/localBounds';
 import { calculateSmartGuideSnap, type SmartGuide, type SmartGuideTarget } from './smartGuides';
+import type { SelectionGesture } from './selection/SelectionGesture';
+import { MoveGesture, translateRect, worldDeltaToLocal } from './selection/MoveGesture';
+import { ResizeGesture } from './selection/ResizeGesture';
+import { RotateGesture } from './selection/RotateGesture';
+
+export { textResizeAfterHandle } from './selection/resizeAdapters';
 
 /**
  * Transform a local-space AABB through a world matrix and return the new AABB.
  */
-/**
- * A scale resized by `factor`, keeping its sign: a flipped layer (scale −1)
- * stays flipped as it grows or shrinks, and never gets thinner than 0.01.
- */
-function resizedScale(scale: number, factor: number): number {
-  return (scale < 0 ? -1 : 1) * Math.max(0.01, Math.abs(scale * factor));
-}
-
 function transformBoundsToWorld(localBounds: Rect, worldMatrix: Matrix3): Rect {
   const { x, y, width, height } = localBounds;
   const corners = [
@@ -58,10 +45,6 @@ function transformBoundsToWorld(localBounds: Rect, worldMatrix: Matrix3): Rect {
   }
 
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
-}
-
-function translateRect(bounds: Rect, offset: Vector2): Rect {
-  return { ...bounds, x: bounds.x + offset.x, y: bounds.y + offset.y };
 }
 
 function smartGuidesEqual(a: SmartGuide[], b: SmartGuide[]): boolean {
@@ -97,85 +80,6 @@ function smartGuidesEqual(a: SmartGuide[], b: SmartGuide[]): boolean {
 
 type SelectionMode = 'idle' | 'selecting' | 'moving' | 'marquee' | 'resizing' | 'rotating';
 
-interface ResizeState {
-  handle: HandlePosition;
-  initialBounds: SelectionBounds;
-  initialNodeStates: Map<string, NodeResizeState>;
-  /** Display rotation (degrees) of a single rotated node, so the drag delta can
-   * be mapped into the node's own axes. 0 for multi-selection / unrotated. */
-  rotation: number;
-  /**
-   * Each resized artboard's world transform as the drag began, with its
-   * direct layers' positions then: they're placed from its middle, which
-   * moves, so they're shifted back to stay where they are.
-   */
-  artboards: Map<string, { world: Matrix3; children: Map<string, Vector2> }>;
-}
-
-interface RotationState {
-  /** The point the selection turns about, in world space (getRotationPivot). */
-  pivot: Vector2;
-  initialAngle: number; // Angle from the pivot to the start point (radians)
-  /** Degrees turned so far, counted past ±180° (a turn and a half is 540°). */
-  turned: number;
-  /** Each turning node as it was when the drag began. */
-  nodes: Map<string, RotatingNode>;
-}
-
-interface RotatingNode {
-  rotation: number;
-  /** Its position, in its parent's space */
-  position: Vector2;
-  /** Its origin on the page */
-  worldOrigin: Vector2;
-  /** Page → its parent's space (null at the top level) */
-  parentInverse: Matrix3 | null;
-  /** −1 inside a flipped parent, where a turn on the page is the other way round in its own space */
-  sign: 1 | -1;
-}
-
-interface NodeResizeState {
-  position: Vector2;
-  worldPosition: Vector2; // World-space position for proportional mapping
-  parentWorldTransform?: Matrix3; // Parent's world transform (for local↔world conversion)
-  width?: number;
-  height?: number;
-  radiusX?: number;
-  radiusY?: number;
-  radius?: number; // For polygon nodes
-  scale?: Vector2; // For polygon non-uniform scaling
-  textBox?: { width: number; height: number }; // Text box size, in the text's own units
-  /** A picture's corner warp as the drag began: it scales with the picture (S15). */
-  vertexOffsets?: ImageNode['vertexOffsets'];
-  /** How text sized as the drag began, put back by Escape (S11). */
-  textSizing?: Pick<TextNode, 'textResize' | 'boxWidth' | 'boxHeight'>;
-}
-
-/** A picture's corner warp, stretched with it. */
-function scaleOffsets(
-  offsets: NonNullable<ImageNode['vertexOffsets']>,
-  sx: number,
-  sy: number
-): NonNullable<ImageNode['vertexOffsets']> {
-  const scale = (o: Vector2): Vector2 => ({ x: o.x * sx, y: o.y * sy });
-  return [scale(offsets[0]), scale(offsets[1]), scale(offsets[2]), scale(offsets[3])];
-}
-
-/**
- * How text sizes after a handle drag, as in Figma: a side handle gives auto
- * width text a width to wrap at (auto height); any handle that changes the
- * height makes it a fixed size box.
- */
-export function textResizeAfterHandle(
-  current: TextResize | undefined,
-  handle: HandlePosition
-): TextResize {
-  if (handle === 'left' || handle === 'right') {
-    return current === 'fixed' ? 'fixed' : 'auto-height';
-  }
-  return 'fixed';
-}
-
 // ============================================================================
 // SelectionTool Class
 // ============================================================================
@@ -187,21 +91,15 @@ export class SelectionTool extends BaseTool {
   private mode: SelectionMode = 'idle';
   private startPoint: Vector2 | null = null;
   private marqueeRect: Rect | null = null;
-  private moveStartPositions: Map<string, Vector2> = new Map();
-  private moveStartBounds: Rect | null = null;
-  private moveGuideTargets: SmartGuideTarget[] = [];
+  /** The move, resize or turn held now (T2.5). */
+  private gesture: SelectionGesture | null = null;
   private activeSmartGuides: SmartGuide[] = [];
 
   // Resize/rotation infrastructure
   private selectionManager: SelectionManager;
   private transformHandles: TransformHandles;
-  private resizeState: ResizeState | null = null;
-  private rotationState: RotationState | null = null;
   private currentCursor: string = 'default';
   private nudgeUndoPushed: boolean = false;
-  private moveUndoPushed: boolean = false;
-  /** True once a resize/rotate gesture has actually moved the pointer (not just a click). */
-  private dragMoved: boolean = false;
 
   constructor(context: ToolContext) {
     super(context);
@@ -257,36 +155,19 @@ export class SelectionTool extends BaseTool {
           // rest turn about their own pivot, as if selected without them
           const ids = this.turningIds(selectedIds);
           if (ids.length === 0) return;
-          // Start rotation operation (its undo step comes with the first turn)
-          this.mode = 'rotating';
-          this.state.isDragging = true;
-          this.dragMoved = false;
-
-          // The turning nodes turn about one point, and the angle is
-          // measured round it
+          // A turn (its undo step comes with the first move) about one
+          // point, the angle measured round it
           const pivot = this.rotationPivotOf(ids) ?? displayResult.bounds.center;
-          const initialAngle = Math.atan2(worldPos.y - pivot.y, worldPos.x - pivot.x);
-          this.rotationState = {
-            pivot,
-            initialAngle,
-            nodes: this.captureRotatingNodes(ids),
-            turned: 0,
-          };
+          this.beginGesture('rotating', new RotateGesture(this.context, ids, pivot, worldPos));
           return;
         } else if (hitHandle && !this.onlyBones(selectedIds)) {
-          // Start resize operation (bones have no size to resize); its undo
-          // step comes with the first change of size
-          this.mode = 'resizing';
-          this.state.isDragging = true;
-          this.dragMoved = false;
-          const resized = new Set(this.movableSelectionIds(selectedIds));
-          this.resizeState = {
-            handle: hitHandle,
-            initialBounds: bounds,
-            initialNodeStates: this.captureNodeStates(resized),
-            rotation,
-            artboards: this.captureArtboardContent(resized),
-          };
+          // A resize (bones have no size to resize); its undo step comes
+          // with the first change of size
+          const resized = this.movableSelectionIds(selectedIds);
+          this.beginGesture(
+            'resizing',
+            new ResizeGesture(this.context, resized, hitHandle, bounds, rotation, worldPos)
+          );
           return;
         }
       }
@@ -355,23 +236,25 @@ export class SelectionTool extends BaseTool {
         this.context.setSelectedIds([hitNode.id]);
       }
 
-      // Start move mode (undo snapshot deferred to first actual move)
-      this.moveUndoPushed = false;
-      this.mode = 'moving';
-      this.state.isDragging = true;
-
-      // Store initial positions of the movable selected nodes (skip locked
-      // nodes and descendants of other selected nodes).
-      this.moveStartPositions.clear();
+      // A move (its undo step comes with the first move) of the movable
+      // selected layers: not locked ones, nor those inside other selected ones
       const movingIds = this.movableSelectionIds(selectedIds);
-      for (const id of movingIds) {
-        const node = this.context.sceneGraph.getNode(id);
-        if (node) {
-          this.moveStartPositions.set(id, { ...node.transform.position });
-        }
-      }
-      this.prepareSmartGuideTargets(movingIds);
+      const box =
+        this.selectionManager.getSelectionBounds(new Set(movingIds), this.context.sceneGraph)
+          ?.rect ?? null;
+      const targets = this.smartGuideTargets(movingIds);
       this.publishSmartGuides([]);
+      this.beginGesture(
+        'moving',
+        new MoveGesture(
+          this.context,
+          movingIds,
+          worldPos,
+          box,
+          (moved) => this.snapMovedBox(moved, targets),
+          (guides) => this.publishSmartGuides(guides)
+        )
+      );
     } else {
       // Clicked on empty space
       if (!this.addsToSelection(event)) {
@@ -401,49 +284,10 @@ export class SelectionTool extends BaseTool {
     const worldPos = { ...event.worldPosition };
     this.state.currentWorldPos = worldPos;
 
-    if (this.mode === 'resizing' && this.resizeState) {
+    if (this.gesture) {
+      // Its undo step comes with its first move (T2.2)
       this.beginChange();
-      this.dragMoved = true;
-      this.performResize(worldPos, event.shiftKey, event.altKey);
-      return;
-    }
-
-    if (this.mode === 'rotating' && this.rotationState) {
-      this.beginChange();
-      this.dragMoved = true;
-      this.performRotation(worldPos, event.shiftKey);
-      return;
-    }
-
-    if (this.mode === 'moving') {
-      // Push undo on first actual move, not on click
-      this.beginChange();
-      this.moveUndoPushed = true;
-      // Move selected nodes. Convert the world delta into each node's parent
-      // frame so children of scaled/rotated groups track the cursor correctly.
-      // The selection's box snaps once, in the world (S5): every layer then
-      // moves by the same world delta, so gaps between them hold and layers
-      // in groups or on artboards land on the grid and guides as drawn
-      const pointerDelta = vec2.subtract(worldPos, this.startPoint);
-      const snap = this.moveStartBounds
-        ? this.snapMovedBox(translateRect(this.moveStartBounds, pointerDelta), true)
-        : { offset: { x: 0, y: 0 }, guides: [] };
-      this.publishSmartGuides(snap.guides);
-      const worldDelta = vec2.add(pointerDelta, snap.offset);
-
-      for (const [id, startPos] of this.moveStartPositions) {
-        const node = this.context.sceneGraph.getNode(id);
-        if (node) {
-          const localDelta = this.worldDeltaToLocal(node, worldDelta);
-          const newPos = vec2.add(startPos, localDelta);
-          this.context.sceneGraph.updateNode(id, {
-            transform: {
-              ...node.transform,
-              position: newPos,
-            },
-          });
-        }
-      }
+      this.gesture.update(worldPos, event.shiftKey, event.altKey);
     } else if (this.mode === 'marquee') {
       // Update marquee rectangle
       this.marqueeRect = rect.fromPoints(this.startPoint, worldPos);
@@ -451,43 +295,10 @@ export class SelectionTool extends BaseTool {
   }
 
   onPointerUp(event: CanvasPointerEvent): void {
-    if (this.mode === 'moving' && this.moveUndoPushed) {
-      // Only reached when the pointer actually moved (moveUndoPushed is set on the
-      // first real move), so a zero-movement click never reparents or keyframes.
-      // Move completed - notify for auto-keyframe; keyed where it was moved,
-      // before a change of parent re-expresses the keys in the new parent's space.
-      // Only the layers moved: not locked ones, a moved group's content or a
-      // mesh its bones carried (S9)
-      const moved = new Set(this.moveStartPositions.keys());
-      this.context.onTransformComplete?.(moved, 'move');
-      // Auto-reparent: check if moved nodes should be placed in/out of artboards
-      this.autoReparentAfterMove(moved);
-    } else if (this.mode === 'resizing') {
-      // Resize completed - only fire completion if an actual drag occurred
-      if (this.dragMoved) {
-        this.finishArtboardContent();
-        const resized = new Set(this.resizeState?.initialNodeStates.keys() ?? []);
-        this.context.onTransformComplete?.(resized, 'resize');
-      }
-      this.resizeState = null;
-    } else if (this.mode === 'rotating') {
-      // Rotation completed - only fire completion if an actual drag occurred.
-      // Layers that turned about a point other than their origin moved too
-      if (this.dragMoved && this.rotationState) {
-        const sg = this.context.sceneGraph;
-        const turned = new Set(this.rotationState.nodes.keys());
-        const moved = new Set(
-          [...this.rotationState.nodes]
-            .filter(([id, start]) => {
-              const now = sg.getNode(id)?.transform.position;
-              return now && (now.x !== start.position.x || now.y !== start.position.y);
-            })
-            .map(([id]) => id)
-        );
-        this.context.onTransformComplete?.(turned, 'rotate');
-        if (moved.size > 0) this.context.onTransformComplete?.(moved, 'move');
-      }
-      this.rotationState = null;
+    if (this.gesture) {
+      // Only a gesture that moved tells the app: a click without a move
+      // never reparents or keys
+      this.gesture.commit();
     } else if (this.mode === 'marquee' && this.startPoint) {
       // Update marquee rect with final position
       this.marqueeRect = rect.fromPoints(this.startPoint, event.worldPosition);
@@ -513,16 +324,15 @@ export class SelectionTool extends BaseTool {
 
     // Reset state
     this.endChange();
-    this.mode = 'idle';
-    this.startPoint = null;
-    this.marqueeRect = null;
-    this.moveStartPositions.clear();
-    this.moveStartBounds = null;
-    this.moveGuideTargets = [];
-    this.publishSmartGuides([]);
-    this.dragMoved = false;
-    this.state.isDragging = false;
+    this.forgetGesture();
     this.currentCursor = 'default';
+  }
+
+  /** A move, resize or turn starts: the tool is busy until its release or Escape. */
+  private beginGesture(mode: SelectionMode, gesture: SelectionGesture): void {
+    this.mode = mode;
+    this.gesture = gesture;
+    this.state.isDragging = true;
   }
 
   // --------------------------------------------------------------------------
@@ -533,21 +343,6 @@ export class SelectionTool extends BaseTool {
     const selectedIds = this.context.getSelectedIds();
 
     switch (event.key) {
-      case 'Delete':
-      case 'Backspace':
-        // Delete selected nodes (never delete locked nodes from the canvas)
-        if (selectedIds.size > 0) {
-          const deletable = [...selectedIds].filter((id) => !this.isLocked(id));
-          if (deletable.length > 0) {
-            this.context.onTransformStart?.();
-            for (const id of deletable) {
-              this.context.sceneGraph.removeNode(id);
-            }
-            this.context.clearSelection();
-          }
-        }
-        break;
-
       case 'Escape': {
         // Cancel the drag; with none, go up a level or clear the selection
         if (this.cancel()) break;
@@ -562,18 +357,6 @@ export class SelectionTool extends BaseTool {
         }
         break;
       }
-
-      case 'a':
-        if (event.ctrlKey || event.metaKey) {
-          // Select all
-          event.preventDefault();
-          const allIds: string[] = [];
-          this.context.sceneGraph.traverse((node) => {
-            allIds.push(node.id);
-          });
-          this.context.setSelectedIds(allIds);
-        }
-        break;
 
       case 'ArrowUp':
       case 'ArrowDown':
@@ -597,13 +380,13 @@ export class SelectionTool extends BaseTool {
               ?.rect
           : undefined;
         const delta = box
-          ? vec2.add(nudge, this.snapMovedBox(translateRect(box, nudge), false).offset)
+          ? vec2.add(nudge, this.snapMovedBox(translateRect(box, nudge), null).offset)
           : nudge;
 
         for (const id of movable) {
           const node = this.context.sceneGraph.getNode(id);
           if (node) {
-            const localDelta = this.worldDeltaToLocal(node, delta);
+            const localDelta = worldDeltaToLocal(this.context.sceneGraph, node, delta);
             const newPos = vec2.add(node.transform.position, localDelta);
             this.context.sceneGraph.updateNode(id, {
               transform: {
@@ -636,12 +419,6 @@ export class SelectionTool extends BaseTool {
   // --------------------------------------------------------------------------
   // Hit Testing
   // --------------------------------------------------------------------------
-
-  /** True if the node exists and is locked (protected from canvas edits). */
-  private isLocked(id: string): boolean {
-    const node = this.context.sceneGraph.getNode(id);
-    return node !== undefined && isEffectivelyLocked(this.context.sceneGraph, node);
-  }
 
   /**
    * Ids that should actually receive a move/resize/rotate: drops locked nodes
@@ -686,14 +463,6 @@ export class SelectionTool extends BaseTool {
    * linear part (rotation + scale, no translation) of the parent world
    * transform, so children of scaled/rotated groups move correctly (F050).
    */
-  private worldDeltaToLocal(node: Node, worldDelta: Vector2): Vector2 {
-    if (!node.parent) return worldDelta;
-    const pw = this.context.sceneGraph.getWorldTransform(node.parent);
-    const linear = { a: pw.a, b: pw.b, c: pw.c, d: pw.d, tx: 0, ty: 0 };
-    const inv = mat3.invert(linear);
-    return inv ? mat3.transformPoint(inv, worldDelta) : worldDelta;
-  }
-
   /**
    * Find the topmost node at the given world position
    */
@@ -1056,14 +825,12 @@ export class SelectionTool extends BaseTool {
     this.context.onSmartGuidesChange?.(guides);
   }
 
-  private prepareSmartGuideTargets(movingIds: string[]): void {
+  /** What smart guides line a move of these layers up with: the other layers' boxes. */
+  private smartGuideTargets(movingIds: string[]): SmartGuideTarget[] {
     const sceneGraph = this.context.sceneGraph;
     const movingSet = new Set(movingIds);
-    this.moveStartBounds =
-      this.selectionManager.getSelectionBounds(movingSet, sceneGraph)?.rect ?? null;
-    this.moveGuideTargets = [];
-
-    if (movingSet.size === 0) return;
+    const targets: SmartGuideTarget[] = [];
+    if (movingSet.size === 0) return targets;
 
     const isInsideMovingGroup = (node: Node): boolean => {
       let parentId = node.parent;
@@ -1090,8 +857,9 @@ export class SelectionTool extends BaseTool {
       if (node.type === 'bone' || node.type === 'ik-target' || node.type === 'vitruvian') return;
 
       const bounds = this.selectionManager.getSelectionBounds(new Set([node.id]), sceneGraph)?.rect;
-      if (bounds) this.moveGuideTargets.push({ id: node.id, bounds });
+      if (bounds) targets.push({ id: node.id, bounds });
     });
+    return targets;
   }
 
   private snapValue(value: number): number {
@@ -1127,9 +895,13 @@ export class SelectionTool extends BaseTool {
    * How far to shift a moved selection's world box so it snaps (S5): to a
    * ruler guide (any edge or the middle, within a few pixels) or else the
    * grid (its top left corner), each axis on its own; else, when asked, to
-   * what smart guides find. Returns the shift and the smart guides used.
+   * what smart guides find among `targets` (none for a nudge). Returns the
+   * shift and the smart guides used.
    */
-  private snapMovedBox(box: Rect, smart: boolean): { offset: Vector2; guides: SmartGuide[] } {
+  private snapMovedBox(
+    box: Rect,
+    targets: SmartGuideTarget[] | null
+  ): { offset: Vector2; guides: SmartGuide[] } {
     const gridEnabled = this.context.getSnapToGrid?.() ?? false;
     const guideEnabled = this.context.getSnapToGuides?.() ?? false;
     const left = box.x;
@@ -1137,8 +909,8 @@ export class SelectionTool extends BaseTool {
     const right = left + box.width;
     const top = bottom + box.height;
     const smartSnap =
-      smart && guideEnabled
-        ? calculateSmartGuideSnap(box, this.moveGuideTargets, 6 / this.context.camera.zoom)
+      targets && guideEnabled
+        ? calculateSmartGuideSnap(box, targets, 6 / this.context.camera.zoom)
         : { offset: { x: 0, y: 0 }, guides: [] };
 
     const axis = (
@@ -1182,74 +954,6 @@ export class SelectionTool extends BaseTool {
     }
   }
 
-  // --------------------------------------------------------------------------
-  // Resize Helpers
-  // --------------------------------------------------------------------------
-
-  /**
-   * Capture initial state of nodes for resize operation
-   */
-  private captureNodeStates(selectedIds: Set<string>): Map<string, NodeResizeState> {
-    const states = new Map<string, NodeResizeState>();
-
-    for (const id of selectedIds) {
-      const node = this.context.sceneGraph.getNode(id);
-      if (!node) continue;
-
-      // Compute world position for proportional mapping (bounds are in world coords)
-      let worldPosition: Vector2;
-      let parentWorldTransform: Matrix3 | undefined;
-      if (node.parent) {
-        parentWorldTransform = this.context.sceneGraph.getWorldTransform(node.parent);
-        worldPosition = mat3.transformPoint(parentWorldTransform, node.transform.position);
-      } else {
-        worldPosition = { ...node.transform.position };
-      }
-
-      const state: NodeResizeState = {
-        position: { ...node.transform.position },
-        worldPosition,
-        parentWorldTransform,
-      };
-
-      if (node.type === 'rectangle') {
-        state.width = node.width;
-        state.height = node.height;
-      } else if (node.type === 'ellipse') {
-        state.radiusX = node.radiusX;
-        state.radiusY = node.radiusY;
-      } else if (node.type === 'polygon') {
-        state.radius = node.radius;
-        state.scale = { ...node.transform.scale };
-      } else if (node.type === 'path') {
-        state.scale = { ...node.transform.scale };
-      } else if (node.type === 'text') {
-        const box = getTextNodeBounds(node);
-        state.textBox = { width: box.width, height: box.height };
-        state.textSizing = {
-          textResize: node.textResize,
-          boxWidth: node.boxWidth,
-          boxHeight: node.boxHeight,
-        };
-      } else if (node.type === 'image' || node.type === 'video') {
-        state.width = node.width;
-        state.height = node.height;
-        if (node.type === 'image' && node.vertexOffsets) {
-          state.vertexOffsets = structuredClone(node.vertexOffsets);
-        }
-      } else if (node.type === 'group' || node.type === 'symbol-instance') {
-        state.scale = { ...node.transform.scale };
-      } else if (node.type === 'artboard') {
-        state.width = node.width;
-        state.height = node.height;
-      }
-
-      states.set(id, state);
-    }
-
-    return states;
-  }
-
   /**
    * Update cursor based on handle hover
    */
@@ -1286,322 +990,12 @@ export class SelectionTool extends BaseTool {
   }
 
   /**
-   * Perform resize operation based on current drag position
-   */
-  private performResize(
-    worldPos: Vector2,
-    constrained: boolean,
-    fromCenter: boolean = false
-  ): void {
-    if (!this.resizeState || !this.startPoint) return;
-
-    const { handle, initialBounds, initialNodeStates, rotation } = this.resizeState;
-    const rad = (rotation * Math.PI) / 180;
-    const worldDelta = vec2.subtract(worldPos, this.startPoint);
-    // For a single rotated node, map the drag into the bounds' un-rotated frame
-    // so a handle resizes along the node's own axes (F054).
-    const delta = rad ? vec2.rotate(worldDelta, -rad) : worldDelta;
-
-    // Calculate new bounds based on handle position
-    const newBounds = this.calculateNewBounds(
-      initialBounds.rect,
-      handle,
-      delta,
-      constrained,
-      fromCenter
-    );
-
-    // Calculate scale factors
-    const scaleX = initialBounds.rect.width > 0 ? newBounds.width / initialBounds.rect.width : 1;
-    const scaleY = initialBounds.rect.height > 0 ? newBounds.height / initialBounds.rect.height : 1;
-
-    // Apply to each selected node
-    for (const [id, initialState] of initialNodeStates) {
-      const node = this.context.sceneGraph.getNode(id);
-      if (!node) continue;
-
-      // Use world position for proportional mapping (bounds are in world coords)
-      const relX =
-        initialBounds.rect.width > 0
-          ? (initialState.worldPosition.x - initialBounds.rect.x) / initialBounds.rect.width
-          : 0;
-      const relY =
-        initialBounds.rect.height > 0
-          ? (initialState.worldPosition.y - initialBounds.rect.y) / initialBounds.rect.height
-          : 0;
-
-      // Compute new position in the (un-rotated) bounds frame.
-      const newWorldPosition = {
-        x: newBounds.x + relX * newBounds.width,
-        y: newBounds.y + relY * newBounds.height,
-      };
-
-      // Rotate the position back around the original center so the fixed anchor
-      // corner stays put in world space for a rotated node (F054).
-      let rotatedWorldPosition = newWorldPosition;
-      if (rad) {
-        const c = initialBounds.center;
-        const dx = newWorldPosition.x - c.x;
-        const dy = newWorldPosition.y - c.y;
-        rotatedWorldPosition = {
-          x: c.x + Math.cos(rad) * dx - Math.sin(rad) * dy,
-          y: c.y + Math.sin(rad) * dx + Math.cos(rad) * dy,
-        };
-      }
-
-      // Convert back to local coordinates if node has a parent
-      let newPosition: Vector2;
-      if (initialState.parentWorldTransform) {
-        const inv = mat3.invert(initialState.parentWorldTransform);
-        newPosition = inv ? mat3.transformPoint(inv, rotatedWorldPosition) : rotatedWorldPosition;
-      } else {
-        newPosition = rotatedWorldPosition;
-      }
-
-      if (
-        node.type === 'rectangle' &&
-        initialState.width !== undefined &&
-        initialState.height !== undefined
-      ) {
-        const newWidth = Math.max(1, initialState.width * scaleX);
-        const newHeight = Math.max(1, initialState.height * scaleY);
-
-        this.context.sceneGraph.updateNode(id, {
-          transform: { ...node.transform, position: newPosition },
-          width: newWidth,
-          height: newHeight,
-        });
-      } else if (
-        node.type === 'ellipse' &&
-        initialState.radiusX !== undefined &&
-        initialState.radiusY !== undefined
-      ) {
-        const newRadiusX = Math.max(1, initialState.radiusX * scaleX);
-        const newRadiusY = Math.max(1, initialState.radiusY * scaleY);
-
-        this.context.sceneGraph.updateNode(id, {
-          transform: { ...node.transform, position: newPosition },
-          radiusX: newRadiusX,
-          radiusY: newRadiusY,
-        });
-      } else if (
-        node.type === 'polygon' &&
-        initialState.radius !== undefined &&
-        initialState.scale !== undefined
-      ) {
-        // For polygons, apply non-uniform scaling via transform scale
-        // This allows stretching/squishing the polygon
-        const newScaleX = resizedScale(initialState.scale.x, scaleX);
-        const newScaleY = resizedScale(initialState.scale.y, scaleY);
-
-        this.context.sceneGraph.updateNode(id, {
-          transform: {
-            ...node.transform,
-            position: newPosition,
-            scale: { x: newScaleX, y: newScaleY },
-          },
-        });
-      } else if (node.type === 'text' && initialState.textBox !== undefined) {
-        // Live text resizes its box and rewraps; its glyphs never stretch
-        this.context.sceneGraph.updateNode(
-          id,
-          resizeTextBox(node, initialState.textBox, scaleX, scaleY, handle, newPosition)
-        );
-      } else if (node.type === 'path' && initialState.scale !== undefined) {
-        // For paths, apply non-uniform scaling via transform scale
-        const newScaleX = resizedScale(initialState.scale.x, scaleX);
-        const newScaleY = resizedScale(initialState.scale.y, scaleY);
-
-        this.context.sceneGraph.updateNode(id, {
-          transform: {
-            ...node.transform,
-            position: newPosition,
-            scale: { x: newScaleX, y: newScaleY },
-          },
-        });
-      } else if (
-        (node.type === 'image' || node.type === 'video') &&
-        initialState.width !== undefined &&
-        initialState.height !== undefined
-      ) {
-        const newWidth = Math.max(1, initialState.width * scaleX);
-        const newHeight = Math.max(1, initialState.height * scaleY);
-        // A corner warp stretches with the picture, so it keeps its shape
-        const warp = initialState.vertexOffsets;
-        const sx = newWidth / Math.max(initialState.width, 1e-9);
-        const sy = newHeight / Math.max(initialState.height, 1e-9);
-
-        this.context.sceneGraph.updateNode(id, {
-          transform: { ...node.transform, position: newPosition },
-          width: newWidth,
-          height: newHeight,
-          ...(warp ? { vertexOffsets: scaleOffsets(warp, sx, sy) } : {}),
-        } as Partial<Node>);
-      } else if (
-        (node.type === 'group' || node.type === 'symbol-instance') &&
-        initialState.scale !== undefined
-      ) {
-        // Groups and symbol instances (whose content lives in the symbol)
-        // resize by their transform scale
-        const newScaleX = resizedScale(initialState.scale.x, scaleX);
-        const newScaleY = resizedScale(initialState.scale.y, scaleY);
-
-        this.context.sceneGraph.updateNode(id, {
-          transform: {
-            ...node.transform,
-            position: newPosition,
-            scale: { x: newScaleX, y: newScaleY },
-          },
-        });
-      } else if (
-        node.type === 'artboard' &&
-        initialState.width !== undefined &&
-        initialState.height !== undefined
-      ) {
-        const newWidth = Math.max(1, initialState.width * scaleX);
-        const newHeight = Math.max(1, initialState.height * scaleY);
-
-        this.context.sceneGraph.updateNode(id, {
-          transform: { ...node.transform, position: newPosition },
-          width: newWidth,
-          height: newHeight,
-        });
-      }
-    }
-
-    // What's on a resized artboard stays where it is
-    for (const [id, { world, children }] of this.resizeState.artboards) {
-      this.placeLayers(children, this.artboardShift(id, world));
-    }
-  }
-
-  /** The direct layers of the artboards among `ids`, where they are now. */
-  private captureArtboardContent(
-    ids: Set<string>
-  ): Map<string, { world: Matrix3; children: Map<string, Vector2> }> {
-    const sg = this.context.sceneGraph;
-    const artboards = new Map<string, { world: Matrix3; children: Map<string, Vector2> }>();
-    for (const id of ids) {
-      const node = sg.getNode(id);
-      if (node?.type !== 'artboard' || node.children.length === 0) continue;
-      const children = new Map<string, Vector2>();
-      for (const childId of node.children) {
-        const child = sg.getNode(childId);
-        if (child) children.set(childId, { ...child.transform.position });
-      }
-      artboards.set(id, { world: sg.getWorldTransform(id), children });
-    }
-    return artboards;
-  }
-
-  /**
-   * Old artboard space → new, for an artboard whose world transform was
-   * `world`: a layer at p stays put at m·p. Null when it hasn't moved.
-   */
-  private artboardShift(id: string, world: Matrix3): Matrix3 | null {
-    const toNew = mat3.invert(this.context.sceneGraph.getWorldTransform(id));
-    if (!toNew) return null;
-    const m = mat3.multiply(toNew, world);
-    const moved =
-      Math.abs(m.a - 1) > 1e-12 ||
-      Math.abs(m.b) > 1e-12 ||
-      Math.abs(m.c) > 1e-12 ||
-      Math.abs(m.d - 1) > 1e-12 ||
-      Math.abs(m.tx) > 1e-9 ||
-      Math.abs(m.ty) > 1e-9;
-    return moved ? m : null;
-  }
-
-  /** Layers at their `start` positions, moved by `m` (none: as they were). */
-  private placeLayers(start: Map<string, Vector2>, m: Matrix3 | null): void {
-    const sg = this.context.sceneGraph;
-    for (const [id, position] of start) {
-      const node = sg.getNode(id);
-      if (!node) continue;
-      const placed = m ? mat3.transformPoint(m, position) : position;
-      if (placed.x === node.transform.position.x && placed.y === node.transform.position.y)
-        continue;
-      sg.updateNode(id, { transform: { ...node.transform, position: { ...placed } } });
-    }
-  }
-
-  /**
-   * At the end of a resize, an artboard's layers' shift goes to the app,
-   * which re-expresses their animation too (without it, the shifted
-   * positions stay as they are).
-   */
-  private finishArtboardContent(): void {
-    const reexpress = this.context.reexpressPlacement;
-    if (!this.resizeState || !reexpress) return;
-    for (const [id, { world, children }] of this.resizeState.artboards) {
-      const m = this.artboardShift(id, world);
-      if (!m) continue;
-      this.placeLayers(children, null);
-      for (const childId of children.keys()) reexpress(childId, m);
-    }
-  }
-
-  /**
-   * Perform rotation operation based on current drag position
-   */
-  private performRotation(worldPos: Vector2, constrained: boolean): void {
-    if (!this.rotationState) return;
-
-    const { pivot, initialAngle, nodes } = this.rotationState;
-
-    // Calculate current angle from the pivot to the pointer
-    const currentAngle = Math.atan2(worldPos.y - pivot.y, worldPos.x - pivot.x);
-
-    // Calculate rotation delta (radians to degrees), kept continuous with the
-    // last move: atan2 jumps by 360° at the ±180° seam, and a keyframed
-    // rotation tweens by its degrees, so a jump would spin the wrong way
-    const raw = (currentAngle - initialAngle) * (180 / Math.PI);
-    const turned = raw + 360 * Math.round((this.rotationState.turned - raw) / 360);
-    this.rotationState.turned = turned;
-    let delta = turned;
-
-    // Shift: one layer lands on 15° angles (0, 15, 30…); several turn by 15° steps
-    if (constrained) {
-      const only = nodes.size === 1 ? [...nodes.values()][0] : undefined;
-      if (only) {
-        const target = Math.round((only.rotation + only.sign * delta) / 15) * 15;
-        delta = (target - only.rotation) * only.sign;
-      } else {
-        delta = Math.round(delta / 15) * 15;
-      }
-    }
-
-    // Each node turns by the same angle on the page, and its origin swings
-    // round the pivot with it
-    const rad = delta * (Math.PI / 180);
-    for (const [id, start] of nodes) {
-      const node = this.context.sceneGraph.getNode(id);
-      if (!node) continue;
-
-      let position = start.position;
-      const offset = vec2.subtract(start.worldOrigin, pivot);
-      if (Math.abs(offset.x) > 1e-9 || Math.abs(offset.y) > 1e-9) {
-        const world = vec2.add(pivot, vec2.rotate(offset, rad));
-        position = start.parentInverse ? mat3.transformPoint(start.parentInverse, world) : world;
-      }
-
-      this.context.sceneGraph.updateNode(id, {
-        transform: {
-          ...node.transform,
-          rotation: start.rotation + start.sign * delta,
-          position: { ...position },
-        },
-      });
-    }
-  }
-
-  /**
    * The point a rotate drag turns the selection about, in world space: the
    * running drag's, else the one the next drag would use. Null when nothing
    * can turn (no selection, or artboards alone).
    */
   getRotationPivot(): Vector2 | null {
-    if (this.mode === 'rotating' && this.rotationState) return { ...this.rotationState.pivot };
+    if (this.gesture instanceof RotateGesture) return { ...this.gesture.pivot };
     const selectedIds = this.context.getSelectedIds();
     if (selectedIds.size === 0) return null;
     this.selectionManager.setSymbolDefinitions(this.context.getSymbolDefinitions?.() ?? []);
@@ -1624,344 +1018,11 @@ export class SelectionTool extends BaseTool {
     return frame ? this.selectionManager.getRotationPivot(ids, sg, frame) : null;
   }
 
-  /** The nodes a rotate drag turns, as they are when it begins. */
-  private captureRotatingNodes(ids: string[]): Map<string, RotatingNode> {
-    const sg = this.context.sceneGraph;
-    const nodes = new Map<string, RotatingNode>();
-    for (const id of ids) {
-      const node = sg.getNode(id);
-      if (!node) continue;
-      const world = sg.getWorldTransform(id);
-      const parent = node.parent ? sg.getWorldTransform(node.parent) : null;
-      nodes.set(id, {
-        rotation: node.transform.rotation,
-        position: { ...node.transform.position },
-        worldOrigin: { x: world.tx, y: world.ty },
-        parentInverse: parent ? mat3.invert(parent) : null,
-        sign: parent && parent.a * parent.d - parent.b * parent.c < 0 ? -1 : 1,
-      });
-    }
-    return nodes;
-  }
-
-  /**
-   * Calculate new bounds based on handle drag
-   */
-  private calculateNewBounds(
-    initial: Rect,
-    handle: HandlePosition,
-    delta: Vector2,
-    constrained: boolean,
-    fromCenter: boolean = false
-  ): Rect {
-    let { x, y, width, height } = initial;
-
-    // Apply delta based on which handle is being dragged
-    switch (handle) {
-      case 'top-left':
-        x += delta.x;
-        y += delta.y;
-        width -= delta.x;
-        height -= delta.y;
-        break;
-      case 'top':
-        y += delta.y;
-        height -= delta.y;
-        break;
-      case 'top-right':
-        y += delta.y;
-        width += delta.x;
-        height -= delta.y;
-        break;
-      case 'right':
-        width += delta.x;
-        break;
-      case 'bottom-right':
-        width += delta.x;
-        height += delta.y;
-        break;
-      case 'bottom':
-        height += delta.y;
-        break;
-      case 'bottom-left':
-        x += delta.x;
-        width -= delta.x;
-        height += delta.y;
-        break;
-      case 'left':
-        x += delta.x;
-        width -= delta.x;
-        break;
-    }
-
-    // Apply constraint (maintain aspect ratio)
-    if (constrained) {
-      if (initial.height === 0 || initial.width === 0) return { x, y, width, height };
-      const initialAspect = initial.width / initial.height;
-      const currentAspect = width / height;
-
-      if (currentAspect > initialAspect) {
-        // Width is larger proportionally, adjust height
-        const newHeight = width / initialAspect;
-        if (handle.includes('top')) {
-          y -= newHeight - height;
-        }
-        height = newHeight;
-      } else {
-        // Height is larger proportionally, adjust width
-        const newWidth = height * initialAspect;
-        if (handle.includes('left')) {
-          x -= newWidth - width;
-        }
-        width = newWidth;
-      }
-    }
-
-    // Alt key: resize from center (double the delta symmetrically)
-    if (fromCenter) {
-      const centerX = initial.x + initial.width / 2;
-      const centerY = initial.y + initial.height / 2;
-      const dw = width - initial.width;
-      const dh = height - initial.height;
-      width = initial.width + dw * 2;
-      height = initial.height + dh * 2;
-      x = centerX - width / 2;
-      y = centerY - height / 2;
-    }
-
-    // Ensure minimum size
-    const minSize = 1;
-    if (width < minSize) {
-      if (fromCenter) {
-        const centerX = initial.x + initial.width / 2;
-        x = centerX - minSize / 2;
-      } else if (handle.includes('left')) {
-        x = initial.x + initial.width - minSize;
-      }
-      width = minSize;
-    }
-    if (height < minSize) {
-      if (fromCenter) {
-        const centerY = initial.y + initial.height / 2;
-        y = centerY - minSize / 2;
-      } else if (handle.includes('top')) {
-        y = initial.y + initial.height - minSize;
-      }
-      height = minSize;
-    }
-
-    return { x, y, width, height };
-  }
-
-  /**
-   * Find the deepest artboard containing a world-space point.
-   */
-  private findArtboardAtPoint(worldPoint: Vector2): Node | null {
-    const sg = this.context.sceneGraph;
-    let deepest: Node | null = null;
-    let deepestDepth = -1;
-
-    const visit = (nodeId: string, depth: number): void => {
-      const node = sg.getNode(nodeId);
-      if (!node || !node.visible || node.type !== 'artboard') return;
-      const wt = sg.getWorldTransform(nodeId);
-      const hw = node.width / 2;
-      const hh = node.height / 2;
-      // Check if point is inside artboard bounds (inverse transform)
-      const inv = mat3.invert(wt);
-      if (!inv) return;
-      const local = mat3.transformPoint(inv, worldPoint);
-      if (local.x >= -hw && local.x <= hw && local.y >= -hh && local.y <= hh) {
-        if (depth > deepestDepth) {
-          deepest = node;
-          deepestDepth = depth;
-        }
-        // Check nested artboards
-        for (const childId of node.children) {
-          visit(childId, depth + 1);
-        }
-      }
-    };
-
-    for (const rootNode of sg.getRootNodes()) {
-      visit(rootNode.id, 0);
-    }
-    return deepest;
-  }
-
-  /**
-   * Auto-reparent moved nodes into/out of artboards based on position.
-   */
-  private autoReparentAfterMove(selectedIds: Set<string>): void {
-    const sg = this.context.sceneGraph;
-
-    for (const id of selectedIds) {
-      const node = sg.getNode(id);
-      if (!node) continue;
-      // Don't reparent artboards themselves
-      if (node.type === 'artboard') continue;
-
-      // Compute world center of node
-      const wt = sg.getWorldTransform(id);
-      const center = mat3.transformPoint(wt, { x: 0, y: 0 });
-
-      const targetArtboard = this.findArtboardAtPoint(center);
-      const currentParent = node.parent;
-
-      // Only auto-reparent nodes that are free (root) or already inside an artboard.
-      // Group children, bone children and symbol-instance children must keep their
-      // parent — reparenting them to root/an artboard would destroy the hierarchy.
-      if (currentParent !== null) {
-        const p = sg.getNode(currentParent);
-        if (!p || p.type !== 'artboard') continue;
-      }
-
-      // Determine target parent ID (null = root)
-      const targetParentId = targetArtboard?.id ?? null;
-
-      // Skip if already in the correct parent, or if the target is the node itself
-      if (targetParentId === currentParent) continue;
-      if (targetParentId === id) continue;
-
-      // Don't reparent into a node that's also being moved
-      if (targetParentId && selectedIds.has(targetParentId)) continue;
-
-      // The editor re-expresses the whole placement in the new parent's space —
-      // rotation, scale, keyframes and binding with it, not just the position
-      if (this.context.moveNodeKeepingPlacement) {
-        this.context.moveNodeKeepingPlacement(id, targetParentId);
-        continue;
-      }
-
-      // Convert world position to new parent's local coords
-      const worldPos = node.transform.position;
-      let localPos = worldPos;
-
-      if (node.parent) {
-        // Current position is local — convert to world first
-        const parentWorld = sg.getWorldTransform(node.parent);
-        const wp = mat3.transformPoint(parentWorld, worldPos);
-        if (targetParentId) {
-          const newParentWorld = sg.getWorldTransform(targetParentId);
-          const inv = mat3.invert(newParentWorld);
-          localPos = inv ? mat3.transformPoint(inv, wp) : wp;
-        } else {
-          localPos = wp;
-        }
-      } else {
-        // Currently at root — worldPos is already world
-        if (targetParentId) {
-          const newParentWorld = sg.getWorldTransform(targetParentId);
-          const inv = mat3.invert(newParentWorld);
-          localPos = inv ? mat3.transformPoint(inv, worldPos) : worldPos;
-        }
-      }
-
-      // A bound mesh's binding remembers its local transform: re-express that in
-      // the new parent's space too, or the change of parent reads as movement
-      const skin = (node as { skinData?: { meshBindLocal?: number[] } }).skinData;
-      let skinData: object | undefined;
-      if (skin?.meshBindLocal) {
-        const from = currentParent ? sg.getWorldTransform(currentParent) : mat3.identity();
-        const to = targetParentId ? sg.getWorldTransform(targetParentId) : mat3.identity();
-        const toInverse = mat3.invert(to);
-        if (toInverse) {
-          const [a, b, c, d, tx, ty] = skin.meshBindLocal as [
-            number,
-            number,
-            number,
-            number,
-            number,
-            number,
-          ];
-          const m = mat3.multiply(mat3.multiply(toInverse, from), { a, b, c, d, tx, ty });
-          skinData = { ...skin, meshBindLocal: [m.a, m.b, m.c, m.d, m.tx, m.ty] };
-        }
-      }
-
-      sg.moveNode(id, targetParentId);
-      sg.updateNode(id, {
-        transform: { ...node.transform, position: localPos },
-        ...(skinData ? ({ skinData } as Partial<Node>) : {}),
-      });
-    }
-  }
-
   /** Escape mid-gesture: a move, resize or rotate goes back, a box select goes (T2.1). */
   cancel(): boolean {
-    if (this.mode === 'moving' && this.state.isDragging) {
-      // Revert move
-      for (const [id, startPos] of this.moveStartPositions) {
-        const node = this.context.sceneGraph.getNode(id);
-        if (node) {
-          this.context.sceneGraph.updateNode(id, {
-            transform: {
-              ...node.transform,
-              position: startPos,
-            },
-          });
-        }
-      }
-      this.mode = 'idle';
-      this.state.isDragging = false;
-      this.moveStartPositions.clear();
-      this.moveStartBounds = null;
-      this.moveGuideTargets = [];
-      this.publishSmartGuides([]);
-      this.revertBegunChange();
-      return true;
-    }
-    if (this.mode === 'resizing' && this.resizeState) {
-      // Revert resize to initial node states
-      for (const [id, initialState] of this.resizeState.initialNodeStates) {
-        const node = this.context.sceneGraph.getNode(id);
-        if (!node) continue;
-
-        const updates: Record<string, unknown> = {
-          transform: {
-            ...node.transform,
-            position: initialState.position,
-            ...(initialState.scale ? { scale: initialState.scale } : {}),
-          },
-        };
-        if (initialState.width !== undefined) updates.width = initialState.width;
-        if (initialState.height !== undefined) updates.height = initialState.height;
-        if (initialState.radiusX !== undefined) updates.radiusX = initialState.radiusX;
-        if (initialState.radiusY !== undefined) updates.radiusY = initialState.radiusY;
-        if (initialState.radius !== undefined) updates.radius = initialState.radius;
-        // A text box's size and sizing (a side handle makes auto width text wrap)
-        if (initialState.textSizing) Object.assign(updates, initialState.textSizing);
-        if (initialState.vertexOffsets) updates.vertexOffsets = initialState.vertexOffsets;
-
-        this.context.sceneGraph.updateNode(id, updates as Partial<Node>);
-      }
-      // And what's on a resized artboard
-      for (const { children } of this.resizeState.artboards.values()) {
-        this.placeLayers(children, null);
-      }
-      this.resizeState = null;
-      this.mode = 'idle';
-      this.state.isDragging = false;
-      this.revertBegunChange();
-      return true;
-    }
-    if (this.mode === 'rotating' && this.rotationState) {
-      // Put each node's rotation and position back
-      for (const [id, start] of this.rotationState.nodes) {
-        const node = this.context.sceneGraph.getNode(id);
-        if (node) {
-          this.context.sceneGraph.updateNode(id, {
-            transform: {
-              ...node.transform,
-              rotation: start.rotation,
-              position: { ...start.position },
-            },
-          });
-        }
-      }
-      this.rotationState = null;
-      this.mode = 'idle';
-      this.state.isDragging = false;
+    if (this.gesture) {
+      this.gesture.cancel();
+      this.forgetGesture();
       this.revertBegunChange();
       return true;
     }
@@ -1984,6 +1045,8 @@ export class SelectionTool extends BaseTool {
    * Reset all transient state when tool is deactivated
    */
   onDeactivate(): void {
+    // A drag left mid-way goes back, as Escape would have it (S28)
+    this.cancel();
     this.forgetGesture();
     this.currentCursor = 'default';
     // Exit group when switching away from selection tool
@@ -2001,51 +1064,7 @@ export class SelectionTool extends BaseTool {
     this.state.isDragging = false;
     this.startPoint = null;
     this.marqueeRect = null;
-    this.moveStartPositions.clear();
-    this.moveStartBounds = null;
-    this.moveGuideTargets = [];
+    this.gesture = null;
     this.publishSmartGuides([]);
-    this.resizeState = null;
-    this.rotationState = null;
   }
-}
-
-/**
- * The update that gives a text node a box resized by a handle drag, placed at
- * `position` (the proportionally mapped box center). Auto height text is as
- * tall as its lines, so it's moved to keep the top of its box where it was.
- */
-function resizeTextBox(
-  node: TextNode,
-  initialBox: { width: number; height: number },
-  scaleX: number,
-  scaleY: number,
-  handle: HandlePosition,
-  position: Vector2
-): Partial<TextNode> {
-  const textResize = textResizeAfterHandle(node.textResize, handle);
-  const boxWidth = Math.max(1, initialBox.width * scaleX);
-  const boxHeight = Math.max(1, initialBox.height * scaleY);
-  const update: Partial<TextNode> = {
-    textResize,
-    boxWidth,
-    boxHeight: textResize === 'fixed' ? boxHeight : undefined,
-    transform: { ...node.transform, position },
-  };
-  if (textResize === 'auto-height') {
-    const height = getTextNodeBounds({ ...node, ...update } as TextNode).height;
-    const { rotation, scale, anchor } = node.transform;
-    // Y-up: an anchored box's top is (1 - anchor.y) of its height above the
-    // position; unanchored text hangs from its first line, whatever its height
-    const anchored = anchor.x !== 0 || anchor.y !== 0;
-    const shift = mat3.transformPoint(mat3.compose({ x: 0, y: 0 }, rotation, scale), {
-      x: 0,
-      y: anchored ? (boxHeight - height) * (1 - anchor.y) : 0,
-    });
-    update.transform = {
-      ...node.transform,
-      position: { x: position.x + shift.x, y: position.y + shift.y },
-    };
-  }
-  return update;
 }

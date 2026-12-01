@@ -447,17 +447,6 @@ describe('SelectionTool - Image Node Handling', () => {
   // ==========================================================================
 
   describe('keyboard events with image', () => {
-    it('should delete selected image on Delete key', () => {
-      const image = createTestImage('img1', 100, 100, 200, 150);
-      context.sceneGraph.addNode(image);
-      context.setSelectedIds(['img1']);
-
-      tool.onKeyDown({ key: 'Delete' } as KeyboardEvent);
-
-      expect(context.sceneGraph.getNodeCount()).toBe(0);
-      expect(context.getSelectedIds().size).toBe(0);
-    });
-
     it('should nudge selected image with arrow keys', () => {
       const image = createTestImage('img1', 100, 100, 200, 150);
       context.sceneGraph.addNode(image);
