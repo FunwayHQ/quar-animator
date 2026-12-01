@@ -305,7 +305,7 @@ export class SelectionTool extends BaseTool {
       const selectedIds = new Set(this.context.getSelectedIds());
       const isAlreadySelected = selectedIds.has(hitNode.id);
 
-      if (this.isAdditive(event) || event.shiftKey) {
+      if (this.addsToSelection(event)) {
         // Ctrl/Cmd/Shift+click: toggle selection
         if (isAlreadySelected) {
           // Remove from selection. That's all the click does: no move starts,
@@ -344,7 +344,7 @@ export class SelectionTool extends BaseTool {
       this.publishSmartGuides([]);
     } else {
       // Clicked on empty space
-      if (!this.isAdditive(event) && !event.shiftKey) {
+      if (!this.addsToSelection(event)) {
         // If inside a group, exit group first
         if (enteredGroupId) {
           this.context.setEnteredGroupId?.(null);
@@ -455,7 +455,7 @@ export class SelectionTool extends BaseTool {
         Math.abs(start.y - event.screenPosition.y) >= 3;
       const nodesInMarquee = dragged ? this.getNodesInRect(this.marqueeRect) : [];
 
-      if (this.isAdditive(event) || event.shiftKey) {
+      if (this.addsToSelection(event)) {
         // Add to existing selection
         for (const node of nodesInMarquee) {
           this.context.addToSelection(node.id);

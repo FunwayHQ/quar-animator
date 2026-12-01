@@ -132,6 +132,7 @@ to Direct Selection), or double-click text to edit it.
 | Keys                               | Does                                            |
 | ---------------------------------- | ----------------------------------------------- |
 | [[Shift]]+click a point            | adds it to the points selected, or takes it out |
+| [[Mod]]+click a point              | the same                                        |
 | [[Mod+A]]                          | selects all the path's points                   |
 | [[Up]] [[Down]] [[Left]] [[Right]] | moves the points by 1 (with [[Shift]]: 10)      |
 | [[Delete]] or [[Backspace]]        | deletes the points                              |

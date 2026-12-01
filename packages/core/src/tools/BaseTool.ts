@@ -203,6 +203,11 @@ export abstract class BaseTool {
     return event.ctrlKey || event.metaKey;
   }
 
+  /** Whether a click adds to the selection (or takes out of it): Shift, Ctrl or Cmd. */
+  protected addsToSelection(event: CanvasPointerEvent): boolean {
+    return event.shiftKey || this.isAdditive(event);
+  }
+
   /**
    * Calculate constrained dimensions (square/circle)
    */

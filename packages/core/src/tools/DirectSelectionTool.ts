@@ -133,13 +133,6 @@ interface SegmentHit {
   t: number; // Parameter along the segment (0-1)
 }
 
-/** Keep additive selection consistent with the Selection tool across platforms. */
-function isAdditiveSelection(
-  event: Pick<CanvasPointerEvent, 'shiftKey' | 'ctrlKey' | 'metaKey'>
-): boolean {
-  return event.shiftKey || event.ctrlKey || event.metaKey;
-}
-
 type Hit = PointHit | HandleHit | SegmentHit | null;
 
 interface SelectedPoint {
@@ -177,14 +170,14 @@ export class DirectSelectionTool extends BaseTool {
   /** The point pressed to start a point drag, where it was: it decides the snap. */
   private grabbed: { nodeId: string; pointIndex: number; world: Vector2 } | null = null;
 
-  // Segment bend: the segment pressed, its ends as they were, and the click's Shift
+  // Segment bend: the segment pressed, its ends as they were, and whether the click adds
   private bend: {
     hit: SegmentHit;
     endIndex: number;
     start: PathPoint;
     end: PathPoint;
     frame: Matrix3;
-    shiftKey: boolean;
+    additive: boolean;
   } | null = null;
 
   // Marquee: a drag from off the path's points picks the points inside
@@ -216,10 +209,10 @@ export class DirectSelectionTool extends BaseTool {
     this.state.startWorldPos = worldPos;
     this.dragStartPoint = worldPos;
 
-    // Check for double-click on segment (only when not using shift key for selection toggle)
+    // Check for double-click on segment (not while Shift/Ctrl/Cmd toggles the selection)
     const now = Date.now();
     if (
-      !event.shiftKey &&
+      !this.addsToSelection(event) &&
       this.lastClickPosition &&
       now - this.lastClickTime < this.doubleClickThreshold &&
       vec2.distance(worldPos, this.lastClickPosition) <
@@ -269,8 +262,8 @@ export class DirectSelectionTool extends BaseTool {
     if (pointHit) {
       const isAlreadySelected = this.isPointSelected(pointHit.nodeId, pointHit.pointIndex);
 
-      if (isAdditiveSelection(event)) {
-        // Shift/Ctrl/Cmd+click: toggle point selection
+      if (this.addsToSelection(event)) {
+        // Shift/Ctrl/Cmd+click: toggle the point's selection
         if (isAlreadySelected) {
           this.deselectPoint(pointHit.nodeId, pointHit.pointIndex);
           // Don't start dragging if we just deselected
@@ -347,7 +340,7 @@ export class DirectSelectionTool extends BaseTool {
         start: allPts[segmentHit.segmentIndex]!,
         end: allPts[endIndex]!,
         frame: this.pointFrames(node)(segmentHit.segmentIndex),
-        shiftKey: isAdditiveSelection(event),
+        additive: this.addsToSelection(event),
       };
       this.rememberPoints(node);
       this.dragMode = 'bending-segment';
@@ -360,12 +353,12 @@ export class DirectSelectionTool extends BaseTool {
     // click picks a layer (handled on release, once it's clearly a click)
     this.dragMode = 'marquee';
     this.marqueeRect = null;
-    this.marqueeAdditive = isAdditiveSelection(event);
+    this.marqueeAdditive = this.addsToSelection(event);
     this.state.isDragging = true;
   }
 
   /** A click off any point or handle: select, enter or convert the layer there. */
-  private handleNodeClick(worldPos: Vector2, shiftKey: boolean): void {
+  private handleNodeClick(worldPos: Vector2, additive: boolean): void {
     // No path point/handle hit — try node-level hit testing (groups, other
     // shapes); an artboard is picked by its name label, as with Selection
     const rawHit =
@@ -388,7 +381,7 @@ export class DirectSelectionTool extends BaseTool {
       } else {
         // Not selected → select the group
         this.clearPointSelection();
-        if (shiftKey) {
+        if (additive) {
           this.context.addToSelection(hitNode.id);
         } else {
           this.context.setSelectedIds([hitNode.id]);
@@ -421,7 +414,7 @@ export class DirectSelectionTool extends BaseTool {
     // Click on a non-path node → select it
     if (hitNode && hitNode.type !== 'path') {
       this.clearPointSelection();
-      if (shiftKey) {
+      if (additive) {
         this.context.addToSelection(hitNode.id);
       } else {
         this.context.setSelectedIds([hitNode.id]);
@@ -432,7 +425,7 @@ export class DirectSelectionTool extends BaseTool {
     // Click on a path (node-level, not on a specific point) → select the path
     if (hitNode && hitNode.type === 'path') {
       this.clearPointSelection();
-      if (shiftKey) {
+      if (additive) {
         this.context.addToSelection(hitNode.id);
       } else {
         this.context.setSelectedIds([hitNode.id]);
@@ -449,7 +442,7 @@ export class DirectSelectionTool extends BaseTool {
     }
 
     // Clicked on empty space - clear both point and node selection
-    if (!shiftKey) {
+    if (!additive) {
       if (enteredGroupId) {
         this.context.setEnteredGroupId?.(null);
       }
@@ -610,7 +603,7 @@ export class DirectSelectionTool extends BaseTool {
       if (this.hasDragged) {
         this.context.onTransformComplete?.(new Set([this.bend.hit.nodeId]), 'vertex-move');
       } else if (this.dragStartPoint) {
-        this.handleNodeClick(this.dragStartPoint, this.bend.shiftKey);
+        this.handleNodeClick(this.dragStartPoint, this.bend.additive);
       }
       this.bend = null;
     }

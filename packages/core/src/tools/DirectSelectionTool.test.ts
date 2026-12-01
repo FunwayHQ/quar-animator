@@ -281,13 +281,36 @@ describe('DirectSelectionTool', () => {
       tool.onPointerDown(
         createMockPointerEvent({ worldPosition: { x: 100, y: 0 }, button: 0, metaKey: true })
       );
-      tool.onPointerUp(
-        createMockPointerEvent({ worldPosition: { x: 100, y: 0 }, metaKey: true })
-      );
+      tool.onPointerUp(createMockPointerEvent({ worldPosition: { x: 100, y: 0 }, metaKey: true }));
 
       expect(tool.getSelectedPoints()).toEqual([
         { nodeId: path.id, pointIndex: 0 },
         { nodeId: path.id, pointIndex: 1 },
+      ]);
+    });
+
+    it('Ctrl+click on a picked point takes it out, and starts no drag', () => {
+      const path = createTestPath(context, [createPoint(0, 0), createPoint(100, 0)]);
+      tool.onPointerDown(createMockPointerEvent({ worldPosition: { x: 0, y: 0 }, button: 0 }));
+      tool.onPointerUp(createMockPointerEvent({ worldPosition: { x: 0, y: 0 } }));
+      tool.onPointerDown(
+        createMockPointerEvent({ worldPosition: { x: 100, y: 0 }, button: 0, ctrlKey: true })
+      );
+      tool.onPointerUp(createMockPointerEvent({ worldPosition: { x: 100, y: 0 }, ctrlKey: true }));
+
+      tool.onPointerDown(
+        createMockPointerEvent({ worldPosition: { x: 0, y: 0 }, button: 0, ctrlKey: true })
+      );
+      tool.onPointerMove(
+        createMockPointerEvent({ worldPosition: { x: 30, y: 30 }, ctrlKey: true })
+      );
+      tool.onPointerUp(createMockPointerEvent({ worldPosition: { x: 30, y: 30 }, ctrlKey: true }));
+
+      expect(tool.getSelectedPoints()).toEqual([{ nodeId: path.id, pointIndex: 1 }]);
+      const points = (context.sceneGraph.getNode(path.id) as PathNode).points;
+      expect(points.map((point) => point.position)).toEqual([
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
       ]);
     });
 
@@ -726,6 +749,22 @@ describe('DirectSelectionTool', () => {
       const updatedNode = context.sceneGraph.getNode(path.id) as PathNode;
       expect(updatedNode.points.length).toBe(3);
     });
+
+    it.each(['ctrlKey', 'metaKey'] as const)(
+      'a double-click on a segment with %s held adds no point',
+      (modifier) => {
+        const path = createTestPath(context, [createPoint(0, 0), createPoint(100, 0)]);
+        const midPoint = { x: 50, y: 0 };
+        tool.onPointerDown(createMockPointerEvent({ worldPosition: midPoint, button: 0 }));
+        tool.onPointerUp(createMockPointerEvent({ worldPosition: midPoint }));
+        tool.onPointerDown(
+          createMockPointerEvent({ worldPosition: midPoint, button: 0, [modifier]: true })
+        );
+        tool.onPointerUp(createMockPointerEvent({ worldPosition: midPoint, [modifier]: true }));
+
+        expect((context.sceneGraph.getNode(path.id) as PathNode).points.length).toBe(2);
+      }
+    );
 
     it('should select newly added point', () => {
       const path = createTestPath(context, [createPoint(0, 0), createPoint(100, 0)]);
@@ -2468,6 +2507,30 @@ describe('DirectSelectionTool', () => {
       ]);
     });
 
+    it('adds to the picked points with Ctrl or Cmd too', () => {
+      const path = createTestPath(context, [
+        createPoint(0, 0),
+        createPoint(100, 0),
+        createPoint(200, 0),
+      ]);
+
+      drag({ x: -20, y: -20 }, { x: 20, y: 20 });
+      for (const [from, to, modifier] of [
+        [{ x: 80, y: -20 }, { x: 120, y: 20 }, { ctrlKey: true }],
+        [{ x: 180, y: -20 }, { x: 220, y: 20 }, { metaKey: true }],
+      ] as const) {
+        tool.onPointerDown(createMockPointerEvent({ worldPosition: from, button: 0, ...modifier }));
+        tool.onPointerMove(createMockPointerEvent({ worldPosition: to, ...modifier }));
+        tool.onPointerUp(createMockPointerEvent({ worldPosition: to, ...modifier }));
+      }
+
+      expect(tool.getSelectedPoints()).toEqual([
+        { nodeId: path.id, pointIndex: 0 },
+        { nodeId: path.id, pointIndex: 1 },
+        { nodeId: path.id, pointIndex: 2 },
+      ]);
+    });
+
     it('Escape mid-marquee drops the box: nothing is picked and the tool stays', () => {
       createTestPath(context, [createPoint(0, 0), createPoint(100, 0)]);
       const setActiveTool = vi.fn();
@@ -2525,6 +2588,18 @@ describe('DirectSelectionTool', () => {
       expect(onTransformStart).toHaveBeenCalledTimes(1);
       expect(onTransformComplete).toHaveBeenCalledWith(new Set([path.id]), 'vertex-move');
       expect(context.getSelectedIds().has(path.id)).toBe(true);
+    });
+
+    it('a Ctrl/Cmd click on a segment adds its path to the selected layers', () => {
+      const a = createTestPath(context, [createPoint(0, 0), createPoint(100, 0)]);
+      const b = createTestPath(context, [createPoint(0, 300), createPoint(100, 300)]);
+      context.setSelectedIds([a.id]);
+      tool.onPointerDown(
+        createMockPointerEvent({ worldPosition: { x: 50, y: 300 }, button: 0, metaKey: true })
+      );
+      tool.onPointerUp(createMockPointerEvent({ worldPosition: { x: 50, y: 300 }, metaKey: true }));
+
+      expect([...context.getSelectedIds()]).toEqual([a.id, b.id]);
     });
 
     it('a click on a segment without dragging selects the path, changing nothing', () => {

@@ -88,9 +88,9 @@ points.
 With Direct Selection you can:
 
 - **Pick several points.** [[Shift]]-click to add a point to the ones picked,
-  or to take it away. Drag across an empty part of the canvas to pick every
-  point inside the box ([[Shift]] adds them to the ones picked). [[Mod+A]]
-  picks every point of the selected paths.
+  or to take it away; [[Mod]]+click does the same. Drag across an empty part of
+  the canvas to pick every point inside the box ([[Shift]] or [[Mod]] adds them
+  to the ones picked). [[Mod+A]] picks every point of the selected paths.
 - **Move them.** Drag one of the picked points, and the others move with it.
   The point you drag snaps onto any other point it comes near, and onto the
   grid and the guides when **Snap to Grid** and **Snap to Guides** are on in the

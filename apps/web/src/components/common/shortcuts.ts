@@ -184,7 +184,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     title: 'Editing points (Direct Selection)',
     entries: [
-      key('Shift+Click', 'Add a point to the selection, or take it out'),
+      either(['Shift+Click', 'Ctrl+Click'], 'Add a point to the selection, or take it out'),
       key(KEYS.selectAll, 'All the path’s points'),
       arrows('Move the points by 1 (with Shift: 10)'),
       either(['Delete', 'Backspace'], 'Delete the points'),
