@@ -152,7 +152,8 @@ A group holds layers together, so they move, resize, turn and animate as one.
 
 To work on a layer inside a group, double-click the group on the canvas: clicks
 now pick the layers in it. Press [[Esc]] to come back out, with the group
-selected; clicking a layer outside the group also leaves it. In the Layers
+selected; in a group inside another, each [[Esc]] goes up one level. Clicking
+a layer outside the group also leaves it. In the Layers
 panel you can click a layer in a group straight away.
 
 Groups can hold groups. A group's opacity fades everything in it.

@@ -84,7 +84,7 @@ More in [Save your work](getting-started.md#saving) and
 | [[Mod+D]]                       | Duplicate                                                    |
 | [[Delete]] or [[Backspace]]     | Delete                                                       |
 | [[Mod+A]]                       | Select All (with Direct Selection on a path: all its points) |
-| [[Esc]]                         | select nothing; inside a group, come back out of it          |
+| [[Esc]]                         | select nothing; inside a group, go up one level              |
 | [[Mod+Shift+K]]                 | **Edit › Create Symbol**                                     |
 | [[Esc]], while editing a symbol | back to the page                                             |
 

@@ -143,6 +143,8 @@ interface NodeResizeState {
   radius?: number; // For polygon nodes
   scale?: Vector2; // For polygon non-uniform scaling
   textBox?: { width: number; height: number }; // Text box size, in the text's own units
+  /** How text sized as the drag began, put back by Escape (S11). */
+  textSizing?: Pick<TextNode, 'textResize' | 'boxWidth' | 'boxHeight'>;
 }
 
 /**
@@ -583,6 +585,8 @@ export class SelectionTool extends BaseTool {
             if (initialState.radiusX !== undefined) updates.radiusX = initialState.radiusX;
             if (initialState.radiusY !== undefined) updates.radiusY = initialState.radiusY;
             if (initialState.radius !== undefined) updates.radius = initialState.radius;
+            // A text box's size and sizing (a side handle makes auto width text wrap)
+            if (initialState.textSizing) Object.assign(updates, initialState.textSizing);
 
             this.context.sceneGraph.updateNode(id, updates as Partial<Node>);
           }
@@ -617,10 +621,11 @@ export class SelectionTool extends BaseTool {
           this.mode = 'idle';
           this.state.isDragging = false;
         } else {
-          // If inside a group, exit the group and select it
+          // Inside a group: go up one level, to the group around it if there's
+          // one (as in Figma), and select the group left
           const groupId = this.context.getEnteredGroupId?.() ?? null;
           if (groupId) {
-            this.context.setEnteredGroupId?.(null);
+            this.context.setEnteredGroupId?.(this.scopeAround(groupId));
             this.context.setSelectedIds([groupId]);
           } else {
             this.context.clearSelection();
@@ -796,6 +801,20 @@ export class SelectionTool extends BaseTool {
   }
 
   /** Walk a hit node up to its root-level selectable ancestor. */
+  /**
+   * The group a step up from this entered one: its parent when that's a
+   * group or symbol instance, else none (the top level, where an artboard's
+   * or a bone's layers are picked too).
+   */
+  private scopeAround(groupId: string): string | null {
+    const sg = this.context.sceneGraph;
+    const parentId = sg.getNode(groupId)?.parent ?? null;
+    const parent = parentId ? sg.getNode(parentId) : undefined;
+    return parent && (parent.type === 'group' || parent.type === 'symbol-instance')
+      ? parent.id
+      : null;
+  }
+
   private resolveToRootScope(hitNode: Node): Node {
     let current = hitNode;
     while (current.parent !== null) {
@@ -1331,6 +1350,11 @@ export class SelectionTool extends BaseTool {
       } else if (node.type === 'text') {
         const box = getTextNodeBounds(node);
         state.textBox = { width: box.width, height: box.height };
+        state.textSizing = {
+          textResize: node.textResize,
+          boxWidth: node.boxWidth,
+          boxHeight: node.boxHeight,
+        };
       } else if (node.type === 'image' || node.type === 'video') {
         state.width = node.width;
         state.height = node.height;

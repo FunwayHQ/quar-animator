@@ -830,7 +830,7 @@ describe('MenuBar', () => {
         ['Convert to Path', 'Ctrl+Shift+P'],
         ['Outline Stroke', 'Ctrl+Shift+O'],
         ['Create Symbol', 'Ctrl+Shift+K'],
-        ['Select nothing; in a group, come out of it', 'Esc'],
+        ['Select nothing; in a group, go up one level', 'Esc'],
         ['Nudge by 1 (with Shift: 10)', '↑ ↓ ← →'],
         ['Next slide (in a transition: skip it)', '↓ or Page Down'],
       ];

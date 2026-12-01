@@ -1064,6 +1064,29 @@ describe('SelectionTool', () => {
         }
       }
 
+      it('Escape mid-drag puts the box and its sizing back (S11)', () => {
+        const node = createTestText();
+        context.sceneGraph.addNode(node);
+        context.setSelectedIds(['text1']);
+        const before = getTextLocalBounds(node);
+        const right = node.transform.position.x + before.x + before.width;
+        const at = (x: number) => ({
+          worldPosition: { x, y: 100 },
+          screenPosition: context.camera.worldToScreen({ x, y: 100 }),
+          button: 0,
+        });
+        tool.onPointerDown(createMockPointerEvent(at(right)));
+        tool.onPointerMove(createMockPointerEvent(at(right - before.width / 2)));
+        expect((context.sceneGraph.getNode('text1') as TextNode).textResize).toBe('auto-height');
+
+        tool.onKeyDown(new KeyboardEvent('keydown', { key: 'Escape' }));
+        const reverted = context.sceneGraph.getNode('text1') as TextNode;
+        expect(reverted.textResize).toBeUndefined();
+        expect(reverted.boxWidth).toBeUndefined();
+        expect(reverted.boxHeight).toBeUndefined();
+        expect(reverted.transform.position).toEqual(node.transform.position);
+      });
+
       it('resizes a fixed size box instead of scaling its glyphs', () => {
         context.sceneGraph.addNode(
           createTestText({ textResize: 'fixed', boxWidth: 100, boxHeight: 100 })
@@ -2856,5 +2879,31 @@ describe('transform completion names only what changed (S9)', () => {
     tool.onPointerMove(createMockPointerEvent(at(10, 0)));
     tool.onPointerUp(createMockPointerEvent({ ...at(10, 0), button: 0 }));
     expect(context.sceneGraph.getNode('locked')!.parent).toBeNull();
+  });
+});
+
+describe('Escape leaves one group at a time (S14)', () => {
+  it('goes up to the group around it, selecting the one it left', () => {
+    const context = createMockToolContext();
+    const tool = new SelectionTool(context);
+    context.sceneGraph.addNode(createTestGroup('outer', 0, 0));
+    context.sceneGraph.addNode(createTestGroup('inner', 0, 0), 'outer');
+    context.sceneGraph.addNode(createTestRectangle('leaf', 0, 0, 50, 50), 'inner');
+    let entered: string | null = 'inner';
+    context.getEnteredGroupId = () => entered;
+    context.setEnteredGroupId = (id) => {
+      entered = id;
+    };
+
+    tool.onKeyDown(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(entered).toBe('outer');
+    expect([...context.getSelectedIds()]).toEqual(['inner']);
+
+    tool.onKeyDown(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(entered).toBeNull();
+    expect([...context.getSelectedIds()]).toEqual(['outer']);
+
+    tool.onKeyDown(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(context.getSelectedIds().size).toBe(0);
   });
 });
