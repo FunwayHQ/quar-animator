@@ -21,7 +21,7 @@ import { BaseTool, type ErasedLayer, type ToolContext } from './BaseTool';
 import { vec2, mat3 } from '../math';
 import { tessellatePathToVertices, createPolygonPath } from '../path/pathUtils';
 import { generateBrushOutline, cornerPoint } from '../path/brushOutline';
-import { transformContour } from '../path/pathEditing';
+import { strokeForOpening, transformContour } from '../path/pathEditing';
 import { getNodeLocalBounds, transformBoundsToWorld } from '../selection/localBounds';
 import { nodeToPolygon, performBoolean, polygonToContours } from '../boolean/booleanOps';
 import type { MultiPolygon, Polygon, Ring } from 'polygon-clipping';
@@ -481,7 +481,10 @@ export class EraserTool extends BaseTool {
   private erasePoints(worldPos: Vector2, radius: number): void {
     const pathsToUpdate: Map<string, PathNode> = new Map();
     const pathsToRemove: string[] = [];
-    const pointsDeleted = new Map<string, { before: PathNode; indices: number[] }>();
+    const pointsDeleted = new Map<
+      string,
+      { before: PathNode; indices: number[]; opensAt: number | null }
+    >();
 
     // traverseVisible skips hidden nodes (and their subtrees); the locked guard
     // mirrors stroke-mode erasing so point mode also leaves locked/hidden paths
@@ -508,16 +511,21 @@ export class EraserTool extends BaseTool {
         if (pointsToKeep.length < 2) {
           pathsToRemove.push(pathNode.id);
         } else {
-          const newPoints = pointsToKeep.map((i) => pathNode.points[i]!);
+          // A closed path opens where the points went: it starts with the
+          // first point kept after them (erase C from A-B-C-D: D-A-B)
+          const opensAt = pathNode.closed ? firstAfterGap(pointsToKeep) : 0;
+          const order = [...pointsToKeep.slice(opensAt), ...pointsToKeep.slice(0, opensAt)];
           pathsToUpdate.set(pathNode.id, {
             ...pathNode,
-            points: newPoints,
-            closed: pathNode.closed && pointsToKeep.length === pathNode.points.length,
+            points: order.map((i) => pathNode.points[i]!),
+            closed: false,
+            ...(pathNode.closed ? strokeForOpening(pathNode, this.context.defaultStroke) : {}),
           });
           const kept = new Set(pointsToKeep);
           pointsDeleted.set(pathNode.id, {
             before: structuredClone(pathNode),
             indices: pathNode.points.map((_point, i) => i).filter((i) => !kept.has(i)),
+            opensAt: pathNode.closed ? opensAt : null,
           });
         }
       }
@@ -533,13 +541,27 @@ export class EraserTool extends BaseTool {
       this.context.sceneGraph.updateNode(nodeId, {
         points: updatedNode.points,
         closed: updatedNode.closed,
+        strokes: updatedNode.strokes,
       });
       const deleted = pointsDeleted.get(nodeId);
       if (deleted) {
+        // The app hears of each step, so keyframes follow the points: the
+        // points deleted, then the path (as it was then) opened
         this.context.onPathPointsChange?.(nodeId, deleted.before, {
           kind: 'delete',
           indices: deleted.indices,
         });
+        if (deleted.opensAt !== null) {
+          const removed = new Set(deleted.indices);
+          const shortened: PathNode = {
+            ...deleted.before,
+            points: deleted.before.points.filter((_point, i) => !removed.has(i)),
+          };
+          this.context.onPathPointsChange?.(nodeId, shortened, {
+            kind: 'open',
+            at: deleted.opensAt,
+          });
+        }
       }
     }
 
@@ -646,4 +668,16 @@ function erasedLayer(node: ErasableNode, contours: PathPoint[][], erased: Vector
     fills: structuredClone(node.fills),
     strokes: structuredClone(node.strokes),
   };
+}
+
+/**
+ * Where a closed contour's kept points (ascending indices) start once it
+ * opens at the points erased: after the first gap, going round from the
+ * start (the last kept to the first, when the gap is at the end).
+ */
+function firstAfterGap(kept: number[]): number {
+  for (let i = 1; i < kept.length; i++) {
+    if (kept[i]! !== kept[i - 1]! + 1) return i;
+  }
+  return 0;
 }

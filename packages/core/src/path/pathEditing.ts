@@ -5,7 +5,7 @@
  * and the Pen.
  */
 
-import type { Matrix3, PathNode, PathPoint, Vector2 } from '@quar/types';
+import type { Matrix3, PathNode, PathPoint, Stroke, Vector2 } from '@quar/types';
 import { mat3, vec2 } from '../math';
 import { bezier } from './bezier';
 import { schneiderFitCurve, curvesToPathPoints } from './schneider';
@@ -460,4 +460,17 @@ export function transformContour(points: PathPoint[], m: Matrix3): PathPoint[] {
     handleIn: direction(point.handleIn),
     handleOut: direction(point.handleOut),
   }));
+}
+
+/**
+ * The strokes an opened path needs to stay visible. Open paths aren't filled,
+ * so one with no visible stroke gets `stroke` in the color of its fill.
+ */
+export function strokeForOpening(
+  node: PathNode,
+  stroke: Stroke
+): Partial<Pick<PathNode, 'strokes'>> {
+  if (node.strokes.some((s) => s.visible && s.width > 0)) return {};
+  const fill = node.fills.find((f) => f.visible && f.type === 'solid' && f.color);
+  return { strokes: [{ ...stroke, color: fill?.color ? { ...fill.color } : { ...stroke.color } }] };
 }

@@ -290,3 +290,45 @@ describe('remapVertexTracks', () => {
     expect(properties(next)).toEqual(['points.1.position.y']);
   });
 });
+
+describe('a closed path opened at a point (the Eraser)', () => {
+  // A closed path whose third point is to come first
+  const before = { ...path([point(0, 0), point(100, 0), point(0, 100)]), closed: true };
+
+  it("turns the points' keyframes round with them", () => {
+    const timeline = timelineWith(
+      track('points.0.position.x', [[0, 0]]),
+      track('points.2.handleOut.y', [[0, 7]])
+    );
+    const next = remapVertexTracks(timeline, 'p', before, { kind: 'open', at: 2 });
+    // Point 2 is first now, point 0 second
+    expect(next.tracks.map((t) => [t.property, t.keyframes[0]!.value])).toEqual([
+      ['points.1.position.x', 0],
+      ['points.0.handleOut.y', 7],
+    ]);
+  });
+
+  it('turns each Shape keyframe round and opens it', () => {
+    const shape = (dx: number): PathShape => ({
+      points: [point(dx, 0), point(100 + dx, 0), point(dx, 100)],
+      closed: true,
+    });
+    const timeline = timelineWith(
+      track('points', [
+        [0, shape(0)],
+        [10, [point(5, 0), point(105, 0), point(5, 100)]],
+      ])
+    );
+    const next = remapVertexTracks(timeline, 'p', before, { kind: 'open', at: 2 });
+    const [first, second] = find(next, 'points').keyframes;
+    expect(first!.value).toEqual({
+      points: [point(0, 100), point(0, 0), point(100, 0)],
+      closed: false,
+    });
+    // An older keyframe (points alone) becomes a Shape, open
+    expect(second!.value).toEqual({
+      points: [point(5, 100), point(5, 0), point(105, 0)],
+      closed: false,
+    });
+  });
+});

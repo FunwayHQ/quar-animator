@@ -123,8 +123,9 @@ While the Eraser is chosen, the top of the Properties panel has an
   - **Cut shapes**, the usual one, cuts the trail out of every shape it
     crosses, as above.
   - **Delete points** deletes the points of the paths it touches instead. A
-    closed path it takes points from is left open, and one left with fewer
-    than two points is deleted. It works on paths and brush strokes only,
+    closed path it takes points from is left open where they were, and if it
+    had no stroke it gets one in its fill's color, so it doesn't vanish. One
+    left with fewer than two points is deleted. It works on paths and brush strokes only,
     and leaves rectangles, ellipses, polygons and stars alone. The keyframes
     of the points it deletes go; the other points keep theirs.
 - **Size:** the size <kbd class="keys"><kbd>[</kbd></kbd> and <kbd class="keys"><kbd>]</kbd></kbd> change, as a slider and a number.

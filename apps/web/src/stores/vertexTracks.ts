@@ -77,6 +77,14 @@ function remapping(
       newLengths: lengths.map((length, c) => (c === 0 ? length + added : length)),
     };
   }
+  if (change.kind === 'open') {
+    // The main contour turned round: point `at` first
+    const length = lengths[0]!;
+    return {
+      map: (flat) => (flat < length ? (flat - change.at + length) % length : flat),
+      newLengths: lengths,
+    };
+  }
   const deleted = new Set(change.indices);
   const newFlat = new Map<number, number>();
   const newLengths: number[] = [];
@@ -131,7 +139,8 @@ export function remapVertexTracks(
       continue;
     }
     if (track.property === 'points') {
-      const reshaped = reshapeShapeKeyframes(track, lengths, change);
+      let reshaped = reshapeShapeKeyframes(track, lengths, change);
+      if (change.kind === 'open') reshaped = openedShapes(reshaped, before);
       if (reshaped !== track) changed = true;
       tracks.push(reshaped);
       continue;
@@ -196,6 +205,10 @@ function reshapedContours(
       change.at === 'start' ? [...change.points, ...main] : [...main, ...change.points];
     return [points, ...contours.slice(1)];
   }
+  if (change.kind === 'open') {
+    const main = contours[0]!;
+    return [[...main.slice(change.at), ...main.slice(0, change.at)], ...contours.slice(1)];
+  }
   if (change.kind === 'delete') {
     const deleted = new Set(change.indices);
     let offset = 0;
@@ -222,6 +235,25 @@ function reshapedContours(
   points[end] = split.end;
   points.splice(segment + 1, 0, split.point);
   return contours.map((c, i) => (i === contourIndex ? points : c));
+}
+
+/**
+ * Shape keyframes of a path that opened: open too. An older keyframe (the
+ * main contour alone) becomes a Shape, with the path's other contours.
+ */
+function openedShapes(track: PropertyTrack, node: PathNode): PropertyTrack {
+  return {
+    ...track,
+    keyframes: track.keyframes.map((keyframe) => {
+      if (isPathShape(keyframe.value))
+        return { ...keyframe, value: { ...keyframe.value, closed: false } };
+      if (!Array.isArray(keyframe.value)) return keyframe;
+      const shape: PathShape = { points: keyframe.value as PathPoint[], closed: false };
+      if (node.subpaths && node.subpaths.length > 0)
+        shape.subpaths = structuredClone(node.subpaths);
+      return { ...keyframe, value: shape };
+    }),
+  };
 }
 
 /**

@@ -37,7 +37,12 @@ export type PathPointsChange =
   /** These points deleted (contours left empty go too) */
   | { kind: 'delete'; indices: number[] }
   /** An open path continued from one end (its main contour): these points added there */
-  | { kind: 'extend'; at: 'start' | 'end'; points: PathPoint[] };
+  | { kind: 'extend'; at: 'start' | 'end'; points: PathPoint[] }
+  /**
+   * A closed path opened before this point of its main contour, which starts
+   * there now: its points turned round so point `at` is the first.
+   */
+  | { kind: 'open'; at: number };
 
 /**
  * A layer the Eraser cut: still itself (`id`), a path with its outline

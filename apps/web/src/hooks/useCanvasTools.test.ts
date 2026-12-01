@@ -1165,4 +1165,76 @@ describe('useCanvasTools', () => {
       expect(useEditorStore.getState().selectedNodeIds).toEqual(new Set(['keep']));
     });
   });
+  describe('point-mode erasing a closed path (T1.8c)', () => {
+    beforeEach(() => {
+      useEditorStore.getState().resetProject();
+      useEditorStore.getState().clearHistory();
+    });
+
+    it('opens it where the point was, its keyframes following their points', () => {
+      const corner = (x: number, y: number) => ({
+        position: { x, y },
+        handleIn: null,
+        handleOut: null,
+        type: 'corner' as const,
+      });
+      sceneGraph.addNode({
+        id: 'sq',
+        name: 'sq',
+        type: 'path',
+        parent: null,
+        children: [],
+        transform: {
+          position: { x: 0, y: 0 },
+          rotation: 0,
+          scale: { x: 1, y: 1 },
+          anchor: { x: 0, y: 0 },
+          skew: { x: 0, y: 0 },
+        },
+        visible: true,
+        locked: false,
+        opacity: 1,
+        blendMode: 'normal',
+        points: [corner(0, 0), corner(100, 0), corner(100, 100), corner(0, 100)],
+        closed: true,
+        fills: [],
+        strokes: [],
+      } as never);
+      // D's x is keyed; so is the whole Shape
+      const store = useEditorStore.getState();
+      store.addKeyframeAtFrame('sq', 'points.3.position.x', 0, 0);
+      store.addKeyframeAtFrame('sq', 'points.3.position.x', 10, -20);
+
+      const { result } = renderHook(() => useCanvasTools({ camera, sceneGraph }));
+      act(() => {
+        useEditorStore.getState().setActiveTool('eraser');
+        useEditorStore.getState().setEraserMode('point');
+        useEditorStore.getState().setEraserSize(10);
+      });
+      const at = { x: 100, y: 100 };
+      act(() => {
+        result.current.handlePointerDown(camera.worldToScreen(at), at, createMockPointerEvent());
+        result.current.handlePointerUp(
+          camera.worldToScreen(at),
+          at,
+          createMockPointerEvent({ buttons: 0 })
+        );
+      });
+
+      const node = sceneGraph.getNode('sq') as {
+        points: { position: { x: number; y: number } }[];
+        closed: boolean;
+      };
+      expect(node.closed).toBe(false);
+      expect(node.points.map((p) => [p.position.x, p.position.y])).toEqual([
+        [0, 100],
+        [0, 0],
+        [100, 0],
+      ]);
+      // D is the first point now, and its keyframes went with it
+      const tracks = useEditorStore.getState().timeline.tracks.filter((t) => t.nodeId === 'sq');
+      expect(tracks.map((t) => t.property)).toEqual(['points.0.position.x']);
+      expect(tracks[0]!.keyframes.map((k) => k.value)).toEqual([0, -20]);
+    });
+  });
 });

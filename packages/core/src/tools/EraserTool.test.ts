@@ -1366,4 +1366,83 @@ describe('EraserTool', () => {
       expect(area).toBeLessThan(17_500);
     });
   });
+  describe('point mode opens a closed path where it erased (D4)', () => {
+    beforeEach(() => {
+      tool.setMode('point');
+      tool.setSize(10);
+    });
+    // A-B-C-D, a closed square
+    const square = () =>
+      createTestPath(
+        0,
+        0,
+        [
+          { x: 0, y: 0 },
+          { x: 100, y: 0 },
+          { x: 100, y: 100 },
+          { x: 0, y: 100 },
+        ],
+        true
+      );
+    const xs = (id: string) =>
+      (context.sceneGraph.getNode(id) as PathNode).points.map((p) => [p.position.x, p.position.y]);
+
+    it('erasing C from A-B-C-D leaves D-A-B, open where C was', () => {
+      const path = square();
+      context.sceneGraph.addNode(path);
+      const changes: unknown[] = [];
+      context.onPathPointsChange = (_id, _before, change) => changes.push(change);
+
+      performClickErase({ x: 100, y: 100 });
+
+      expect(xs(path.id)).toEqual([
+        [0, 100],
+        [0, 0],
+        [100, 0],
+      ]);
+      expect((context.sceneGraph.getNode(path.id) as PathNode).closed).toBe(false);
+      // The app hears of both: C deleted, then the path opened at D
+      expect(changes).toEqual([
+        { kind: 'delete', indices: [2] },
+        { kind: 'open', at: 2 },
+      ]);
+    });
+
+    it('erasing the first point opens the path at the second', () => {
+      const path = square();
+      context.sceneGraph.addNode(path);
+      performClickErase({ x: 0, y: 0 });
+      expect(xs(path.id)).toEqual([
+        [100, 0],
+        [100, 100],
+        [0, 100],
+      ]);
+    });
+
+    it('a fill-only closed path gets a stroke in its fill’s color, so it stays seen', () => {
+      const path = { ...square(), strokes: [] };
+      context.sceneGraph.addNode(path);
+      performClickErase({ x: 100, y: 100 });
+
+      const opened = context.sceneGraph.getNode(path.id) as PathNode;
+      expect(opened.strokes).toHaveLength(1);
+      expect(opened.strokes[0]!.color).toEqual(context.defaultFill.color);
+    });
+
+    it('an open path still just loses the point', () => {
+      const path = createTestPath(0, 0, [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y: 100 },
+        { x: 0, y: 100 },
+      ]);
+      context.sceneGraph.addNode(path);
+      performClickErase({ x: 100, y: 0 });
+      expect(xs(path.id)).toEqual([
+        [0, 0],
+        [100, 100],
+        [0, 100],
+      ]);
+    });
+  });
 });
