@@ -347,4 +347,36 @@ describe('TransformHandles', () => {
       expect(config.handleSize).toBe(10);
     });
   });
+  // ==========================================================================
+  // Small selections (T1.4)
+  // ==========================================================================
+
+  describe('a small selection', () => {
+    // At zoom 1, world units are screen pixels
+    const screenOf = (x: number, y: number) => camera.worldToScreen({ x, y });
+
+    it('is moved by a press in its middle: its handles are at its edges and outside', () => {
+      // 16×16, smaller than three handle reaches: every press inside is near a handle
+      const bounds = createTestBounds(100, 100, 16, 16);
+      expect(handles.hitTest(screenOf(108, 108), bounds, camera)).toBeNull();
+      expect(handles.hitTest(screenOf(110, 106), bounds, camera)).toBeNull();
+      // On a handle, at its edge, it still resizes
+      expect(handles.hitTest(screenOf(116, 108), bounds, camera)).toBe('right');
+      // Just outside a corner, and just outside a side
+      expect(handles.hitTest(screenOf(119, 119), bounds, camera)).toBe('bottom-right');
+      expect(handles.hitTest(screenOf(121, 108), bounds, camera)).toBe('right');
+    });
+
+    it('a thin one too, along its short side', () => {
+      // A 200×4 line: inside, near its right end, it moves
+      const bounds = createTestBounds(0, 0, 200, 4);
+      expect(handles.hitTest(screenOf(195, 2), bounds, camera)).toBeNull();
+      expect(handles.hitTest(screenOf(205, 2), bounds, camera)).toBe('right');
+    });
+
+    it('a big one still resizes from just inside a handle', () => {
+      const bounds = createTestBounds(100, 100, 200, 200);
+      expect(handles.hitTest(screenOf(296, 296), bounds, camera)).toBe('bottom-right');
+    });
+  });
 });

@@ -976,6 +976,27 @@ describe('SelectionTool', () => {
       }
     });
 
+    it('moves a small selected shape pressed in its middle, and resizes it from a corner (S4)', () => {
+      // 16×16 at 100%: every point in it is within reach of some handle
+      context.sceneGraph.addNode(createTestRectangle('small', 100, 100, 16, 16));
+      context.setSelectedIds(['small']);
+      const at = (x: number, y: number) =>
+        createMockPointerEvent({
+          worldPosition: { x, y },
+          screenPosition: context.camera.worldToScreen({ x, y }),
+        });
+
+      tool.onPointerDown(at(100, 100));
+      tool.onPointerMove(at(130, 100));
+      expect(tool.getMode()).toBe('moving');
+      tool.onPointerUp(at(130, 100));
+      expect(context.sceneGraph.getNode('small')!.transform.position).toEqual({ x: 130, y: 100 });
+
+      // Just outside its corner, it resizes
+      tool.onPointerDown(at(141, 111));
+      expect(tool.getMode()).toBe('resizing');
+    });
+
     it('should enter resizing mode when clicking on a handle', () => {
       // Create a rectangle centered at (100, 100) with size 100x100
       // Bounds will be: x=50, y=50, width=100, height=100

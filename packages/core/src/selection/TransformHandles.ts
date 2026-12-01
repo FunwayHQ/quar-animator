@@ -4,11 +4,17 @@
  * Rotation is triggered by hovering outside the selection bounds near a corner (Figma-style)
  */
 
-import type { Vector2 } from '@quar/types';
+import type { Rect, Vector2 } from '@quar/types';
 import type { Camera } from '../Camera';
 import type { HandlePosition, SelectionBounds, SelectionConfig, TransformHandle } from './types';
 import { DEFAULT_SELECTION_CONFIG } from './types';
 import { vec2 } from '../math';
+
+/**
+ * A selection box narrower or shorter than this many handle reaches (on
+ * screen) is moved by a press in its middle: its handles leave no room there.
+ */
+const SMALL_BOX_REACHES = 3;
 
 // ============================================================================
 // Cursor Mapping
@@ -219,6 +225,27 @@ export class TransformHandles {
       };
     }
 
+    // 0. A box too small for its handles' reach to leave room inside (under
+    // three reaches across): a press in it moves it. Only its edges, where
+    // the handles are drawn (half a handle in, at most a quarter of the box),
+    // and what's outside it still take a handle
+    const box = this.screenBox(handles);
+    if (
+      box &&
+      (box.width < SMALL_BOX_REACHES * hitRadius || box.height < SMALL_BOX_REACHES * hitRadius)
+    ) {
+      const insetX = Math.min(this.config.handleSize / 2, box.width / 4);
+      const insetY = Math.min(this.config.handleSize / 2, box.height / 4);
+      if (
+        testPoint.x > box.x + insetX &&
+        testPoint.x < box.x + box.width - insetX &&
+        testPoint.y > box.y + insetY &&
+        testPoint.y < box.y + box.height - insetY
+      ) {
+        return null;
+      }
+    }
+
     // 1. Check resize handles first — resize takes priority over rotation.
     // The nearest one wins: on a short box (a line of text) the corners are
     // within reach of a side handle
@@ -250,6 +277,21 @@ export class TransformHandles {
   // --------------------------------------------------------------------------
   // Bounds Testing
   // --------------------------------------------------------------------------
+
+  /** The selection box on screen, from its corner handles. */
+  private screenBox(handles: TransformHandle[]): Rect | null {
+    const tl = handles.find((h) => h.position === 'top-left');
+    const br = handles.find((h) => h.position === 'bottom-right');
+    if (!tl || !br) return null;
+    const x = Math.min(tl.screenPosition.x, br.screenPosition.x);
+    const y = Math.min(tl.screenPosition.y, br.screenPosition.y);
+    return {
+      x,
+      y,
+      width: Math.abs(br.screenPosition.x - tl.screenPosition.x),
+      height: Math.abs(br.screenPosition.y - tl.screenPosition.y),
+    };
+  }
 
   /**
    * Check if a screen point is outside the selection bounds rectangle
