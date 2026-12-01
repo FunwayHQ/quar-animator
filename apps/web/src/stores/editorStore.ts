@@ -173,6 +173,17 @@ export interface SceneGraphLike {
 
 const MAX_UNDO_STACK_SIZE = 50;
 
+type PickedPoint = { nodeId: string; pointIndex: number };
+
+/**
+ * The picked points on these layers (Direct Selection): the same array when
+ * none went, so what shows them needn't redraw.
+ */
+function pointsOn(points: PickedPoint[], layers: ReadonlySet<string>): PickedPoint[] {
+  if (points.length === 0 || points.every((p) => layers.has(p.nodeId))) return points;
+  return points.filter((p) => layers.has(p.nodeId));
+}
+
 // Keyframes an Animation Sequence step owns are regenerated on every sequence
 // edit, so direct edits to them are refused (they would silently revert).
 function trackKeyframes(timeline: Timeline, nodeId: string, property: string): Keyframe[] {
@@ -470,6 +481,8 @@ function restoredFieldsFrom(
   const timelineDuration = scopeDuration(timeline, timelineScope);
   return {
     selectedNodeIds: new Set(snapshot.selectedNodeIds),
+    // Its paths may have other points then: nothing stays picked
+    directSelectionPoints: [],
     timeline,
     timelineScope,
     timelineDuration,
@@ -1434,6 +1447,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         selectedNodeIds: newSet,
         lastSelectedNodeId: ids.length > 0 ? ids[ids.length - 1] : null,
         editingGradient,
+        directSelectionPoints: pointsOn(state.directSelectionPoints, newSet),
       };
     }),
   addToSelection: (id: string) =>
@@ -1445,21 +1459,32 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     set((state) => {
       const newSet = new Set(state.selectedNodeIds);
       newSet.delete(id);
-      return { selectedNodeIds: newSet };
+      return {
+        selectedNodeIds: newSet,
+        directSelectionPoints: pointsOn(state.directSelectionPoints, newSet),
+      };
     }),
   toggleSelection: (id: string) =>
     set((state) => {
       const newSet = new Set(state.selectedNodeIds);
       if (newSet.has(id)) {
         newSet.delete(id);
-        return { selectedNodeIds: newSet };
+        return {
+          selectedNodeIds: newSet,
+          directSelectionPoints: pointsOn(state.directSelectionPoints, newSet),
+        };
       } else {
         newSet.add(id);
         return { selectedNodeIds: newSet, lastSelectedNodeId: id };
       }
     }),
   clearSelection: () =>
-    set({ selectedNodeIds: new Set<string>(), lastSelectedNodeId: null, editingGradient: null }),
+    set((state) => ({
+      selectedNodeIds: new Set<string>(),
+      lastSelectedNodeId: null,
+      editingGradient: null,
+      directSelectionPoints: pointsOn(state.directSelectionPoints, new Set()),
+    })),
   isSelected: (id: string) => get().selectedNodeIds.has(id),
   selectRange: (toId: string, sceneGraph: SceneGraphLike) => {
     const { lastSelectedNodeId } = get();

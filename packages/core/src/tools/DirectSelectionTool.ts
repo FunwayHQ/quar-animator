@@ -202,6 +202,7 @@ export class DirectSelectionTool extends BaseTool {
   // --------------------------------------------------------------------------
 
   onPointerDown(event: CanvasPointerEvent): void {
+    this.prunePoints();
     // Only handle left mouse button
     if (event.button !== 0) return;
 
@@ -452,6 +453,7 @@ export class DirectSelectionTool extends BaseTool {
   }
 
   onPointerMove(event: CanvasPointerEvent): void {
+    this.prunePoints();
     const worldPos = { ...event.worldPosition };
     this.state.currentWorldPos = worldPos;
 
@@ -599,6 +601,7 @@ export class DirectSelectionTool extends BaseTool {
   }
 
   onPointerUp(_event: CanvasPointerEvent): void {
+    this.prunePoints();
     if (this.dragMode === 'bending-segment' && this.bend) {
       if (this.hasDragged) {
         this.context.onTransformComplete?.(new Set([this.bend.hit.nodeId]), 'vertex-move');
@@ -720,6 +723,7 @@ export class DirectSelectionTool extends BaseTool {
   // --------------------------------------------------------------------------
 
   onKeyDown(event: KeyboardEvent): void {
+    this.prunePoints();
     switch (event.key) {
       case 'Delete':
       case 'Backspace':
@@ -1369,12 +1373,43 @@ export class DirectSelectionTool extends BaseTool {
    * Get currently selected points
    */
   getSelectedPoints(): SelectedPoint[] {
+    this.prunePoints();
     return [...this.selectedPoints];
   }
 
   /** Pick these points: the app's, after it changed the paths (a cut, say). */
   setSelectedPoints(points: SelectedPoint[]): void {
     this.selectedPoints = points.map((point) => ({ ...point }));
+  }
+
+  /**
+   * Drop picked points that went away: their layer isn't selected any more
+   * (another was picked in the Layers panel), was removed, or has fewer
+   * points now (an undo). A key or a drag then acts only on what's shown.
+   */
+  private prunePoints(): void {
+    if (this.selectedPoints.length === 0) return;
+    const selected = this.context.getSelectedIds();
+    const sg = this.context.sceneGraph;
+    const counts = new Map<string, number>();
+    const countOf = (nodeId: string): number => {
+      let count = counts.get(nodeId);
+      if (count === undefined) {
+        const node = sg.getNode(nodeId);
+        count =
+          node?.type === 'path'
+            ? getAllPoints(node).length
+            : node?.type === 'image'
+              ? getImagePoints(node).length
+              : 0;
+        counts.set(nodeId, count);
+      }
+      return count;
+    };
+    const kept = this.selectedPoints.filter(
+      ({ nodeId, pointIndex }) => selected.has(nodeId) && pointIndex < countOf(nodeId)
+    );
+    if (kept.length !== this.selectedPoints.length) this.selectedPoints = kept;
   }
 
   /**

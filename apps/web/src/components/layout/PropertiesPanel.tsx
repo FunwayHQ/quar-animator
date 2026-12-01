@@ -2908,18 +2908,20 @@ export function PropertiesPanel() {
           (() => {
             const pathNode = node;
             const allPts = getAllPoints(pathNode);
-            const firstPt = allPts[dsPoints[0]!.pointIndex];
+            // What's shown is this layer's points (edits go to every picked one)
+            const shown = dsPoints.filter((sp) => sp.nodeId === pathNode.id);
+            const firstPt = shown[0] && allPts[shown[0].pointIndex];
             if (!firstPt) return null;
 
             // Check if all selected are corner type (for cornerRadius editing)
-            const allCorner = dsPoints.every((sp) => {
+            const allCorner = shown.every((sp) => {
               const pt = allPts[sp.pointIndex];
               return pt && pt.type === 'corner';
             });
 
             // Corner radius: show only for corner points, "Mixed" if values differ
             const crValues = allCorner
-              ? dsPoints.map((sp) => allPts[sp.pointIndex]?.cornerRadius ?? 0)
+              ? shown.map((sp) => allPts[sp.pointIndex]?.cornerRadius ?? 0)
               : [];
             const crAllSame =
               crValues.length > 0 && crValues.every((v) => v === (crValues[0] ?? 0));
@@ -3003,7 +3005,7 @@ export function PropertiesPanel() {
             };
 
             // The selected points' type, when they share one
-            const types = new Set(dsPoints.map((sp) => allPts[sp.pointIndex]?.type));
+            const types = new Set(shown.map((sp) => allPts[sp.pointIndex]?.type));
             const sharedType = types.size === 1 ? [...types][0] : undefined;
 
             /**

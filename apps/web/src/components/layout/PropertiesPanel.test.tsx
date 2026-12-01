@@ -2304,6 +2304,20 @@ describe('PropertiesPanel', () => {
       type: 'corner' as const,
     });
 
+    it('shows the shown layer’s own points when points are picked on two (P1)', () => {
+      const sg = setup([corner(0, 0), { ...corner(100, 0), type: 'smooth' }], []);
+      act(() => {
+        sg.addNode({ ...(sg.getNode('p1') as PathNode), id: 'p2', name: 'Other' });
+        useEditorStore.getState().setSelection(['p1', 'p2']);
+        // p1's corner, and p2's second point (p1's second is smooth)
+        useEditorStore.getState().setDirectSelectionPoints([
+          { nodeId: 'p2', pointIndex: 1 },
+          { nodeId: 'p1', pointIndex: 0 },
+        ]);
+      });
+      expect(screen.getByTestId('vertex-type-corner')).toHaveAttribute('aria-pressed', 'true');
+    });
+
     it("shows the picked points' type, and turns a corner smooth", () => {
       const sg = setup([corner(0, 0), corner(100, 0), corner(200, 0)], [1]);
 

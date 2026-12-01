@@ -2935,4 +2935,44 @@ describe('DirectSelectionTool', () => {
       expect([...context.getSelectedIds()]).toEqual(['art']);
     });
   });
+  // ==========================================================================
+  // Picked points follow the selection (T1.6)
+  // ==========================================================================
+
+  describe('picked points follow the selection (P1)', () => {
+    const corner = (x: number, y: number): PathPoint => ({
+      position: { x, y },
+      handleIn: null,
+      handleOut: null,
+      type: 'corner',
+    });
+    const square = () => [corner(0, 0), corner(100, 0), corner(100, 100), corner(0, 100)];
+
+    it('a point picked on a layer no longer selected isn’t deleted', () => {
+      const a = createTestPath(context, square(), true);
+      const b = createTestPath(context, square(), true, { x: 500, y: 0 });
+      context.setSelectedIds([a.id]);
+      tool.setSelectedPoints([{ nodeId: a.id, pointIndex: 0 }]);
+
+      // Another layer is selected (in the Layers panel, say), then Delete
+      context.setSelectedIds([b.id]);
+      tool.onKeyDown(new KeyboardEvent('keydown', { key: 'Delete' }));
+
+      expect((context.sceneGraph.getNode(a.id) as PathNode).points).toHaveLength(4);
+      expect((context.sceneGraph.getNode(b.id) as PathNode).points).toHaveLength(4);
+      expect(tool.getSelectedPoints()).toEqual([]);
+    });
+
+    it('drops points past the end of a path that lost some (an undo)', () => {
+      const a = createTestPath(context, square(), true);
+      context.setSelectedIds([a.id]);
+      tool.setSelectedPoints([
+        { nodeId: a.id, pointIndex: 1 },
+        { nodeId: a.id, pointIndex: 3 },
+      ]);
+      context.sceneGraph.updateNode(a.id, { points: square().slice(0, 3) } as Partial<PathNode>);
+
+      expect(tool.getSelectedPoints()).toEqual([{ nodeId: a.id, pointIndex: 1 }]);
+    });
+  });
 });

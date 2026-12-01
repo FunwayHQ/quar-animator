@@ -923,4 +923,128 @@ describe('useCanvasTools', () => {
       });
     });
   });
+  describe('picked points (T1.6)', () => {
+    const square = (id: string, x: number) => {
+      const transform = {
+        position: { x, y: 0 },
+        rotation: 0,
+        scale: { x: 1, y: 1 },
+        anchor: { x: 0, y: 0 },
+        skew: { x: 0, y: 0 },
+      };
+      const corner = (px: number, py: number) => ({
+        position: { x: px, y: py },
+        handleIn: null,
+        handleOut: null,
+        type: 'corner' as const,
+      });
+      sceneGraph.addNode({
+        id,
+        name: id,
+        type: 'path',
+        parent: null,
+        children: [],
+        transform,
+        visible: true,
+        locked: false,
+        opacity: 1,
+        blendMode: 'normal',
+        points: [corner(0, 0), corner(100, 0), corner(100, 100), corner(0, 100)],
+        closed: true,
+        fills: [],
+        strokes: [],
+      } as never);
+    };
+    const clickAt = (
+      result: { current: ReturnType<typeof useCanvasTools> },
+      world: { x: number; y: number }
+    ) => {
+      const screen = camera.worldToScreen(world);
+      act(() => {
+        result.current.handlePointerDown(screen, world, createMockPointerEvent());
+        result.current.handlePointerUp(screen, world, createMockPointerEvent({ buttons: 0 }));
+      });
+    };
+
+    it('are let go when another page or project replaces the graph', () => {
+      square('a', 0);
+      const { result } = renderHook(() => useCanvasTools({ camera, sceneGraph }));
+      act(() => {
+        useEditorStore.getState().setActiveTool('direct-selection');
+        useEditorStore.getState().setSelection(['a']);
+      });
+      // Once the tool is on (switching to it lets go of points)
+      act(() =>
+        useEditorStore.getState().setDirectSelectionPoints([{ nodeId: 'a', pointIndex: 1 }])
+      );
+      expect(useEditorStore.getState().directSelectionPoints).toHaveLength(1);
+      act(() => sceneGraph.fromJSON(sceneGraph.toJSON()));
+      expect(useEditorStore.getState().directSelectionPoints).toEqual([]);
+      const tool = result.current.toolManagerRef.current!.getActiveTool() as unknown as {
+        getSelectedPoints(): unknown[];
+      };
+      expect(tool.getSelectedPoints()).toEqual([]);
+    });
+
+    it('keep the points a box picks on layers it selects', () => {
+      square('a', 0);
+      square('b', 500);
+      const { result } = renderHook(() => useCanvasTools({ camera, sceneGraph }));
+      act(() => {
+        useEditorStore.getState().setActiveTool('direct-selection');
+        useEditorStore.getState().setSelection(['a']);
+      });
+      // A box round the bottom points of both
+      const from = { x: -50, y: -50 };
+      const to = { x: 650, y: 50 };
+      act(() => {
+        result.current.handlePointerDown(
+          camera.worldToScreen(from),
+          from,
+          createMockPointerEvent()
+        );
+        result.current.handlePointerMove(camera.worldToScreen(to), to, createMockPointerEvent());
+        result.current.handlePointerUp(
+          camera.worldToScreen(to),
+          to,
+          createMockPointerEvent({ buttons: 0 })
+        );
+      });
+      expect(useEditorStore.getState().selectedNodeIds).toEqual(new Set(['a', 'b']));
+      expect(useEditorStore.getState().directSelectionPoints).toEqual([
+        { nodeId: 'a', pointIndex: 0 },
+        { nodeId: 'a', pointIndex: 1 },
+        { nodeId: 'b', pointIndex: 0 },
+        { nodeId: 'b', pointIndex: 1 },
+      ]);
+    });
+
+    it('keep the point a click picked, and drop it when another layer is selected', () => {
+      square('a', 0);
+      square('b', 500);
+      const { result } = renderHook(() => useCanvasTools({ camera, sceneGraph }));
+      act(() => {
+        useEditorStore.getState().setActiveTool('direct-selection');
+        useEditorStore.getState().setSelection(['a', 'b']);
+      });
+
+      // a's first point is picked; a click on b's picks that instead, and
+      // only b stays selected
+      act(() =>
+        useEditorStore.getState().setDirectSelectionPoints([{ nodeId: 'a', pointIndex: 0 }])
+      );
+      clickAt(result, { x: 500, y: 0 });
+      expect(useEditorStore.getState().selectedNodeIds).toEqual(new Set(['b']));
+      expect(useEditorStore.getState().directSelectionPoints).toEqual([
+        { nodeId: 'b', pointIndex: 0 },
+      ]);
+
+      // a is selected in the Layers panel: b's point goes, and Delete deletes nothing
+      act(() => useEditorStore.getState().setSelection(['a']));
+      expect(useEditorStore.getState().directSelectionPoints).toEqual([]);
+      act(() => result.current.handleKeyDown(createMockKeyboardEvent('Delete')));
+      expect((sceneGraph.getNode('a') as { points: unknown[] }).points).toHaveLength(4);
+      expect((sceneGraph.getNode('b') as { points: unknown[] }).points).toHaveLength(4);
+    });
+  });
 });

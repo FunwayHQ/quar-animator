@@ -197,6 +197,16 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
 
   // Use the externally-provided SceneGraph
   const sceneGraphRef = useRef<SceneGraph>(sceneGraph);
+  // While a tool handles an event, the store's changes are its own doing
+  const toolEventDepth = useRef(0);
+  const inToolEvent = useCallback((handle: () => void) => {
+    toolEventDepth.current += 1;
+    try {
+      handle();
+    } finally {
+      toolEventDepth.current -= 1;
+    }
+  }, []);
   sceneGraphRef.current = sceneGraph;
   const toolManagerRef = useRef<ToolManager | null>(null);
 
@@ -266,7 +276,8 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
   }, []);
 
   // Create stable callbacks for ToolManager options (using refs, no dependencies)
-  const getSelectedIds = useCallback(() => selectedNodeIdsRef.current, []);
+  // The store's own, so a tool sees at once the layers it just selected
+  const getSelectedIds = useCallback(() => useEditorStore.getState().selectedNodeIds, []);
   const setSelectedIds = useCallback((ids: string[]) => setSelection(ids), [setSelection]);
   const addToSelectionCb = useCallback((id: string) => addToSelection(id), [addToSelection]);
   const clearSelectionCb = useCallback(() => clearSelection(), [clearSelection]);
@@ -746,7 +757,7 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
       if (!toolManagerRef.current) return;
 
       const canvasEvent = createCanvasPointerEvent(screenPos, worldPos, event, clickCount);
-      toolManagerRef.current.handlePointerDown(canvasEvent);
+      inToolEvent(() => toolManagerRef.current?.handlePointerDown(canvasEvent));
 
       setIsDrawing(true);
 
@@ -759,7 +770,7 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
       syncDirectSelectionState();
       syncMarqueeState();
     },
-    [setIsDrawing, syncPenToolState, syncDirectSelectionState, syncMarqueeState]
+    [inToolEvent, setIsDrawing, syncPenToolState, syncDirectSelectionState, syncMarqueeState]
   );
 
   const handlePointerMove = useCallback(
@@ -767,7 +778,7 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
       if (!toolManagerRef.current) return;
 
       const canvasEvent = createCanvasPointerEvent(screenPos, worldPos, event);
-      toolManagerRef.current.handlePointerMove(canvasEvent);
+      inToolEvent(() => toolManagerRef.current?.handlePointerMove(canvasEvent));
 
       // Update preview
       const preview = toolManagerRef.current.getPreviewNode();
@@ -781,7 +792,7 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
       syncDirectSelectionState();
       syncMarqueeState();
     },
-    [syncPenToolState, syncDirectSelectionState, syncMarqueeState]
+    [inToolEvent, syncPenToolState, syncDirectSelectionState, syncMarqueeState]
   );
 
   const handlePointerUp = useCallback(
@@ -789,7 +800,7 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
       if (!toolManagerRef.current) return;
 
       const canvasEvent = createCanvasPointerEvent(screenPos, worldPos, event);
-      toolManagerRef.current.handlePointerUp(canvasEvent);
+      inToolEvent(() => toolManagerRef.current?.handlePointerUp(canvasEvent));
 
       setIsDrawing(false);
 
@@ -801,14 +812,28 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
       syncDirectSelectionState();
       syncMarqueeState();
     },
-    [setIsDrawing, syncPenToolState, syncDirectSelectionState, syncMarqueeState]
+    [inToolEvent, setIsDrawing, syncPenToolState, syncDirectSelectionState, syncMarqueeState]
   );
 
-  // Points picked by the app (none, after a cut or join) reach Direct Selection
+  // A page or project opened: nothing of the last graph stays picked
+  useEffect(
+    () =>
+      sceneGraph.on('graphReplaced', () => {
+        const store = useEditorStore.getState();
+        if (store.directSelectionPoints.length > 0) store.setDirectSelectionPoints([]);
+      }),
+    [sceneGraph]
+  );
+
+  // Points picked by the app (none, after a cut, a join, an undo, or fewer
+  // when the selection changes) reach Direct Selection. Not while the tool
+  // handles an event: it picks points, then selects their layers, and its
+  // points go to the store when it's done
   useEffect(
     () =>
       useEditorStore.subscribe((state, prev) => {
         if (state.directSelectionPoints === prev.directSelectionPoints) return;
+        if (toolEventDepth.current > 0) return;
         const tool = toolManagerRef.current?.getActiveTool();
         if (tool?.type !== 'direct-selection') return;
         const dsTool = tool as DirectSelectionTool;
@@ -868,7 +893,8 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent | KeyboardEvent) => {
       if (!toolManagerRef.current) return;
-      toolManagerRef.current.handleKeyDown('nativeEvent' in event ? event.nativeEvent : event);
+      const keyDown = 'nativeEvent' in event ? event.nativeEvent : event;
+      inToolEvent(() => toolManagerRef.current?.handleKeyDown(keyDown));
       // Brush keys ([ ] X) change the tool's brush, [ ] the Eraser's size: show it in the panel
       const tool = toolManagerRef.current.getActiveTool();
       if (tool?.type === 'weight-paint') reportWeightPaintSettings(tool as WeightPaintTool);
@@ -877,17 +903,18 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
       syncPenToolState();
       syncDirectSelectionState();
     },
-    [syncPenToolState, syncDirectSelectionState]
+    [inToolEvent, syncPenToolState, syncDirectSelectionState]
   );
 
   const handleKeyUp = useCallback(
     (event: React.KeyboardEvent | KeyboardEvent) => {
       if (!toolManagerRef.current) return;
-      toolManagerRef.current.handleKeyUp('nativeEvent' in event ? event.nativeEvent : event);
+      const keyUp = 'nativeEvent' in event ? event.nativeEvent : event;
+      inToolEvent(() => toolManagerRef.current?.handleKeyUp(keyUp));
       // Sync PenTool state after key events
       syncPenToolState();
     },
-    [syncPenToolState]
+    [inToolEvent, syncPenToolState]
   );
 
   // Callbacks for PenTool handle/point manipulation
@@ -926,10 +953,12 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
     const activeTool = toolManagerRef.current.getActiveTool();
     if (activeTool?.type === 'direct-selection') {
       // Dispatch a synthetic Delete key event to the tool
-      toolManagerRef.current.handleKeyDown(new KeyboardEvent('keydown', { key: 'Delete' }));
+      inToolEvent(() =>
+        toolManagerRef.current?.handleKeyDown(new KeyboardEvent('keydown', { key: 'Delete' }))
+      );
       syncDirectSelectionState();
     }
-  }, [syncDirectSelectionState]);
+  }, [inToolEvent, syncDirectSelectionState]);
 
   return {
     toolManagerRef,
