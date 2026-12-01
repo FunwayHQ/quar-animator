@@ -5,9 +5,15 @@
  * measure a shape the same way.
  */
 
-import type { ImageNode, Node, Rect, Matrix3, Vector2 } from '@quar/types';
+import type { ImageNode, Node, PathPoint, Rect, Matrix3, Vector2 } from '@quar/types';
 import { rect, mat3 } from '../math';
-import { getPolygonBounds, getPathBounds } from '../path/pathUtils';
+import {
+  applyCornerRadius,
+  createPolygonPath,
+  createStarPath,
+  getPathBounds,
+  getPolygonBounds,
+} from '../path/pathUtils';
 import { getTextLocalBounds } from '../font/textPlacement';
 
 /**
@@ -72,10 +78,18 @@ export function transformBoundsToWorld(localBounds: Rect, worldMatrix: Matrix3):
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 }
 
+/** A contour's box as it's drawn: its rounded corners rounded. */
+function contourBounds(points: PathPoint[], closed: boolean): Rect | null {
+  const rounded = points.some((p) => p.type === 'corner' && (p.cornerRadius ?? 0) > 0);
+  return getPathBounds(rounded ? applyCornerRadius(points, closed) : points, closed);
+}
+
 /**
- * Get the local-space AABB for a node's geometry (no transform applied).
- * Null for nodes with no geometry of their own: groups, symbol instances,
- * IK targets.
+ * The box a node's geometry covers in its own space (no transform applied),
+ * as it's drawn: rounded corners rounded, a picture's warped corners where
+ * they're pulled (T3.2, S26). The one measure of a layer: selection boxes,
+ * the tools' hit tests, symbol bounds and the Eraser's all use it. Null for
+ * nodes with no geometry of their own: groups, symbol instances, IK targets.
  */
 export function getNodeLocalBounds(node: Node): Rect | null {
   switch (node.type) {
@@ -95,17 +109,34 @@ export function getNodeLocalBounds(node: Node): Rect | null {
         width: node.radiusX * 2,
         height: node.radiusY * 2,
       };
-    case 'polygon':
-      return getPolygonBounds(0, 0, node.radius, node.sides, 1, 1, node.innerRadius);
+    case 'polygon': {
+      if (!node.cornerRadius || node.cornerRadius <= 0) {
+        return getPolygonBounds(0, 0, node.radius, node.sides, 1, 1, node.innerRadius);
+      }
+      // Rounded corners draw inside the corners' box
+      const outline =
+        node.innerRadius !== undefined
+          ? createStarPath(
+              0,
+              0,
+              node.radius,
+              node.innerRadius,
+              node.sides,
+              undefined,
+              node.cornerRadius
+            )
+          : createPolygonPath(0, 0, node.radius, node.sides, undefined, node.cornerRadius);
+      return getPathBounds(outline, true);
+    }
     case 'path': {
-      const primaryBounds = getPathBounds(node.points, node.closed);
+      const primaryBounds = contourBounds(node.points, node.closed);
       if (!primaryBounds) return null;
       if (!node.subpaths || node.subpaths.length === 0) return primaryBounds;
 
       // Include subpaths in bounds calculation
       let allBounds = primaryBounds;
       for (const sp of node.subpaths) {
-        const spBounds = getPathBounds(sp, true);
+        const spBounds = contourBounds(sp, true);
         if (spBounds) allBounds = rect.union(allBounds, spBounds);
       }
       return allBounds;

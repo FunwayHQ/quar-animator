@@ -3,16 +3,14 @@
  * Selects, moves, and resizes shapes
  */
 
-import type { CanvasPointerEvent, Node, Vector2, Rect, Matrix3 } from '@quar/types';
+import type { CanvasPointerEvent, Node, Vector2, Rect } from '@quar/types';
 import { BaseTool, artboardLabelAt, type ToolContext } from './BaseTool';
 import { vec2, rect, mat3 } from '../math';
 import { SelectionManager } from '../selection/SelectionManager';
 import { TransformHandles } from '../selection/TransformHandles';
-import { getPolygonBounds, getPathBounds } from '../path/pathUtils';
-import { getTextLocalBounds } from '../font/textPlacement';
 import { getSymbolBounds } from '../symbols/symbolResolver';
 import { isEffectivelyLocked } from '../SceneGraph';
-import { pointInImage } from '../selection/localBounds';
+import { getNodeLocalBounds, pointInImage, transformBoundsToWorld } from '../selection/localBounds';
 import { calculateSmartGuideSnap, type SmartGuide, type SmartGuideTarget } from './smartGuides';
 import type { SelectionGesture } from './selection/SelectionGesture';
 import { MoveGesture, translateRect, worldDeltaToLocal } from './selection/MoveGesture';
@@ -20,32 +18,6 @@ import { ResizeGesture } from './selection/ResizeGesture';
 import { RotateGesture } from './selection/RotateGesture';
 
 export { textResizeAfterHandle } from './selection/resizeAdapters';
-
-/**
- * Transform a local-space AABB through a world matrix and return the new AABB.
- */
-function transformBoundsToWorld(localBounds: Rect, worldMatrix: Matrix3): Rect {
-  const { x, y, width, height } = localBounds;
-  const corners = [
-    mat3.transformPoint(worldMatrix, { x, y }),
-    mat3.transformPoint(worldMatrix, { x: x + width, y }),
-    mat3.transformPoint(worldMatrix, { x: x + width, y: y + height }),
-    mat3.transformPoint(worldMatrix, { x, y: y + height }),
-  ];
-
-  let minX = corners[0]!.x;
-  let minY = corners[0]!.y;
-  let maxX = corners[0]!.x;
-  let maxY = corners[0]!.y;
-  for (let i = 1; i < 4; i++) {
-    if (corners[i]!.x < minX) minX = corners[i]!.x;
-    if (corners[i]!.y < minY) minY = corners[i]!.y;
-    if (corners[i]!.x > maxX) maxX = corners[i]!.x;
-    if (corners[i]!.y > maxY) maxY = corners[i]!.y;
-  }
-
-  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
-}
 
 function smartGuidesEqual(a: SmartGuide[], b: SmartGuide[]): boolean {
   return (
@@ -624,137 +596,35 @@ export class SelectionTool extends BaseTool {
   }
 
   /**
-   * Get the axis-aligned bounding box of a node in world space
+   * A node's box on the page: its own box (the one measure, `localBounds`)
+   * through its world transform. IK targets and Vitruvian switches are small
+   * icons with a box of a fixed size on screen; a symbol instance is measured
+   * by its symbol's artwork.
    */
   private getNodeBounds(node: Node): Rect | null {
-    const transform = node.transform;
+    const local = this.ownBox(node);
+    return local
+      ? transformBoundsToWorld(local, this.context.sceneGraph.getWorldTransform(node.id))
+      : null;
+  }
 
-    // Get local-space AABB (geometry centered at local origin)
-    let localBounds: Rect | null = null;
-
+  private ownBox(node: Node): Rect | null {
     switch (node.type) {
-      case 'rectangle': {
-        const anchor = transform.anchor;
-        localBounds = {
-          x: -node.width * anchor.x,
-          y: -node.height * anchor.y,
-          width: node.width,
-          height: node.height,
-        };
-        break;
-      }
-      case 'ellipse': {
-        localBounds = {
-          x: -node.radiusX,
-          y: -node.radiusY,
-          width: node.radiusX * 2,
-          height: node.radiusY * 2,
-        };
-        break;
-      }
-      case 'polygon': {
-        localBounds = getPolygonBounds(0, 0, node.radius, node.sides, 1, 1, node.innerRadius);
-        break;
-      }
-      case 'path': {
-        const primaryBounds = getPathBounds(node.points, node.closed);
-        if (primaryBounds && node.subpaths && node.subpaths.length > 0) {
-          let minX = primaryBounds.x,
-            maxX = primaryBounds.x + primaryBounds.width;
-          let minY = primaryBounds.y,
-            maxY = primaryBounds.y + primaryBounds.height;
-          for (const sp of node.subpaths) {
-            const spB = getPathBounds(sp, true);
-            if (spB) {
-              minX = Math.min(minX, spB.x);
-              maxX = Math.max(maxX, spB.x + spB.width);
-              minY = Math.min(minY, spB.y);
-              maxY = Math.max(maxY, spB.y + spB.height);
-            }
-          }
-          localBounds = { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
-        } else {
-          localBounds = primaryBounds;
-        }
-        break;
-      }
-      case 'text': {
-        localBounds = getTextLocalBounds(node);
-        break;
-      }
-      case 'image':
-      case 'video': {
-        const anchor = transform.anchor;
-        localBounds = {
-          x: -node.width * anchor.x,
-          y: -node.height * anchor.y,
-          width: node.width,
-          height: node.height,
-        };
-        break;
-      }
-      case 'bone': {
-        const halfH = Math.max(node.length * 0.15, 4);
-        localBounds = { x: 0, y: -halfH, width: node.length, height: halfH * 2 };
-        break;
-      }
-      case 'artboard': {
-        const anchor = transform.anchor;
-        localBounds = {
-          x: -node.width * anchor.x,
-          y: -node.height * anchor.y,
-          width: node.width,
-          height: node.height,
-        };
-        break;
-      }
-      case 'symbol-instance': {
-        // Compute bounds from the resolved symbol definition
-        const defs = this.context.getSymbolDefinitions?.() ?? [];
-        const symNode = node;
-        const def = defs.find((d) => d.id === symNode.symbolId);
-        if (def && def.sceneGraphJSON.nodes.length > 0) {
-          const symBounds = getSymbolBounds(def.sceneGraphJSON.nodes, defs, new Set([def.id]));
-          if (symBounds.width > 0 && symBounds.height > 0) {
-            localBounds = {
-              x: symBounds.x,
-              y: symBounds.y,
-              width: symBounds.width,
-              height: symBounds.height,
-            };
-          }
-        }
-        break;
-      }
       case 'ik-target':
       case 'vitruvian': {
-        // IK targets and vitruvian nodes are small icons — use a fixed screen-size hitbox
-        const hitSize = this.screenPx(16);
-        localBounds = {
-          x: -hitSize / 2,
-          y: -hitSize / 2,
-          width: hitSize,
-          height: hitSize,
-        };
-        break;
+        const size = this.screenPx(16);
+        return { x: -size / 2, y: -size / 2, width: size, height: size };
+      }
+      case 'symbol-instance': {
+        const defs = this.context.getSymbolDefinitions?.() ?? [];
+        const def = defs.find((d) => d.id === node.symbolId);
+        if (!def || def.sceneGraphJSON.nodes.length === 0) return null;
+        const box = getSymbolBounds(def.sceneGraphJSON.nodes, defs, new Set([def.id]));
+        return box.width > 0 && box.height > 0 ? box : null;
       }
       default:
-        return null;
+        return getNodeLocalBounds(node);
     }
-
-    if (!localBounds) return null;
-
-    // For nested nodes (children of groups), use full world transform so
-    // bounds are in world space. For root nodes, skip anchor offset since
-    // local geometry already accounts for it via explicit offsets like -width*anchor.x.
-    let worldMatrix: Matrix3;
-    if (node.parent) {
-      worldMatrix = this.context.sceneGraph.getWorldTransform(node.id);
-    } else {
-      worldMatrix = mat3.compose(transform.position, transform.rotation, transform.scale);
-    }
-
-    return transformBoundsToWorld(localBounds, worldMatrix);
   }
 
   /**

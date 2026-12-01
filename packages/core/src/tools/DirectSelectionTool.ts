@@ -16,8 +16,6 @@ import { BaseTool, artboardLabelAt, type ToolContext } from './BaseTool';
 import { vec2, mat3, rect } from '../math';
 import { convertPointType as convertPointTypeUtil } from '../path/pointUtils';
 import {
-  getPolygonBounds,
-  getPathBounds,
   getAllPoints,
   getSubpathBoundaries,
   setAllPoints,
@@ -30,8 +28,8 @@ import {
   pointFrameLookup,
   type PathSkinPose,
 } from '../path/pathEditing';
-import { getTextLocalBounds } from '../font/textPlacement';
 import { isEffectivelyLocked } from '../SceneGraph';
+import { getNodeLocalBounds, transformBoundsToWorld } from '../selection/localBounds';
 import {
   type DirectGesture,
   MarqueeGesture,
@@ -43,6 +41,16 @@ import { PointDragGesture } from './direct/PointDragGesture';
 import { HandleDragGesture } from './direct/HandleDragGesture';
 import { BendGesture } from './direct/BendGesture';
 import { editablePoints, getImagePoints, withPoints } from './direct/vertexSource';
+
+/** The layers Direct Selection picks from the canvas: those with points to edit, or to be. */
+const DIRECT_HIT_TYPES = new Set<Node['type']>([
+  'rectangle',
+  'ellipse',
+  'polygon',
+  'path',
+  'text',
+  'image',
+]);
 
 // ============================================================================
 // Types
@@ -901,14 +909,13 @@ export class DirectSelectionTool extends BaseTool {
       if (node.type === 'group') return; // Skip groups — hit children, resolve up
       if (this.isLockedInScene(node)) return; // clicks pass through locked layers
 
-      const localBounds = this.getLocalBoundsForNode(node);
+      const localBounds = DIRECT_HIT_TYPES.has(node.type) ? getNodeLocalBounds(node) : null;
       if (!localBounds) return;
 
-      const worldMatrix: Matrix3 = node.parent
-        ? this.context.sceneGraph.getWorldTransform(node.id)
-        : mat3.compose(node.transform.position, node.transform.rotation, node.transform.scale);
-
-      const worldBounds = this.transformBoundsToWorld(localBounds, worldMatrix);
+      const worldBounds = transformBoundsToWorld(
+        localBounds,
+        this.context.sceneGraph.getWorldTransform(node.id)
+      );
 
       let testBounds = worldBounds;
       if (node.type === 'path') {
@@ -926,108 +933,6 @@ export class DirectSelectionTool extends BaseTool {
     });
 
     return hitNode;
-  }
-
-  /**
-   * Get local-space AABB for any node type.
-   */
-  private getLocalBoundsForNode(node: Node): Rect | null {
-    switch (node.type) {
-      case 'rectangle': {
-        const anchor = node.transform.anchor;
-        return {
-          x: -node.width * anchor.x,
-          y: -node.height * anchor.y,
-          width: node.width,
-          height: node.height,
-        };
-      }
-      case 'ellipse':
-        return {
-          x: -node.radiusX,
-          y: -node.radiusY,
-          width: node.radiusX * 2,
-          height: node.radiusY * 2,
-        };
-      case 'polygon':
-        return getPolygonBounds(0, 0, node.radius, node.sides, 1, 1, node.innerRadius);
-      case 'path': {
-        const primaryBounds = getPathBounds(node.points, node.closed);
-        if (!primaryBounds) return null;
-        if (!node.subpaths || node.subpaths.length === 0) return primaryBounds;
-        const allBounds = [primaryBounds];
-        for (const sp of node.subpaths) {
-          const spBounds = getPathBounds(sp, true);
-          if (spBounds) allBounds.push(spBounds);
-        }
-        return allBounds.length === 1
-          ? primaryBounds
-          : allBounds.reduce((a, b) => rect.union(a, b));
-      }
-      case 'text':
-        return getTextLocalBounds(node);
-      case 'image': {
-        const imgNode = node;
-        const anchor = node.transform.anchor;
-        const w = imgNode.width;
-        const h = imgNode.height;
-        const x0 = -w * anchor.x;
-        const y0 = -h * anchor.y;
-        const x1 = x0 + w;
-        const y1 = y0 + h;
-
-        // Account for vertex offsets [BL, BR, TL, TR]
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-        const vo: [Vector2, Vector2, Vector2, Vector2] | undefined = imgNode.vertexOffsets;
-        if (vo) {
-          const corners = [
-            { x: x0 + vo[0].x, y: y0 + vo[0].y },
-            { x: x1 + vo[1].x, y: y0 + vo[1].y },
-            { x: x0 + vo[2].x, y: y1 + vo[2].y },
-            { x: x1 + vo[3].x, y: y1 + vo[3].y },
-          ];
-          let minX = corners[0]!.x,
-            minY = corners[0]!.y;
-          let maxX = corners[0]!.x,
-            maxY = corners[0]!.y;
-          for (let i = 1; i < 4; i++) {
-            if (corners[i]!.x < minX) minX = corners[i]!.x;
-            if (corners[i]!.y < minY) minY = corners[i]!.y;
-            if (corners[i]!.x > maxX) maxX = corners[i]!.x;
-            if (corners[i]!.y > maxY) maxY = corners[i]!.y;
-          }
-          return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
-        }
-
-        return { x: x0, y: y0, width: w, height: h };
-      }
-      default:
-        return null;
-    }
-  }
-
-  /**
-   * Transform local bounds through a world matrix to get world-space AABB.
-   */
-  private transformBoundsToWorld(localBounds: Rect, worldMatrix: Matrix3): Rect {
-    const { x, y, width, height } = localBounds;
-    const corners = [
-      mat3.transformPoint(worldMatrix, { x, y }),
-      mat3.transformPoint(worldMatrix, { x: x + width, y }),
-      mat3.transformPoint(worldMatrix, { x: x + width, y: y + height }),
-      mat3.transformPoint(worldMatrix, { x, y: y + height }),
-    ];
-    let minX = corners[0]!.x,
-      minY = corners[0]!.y,
-      maxX = corners[0]!.x,
-      maxY = corners[0]!.y;
-    for (let i = 1; i < 4; i++) {
-      if (corners[i]!.x < minX) minX = corners[i]!.x;
-      if (corners[i]!.y < minY) minY = corners[i]!.y;
-      if (corners[i]!.x > maxX) maxX = corners[i]!.x;
-      if (corners[i]!.y > maxY) maxY = corners[i]!.y;
-    }
-    return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
   }
 
   /**

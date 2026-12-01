@@ -252,7 +252,7 @@ _Every drag gets one owner from press to release: it ends cleanly however the po
   - **Test:** the same on-screen wiggle keeps the same detail at 100% and 800%; a 2 px Pen jitter at 25% makes a corner.
   - **Files:** `packages/core/src/math/` (helper), `BrushTool.ts`, `kalmanFilter.ts`, `PenTool.ts`, `EraserTool.ts`
 
-- [ ] **T3.2 — One bounds function** [S26] · M · risk medium
+- [x] **T3.2 — One bounds function** [S26] · M · risk medium
   - **Approach:** `selection/localBounds.getNodeLocalBounds` becomes the only node-bounds function. `SelectionTool.getNodeBounds`, `getNodeBoundsSize` and the duplicate `transformBoundsToWorld` go. The image and polygon disagreements are settled on what's drawn.
   - **Test:** a table test of every node type: local bounds × world matrix = the drawn extent.
   - **Files:** `SelectionTool.ts`, `DirectSelectionTool.ts`, `selection/*`
@@ -583,3 +583,25 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - the Pen's 2 px at 25% and 100%, and a drag at 800%;
   - Eraser cuts: a small disc at 800%, a scaled-up disc, and the 1-unit cap zoomed out.
 - Guide: paths.md (a press under 3 px is a click), brush-and-eraser.md (Smoothing works on what you see; the Eraser cuts curves as smoothly as the screen shows them).
+- 2026-12-02: T3.2. `selection/localBounds.getNodeLocalBounds` is the one measure of a layer: the selection box, both tools' hit tests and marquees, symbol bounds and the Eraser all use it.
+  - It measures what's drawn:
+    - a polygon or star with rounded corners is measured by its rounded outline (before, by its corners: the rounded top of a pentagon of radius 50 with corner radius 20 sits 4.7 lower);
+    - so is a path whose corner points have a radius, each contour;
+    - a picture's warped corners were already counted.
+  - Removed:
+    - `SelectionTool.getNodeBounds`'s own switch;
+    - the copies of `transformBoundsToWorld` in SelectionTool and DirectSelectionTool;
+    - `DirectSelectionTool.getLocalBoundsForNode`.
+  - The Selection tool keeps two boxes of its own in `ownBox`: an IK target or Vitruvian switch has a fixed size on screen, and a symbol instance is measured by its symbol's artwork.
+  - Direct Selection keeps its list of the layers it picks (`DIRECT_HIT_TYPES`), so it still passes over artboards, videos and bones.
+  - Both tools take every layer's world transform from the scene graph. Before, a top-level layer's matrix was composed by hand; the result was the same, since world matrices carry no skew.
+  - The Selection tool's box round a warped picture now covers the corners it's drawn to. Before, a marquee round a pulled-out corner missed it.
+  - `getNodeBoundsSize` was already gone.
+  - `gradientUtils.getNodeLocalBounds` stays: it's the paint box that saved gradients are placed in, so it keeps its own rules (its doc says so).
+- Tests: `selection/localBounds.test.ts`:
+  - a table of every shape kind (rectangle off its middle with rounded corners, ellipse, polygon, star, rounded polygon and star, curved compound path, rounded path, warped picture, video, artboard, bone): its box = the box of its outline traced to 0.001;
+  - the Selection and Direct Selection tools miss a click above a rounded polygon's drawn top;
+  - a marquee round a warped corner picks the picture;
+  - a grouped layer is measured where its group puts it;
+  - Direct Selection passes over an artboard.
+- Guide: the picture `shapes-star-settings` was retaken; its selection box now fits the rounded star.

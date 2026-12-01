@@ -299,8 +299,11 @@ export function angleFromLinearGradient(start: Vector2, end: Vector2): number {
 }
 
 /**
- * Get local-space bounding box for a node, matching ShapeRenderer's coordinate system.
- * Returns [minX, minY, maxX, maxY] in node-local coordinates.
+ * A node's paint box: the local-space box its gradients are laid out in,
+ * matching ShapeRenderer's tessellation. Returns [minX, minY, maxX, maxY] in
+ * node-local coordinates. Not a measure of the layer (that's
+ * `selection/localBounds`, T3.2): gradients saved in files are placed
+ * relative to this box, so it keeps its own rules.
  */
 export function getNodeLocalBounds(node: Node): [number, number, number, number] {
   const anchor = node.transform.anchor ?? { x: 0.5, y: 0.5 };
