@@ -590,6 +590,37 @@ describe('PropertiesPanel', () => {
       expect(updatedNode.width).toBe(200);
     });
 
+    it('keeps a polygon’s or a path’s flip when W is typed (S2)', () => {
+      const sg = renderWithSceneGraph();
+      const polygon = createTestPolygon('poly', 'Polygon');
+      polygon.transform.scale = { x: -1, y: 1 };
+      const path = {
+        ...createTestPolygon('path', 'Path'),
+        type: 'path',
+        points: [
+          { x: -50, y: -50 },
+          { x: 50, y: -50 },
+          { x: 50, y: 50 },
+          { x: -50, y: 50 },
+        ].map((position) => ({ position, handleIn: null, handleOut: null, type: 'corner' })),
+        closed: true,
+        transform: { ...createDefaultTransform(), scale: { x: -1, y: 1 } },
+      } as unknown as Node;
+
+      for (const node of [polygon, path] as Node[]) {
+        act(() => {
+          sg.addNode(node);
+          useEditorStore.getState().setSelection([node.id]);
+        });
+        act(() => {
+          fireEvent.change(document.getElementById('prop-size-w')!, { target: { value: '200' } });
+        });
+        // Twice as wide, still flipped
+        expect(sg.getNode(node.id)!.transform.scale.x, node.type).toBeCloseTo(-2, 5);
+        expect(sg.getNode(node.id)!.transform.scale.y, node.type).toBeCloseTo(1, 5);
+      }
+    });
+
     it('should update rectangle height when H input is changed', () => {
       const sg = renderWithSceneGraph();
 

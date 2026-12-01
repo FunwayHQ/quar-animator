@@ -8,6 +8,7 @@ import { getTextLocalBounds } from '../font/textPlacement';
 import type { ToolContext } from './BaseTool';
 import { createMockToolContext, createMockPointerEvent } from '../test/setup';
 import { createDefaultTransform } from '../SceneGraph';
+import { SelectionManager } from '../selection/SelectionManager';
 import type {
   Node,
   RectangleNode,
@@ -897,6 +898,82 @@ describe('SelectionTool', () => {
       tool.onPointerUp(createMockPointerEvent(press({ x: 300, y: 200 })));
       expect(context.sceneGraph.getNode('inst')!.transform.scale.x).toBeCloseTo(1.5, 5);
       expect(onTransformComplete).toHaveBeenCalledWith(new Set(['inst']), 'resize');
+    });
+
+    it('keeps a flip when resizing a path, a polygon, a group or a symbol (S2)', () => {
+      context.getSymbolDefinitions = () => [
+        {
+          id: 'sym',
+          name: 'Square',
+          sceneGraphJSON: {
+            nodes: [createTestRectangle('square', 0, 0, 100, 100)],
+            rootNodeIds: ['square'],
+          },
+        },
+      ];
+      const square = [
+        { x: -50, y: -50 },
+        { x: 50, y: -50 },
+        { x: 50, y: 50 },
+        { x: -50, y: 50 },
+      ];
+      const path: Node = {
+        ...createTestGroup('path', 0, 0),
+        type: 'path',
+        points: square.map((position) => ({
+          position,
+          handleIn: null,
+          handleOut: null,
+          type: 'corner' as const,
+        })),
+        closed: true,
+        fills: [],
+        strokes: [],
+      } as Node;
+      const group = createTestGroup('group', 0, 0);
+      const symbol: SymbolInstanceNode = {
+        ...createTestGroup('symbol', 0, 0),
+        type: 'symbol-instance',
+        symbolId: 'sym',
+        overrides: [],
+      } as SymbolInstanceNode;
+      const polygon = createTestPolygon('polygon', 0, 0, 50, 4);
+
+      for (const node of [path, polygon, group, symbol]) {
+        context.sceneGraph = createMockToolContext().sceneGraph;
+        tool = new SelectionTool(context);
+        context.sceneGraph.addNode({
+          ...node,
+          transform: { ...node.transform, scale: { x: -1, y: 1 } },
+        } as Node);
+        if (node.id === 'group') {
+          context.sceneGraph.addNode(createTestRectangle('child', 0, 0, 100, 100), 'group');
+        }
+        context.setSelectedIds([node.id]);
+
+        // Drag its right side out until it's twice as wide
+        const frames = new SelectionManager();
+        frames.setSymbolDefinitions(context.getSymbolDefinitions?.() ?? []);
+        const frame = frames.getSelectionBoundsForDisplay(new Set([node.id]), context.sceneGraph)!
+          .bounds.rect;
+        const at = (x: number) => {
+          const worldPosition = { x, y: frame.y + frame.height / 2 };
+          return createMockPointerEvent({
+            worldPosition,
+            screenPosition: context.camera.worldToScreen(worldPosition),
+          });
+        };
+        const right = frame.x + frame.width;
+        tool.onPointerDown(at(right));
+        expect(tool.getMode(), node.type).toBe('resizing');
+        tool.onPointerMove(at(right + frame.width));
+        tool.onPointerUp(at(right + frame.width));
+
+        // Still flipped, twice as wide
+        const scale = context.sceneGraph.getNode(node.id)!.transform.scale;
+        expect(scale.x, node.type).toBeCloseTo(-2, 5);
+        expect(scale.y, node.type).toBeCloseTo(1, 5);
+      }
     });
 
     it('should enter resizing mode when clicking on a handle', () => {

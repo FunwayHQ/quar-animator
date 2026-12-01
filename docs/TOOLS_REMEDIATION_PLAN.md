@@ -62,7 +62,7 @@ _Small, independent fixes for bugs users hit with the basics. Each lands with a 
   - **Files:** `packages/core/src/tools/SelectionTool.ts`, `apps/web/src/hooks/useCanvasTools.ts`
   - **Guide:** selecting-and-arranging.md, rotating (check the wording).
 
-- [ ] **T1.2 — Resizing keeps a flip** [S2] · S · risk low
+- [x] **T1.2 — Resizing keeps a flip** [S2] · S · risk low
   - **Approach:** `sign(s₀) · max(0.01, |s₀ · k|)` in the three branches (path/polygon, group, symbol).
   - **Test:** a path with scale.x −1, resized 2× wider, has scale.x −2; a flipped group and a flipped symbol the same.
   - **Files:** `SelectionTool.ts`
@@ -413,3 +413,4 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
 
 - 2026-12-01: plan written (c8909e8; its commit message says 117 findings — there are 102). Q1–Q4 answered as recommended; Q5–Q8 follow the recommendation unless the owner says otherwise.
 - 2026-12-01: T1.1 split in three, after the owner chose the pivot: one layer turns about its own origin when that lies inside it (a shape's center, a rigged part's joint), else about its middle; several layers about their shared middle. **a** — rotation about that pivot (`SelectionManager.getRotationPivot`; positions keyed as a move when they change; Escape restores position too). **b** — a circle on the canvas shows the pivot. **c** — new Ctrl+G, mask and boolean groups get their origin at their middle (`groupOriginFor` in `stores/reparent.ts`), so a group's own rotation and scale keys turn it about its middle; Pen paths and Brush strokes already had theirs there (`centerPathNodeGeometry`), the review read only `createPathNode`. Commits b3abf1d (a), afd4a17 (b), c (this one). Found on the way: an artboard in a mixed selection still turns with it (and now swings round the shared middle too) — left as the known open item it was.
+- 2026-12-01: T1.2 — resizing by the handles keeps a flip (`resizedScale`: path/polygon, group, symbol), and so do the W/H fields for polygons and paths, which had the same bug (groups already kept theirs).

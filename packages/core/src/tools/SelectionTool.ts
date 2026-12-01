@@ -26,6 +26,14 @@ import { calculateSmartGuideSnap, type SmartGuide, type SmartGuideTarget } from 
 /**
  * Transform a local-space AABB through a world matrix and return the new AABB.
  */
+/**
+ * A scale resized by `factor`, keeping its sign: a flipped layer (scale −1)
+ * stays flipped as it grows or shrinks, and never gets thinner than 0.01.
+ */
+function resizedScale(scale: number, factor: number): number {
+  return (scale < 0 ? -1 : 1) * Math.max(0.01, Math.abs(scale * factor));
+}
+
 function transformBoundsToWorld(localBounds: Rect, worldMatrix: Matrix3): Rect {
   const { x, y, width, height } = localBounds;
   const corners = [
@@ -1444,8 +1452,8 @@ export class SelectionTool extends BaseTool {
       ) {
         // For polygons, apply non-uniform scaling via transform scale
         // This allows stretching/squishing the polygon
-        const newScaleX = Math.max(0.01, initialState.scale.x * scaleX);
-        const newScaleY = Math.max(0.01, initialState.scale.y * scaleY);
+        const newScaleX = resizedScale(initialState.scale.x, scaleX);
+        const newScaleY = resizedScale(initialState.scale.y, scaleY);
 
         this.context.sceneGraph.updateNode(id, {
           transform: {
@@ -1462,8 +1470,8 @@ export class SelectionTool extends BaseTool {
         );
       } else if (node.type === 'path' && initialState.scale !== undefined) {
         // For paths, apply non-uniform scaling via transform scale
-        const newScaleX = Math.max(0.01, initialState.scale.x * scaleX);
-        const newScaleY = Math.max(0.01, initialState.scale.y * scaleY);
+        const newScaleX = resizedScale(initialState.scale.x, scaleX);
+        const newScaleY = resizedScale(initialState.scale.y, scaleY);
 
         this.context.sceneGraph.updateNode(id, {
           transform: {
@@ -1491,8 +1499,8 @@ export class SelectionTool extends BaseTool {
       ) {
         // Groups and symbol instances (whose content lives in the symbol)
         // resize by their transform scale
-        const newScaleX = Math.max(0.01, initialState.scale.x * scaleX);
-        const newScaleY = Math.max(0.01, initialState.scale.y * scaleY);
+        const newScaleX = resizedScale(initialState.scale.x, scaleX);
+        const newScaleY = resizedScale(initialState.scale.y, scaleY);
 
         this.context.sceneGraph.updateNode(id, {
           transform: {

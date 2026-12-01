@@ -339,6 +339,11 @@ function getPlacedTopLeft(
   return { x, y };
 }
 
+/** −1 for a flipped scale, else 1: a typed size keeps the flip. */
+function signOf(scale: number): 1 | -1 {
+  return scale < 0 ? -1 : 1;
+}
+
 /** Whether a node has a width and height to show: bones and IK targets don't. */
 function hasSize(node: Node): boolean {
   return node.type !== 'bone' && node.type !== 'ik-target' && node.type !== 'vitruvian';
@@ -771,8 +776,9 @@ export function PropertiesPanel() {
       } else if (nodeToUpdate.type === 'polygon') {
         const polygon = nodeToUpdate;
         const baseSize = polygon.radius * 2;
-        const scaleX = w / baseSize;
-        const scaleY = h / baseSize;
+        // Keeping a flip
+        const scaleX = signOf(polygon.transform.scale.x) * (w / baseSize);
+        const scaleY = signOf(polygon.transform.scale.y) * (h / baseSize);
         sceneGraph.updateNode(selectedId, {
           transform: {
             ...nodeToUpdate.transform,
@@ -807,8 +813,9 @@ export function PropertiesPanel() {
             baseW = maxX - minX;
             baseH = maxY - minY;
           }
-          const scaleX = w / baseW;
-          const scaleY = h / baseH;
+          // Keeping a flip
+          const scaleX = signOf(pathNode.transform.scale.x) * (w / baseW);
+          const scaleY = signOf(pathNode.transform.scale.y) * (h / baseH);
           sceneGraph.updateNode(selectedId, {
             transform: {
               ...nodeToUpdate.transform,
@@ -827,10 +834,8 @@ export function PropertiesPanel() {
         const content = groupBoundsManager.getGroupContentBounds(nodeToUpdate, sceneGraph);
         const curSx = nodeToUpdate.transform.scale?.x ?? 1;
         const curSy = nodeToUpdate.transform.scale?.y ?? 1;
-        const scaleX =
-          content && content.width > 0 ? (curSx < 0 ? -1 : 1) * (w / content.width) : curSx;
-        const scaleY =
-          content && content.height > 0 ? (curSy < 0 ? -1 : 1) * (h / content.height) : curSy;
+        const scaleX = content && content.width > 0 ? signOf(curSx) * (w / content.width) : curSx;
+        const scaleY = content && content.height > 0 ? signOf(curSy) * (h / content.height) : curSy;
         sceneGraph.updateNode(selectedId, {
           transform: {
             ...nodeToUpdate.transform,
