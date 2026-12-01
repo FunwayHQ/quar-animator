@@ -60,9 +60,8 @@
 .leftPanel {
   display: flex;
   flex-direction: column;
-  width: 220px;
-  min-width: 180px;
-  max-width: 320px;
+  /* Its width is set by SidePanel, which resizes it by its right border */
+  flex-shrink: 0;
   border-right: 1px solid var(--color-border-subtle);
   background: linear-gradient(
     90deg,
@@ -94,35 +93,17 @@
 .rightPanel {
   display: flex;
   flex-direction: column;
-  flex: 0 0 auto;
-  min-width: 200px;
-  max-width: min(560px, 60vw);
+  /* Its width is set by SidePanel, which resizes it by its left border */
+  flex-shrink: 0;
   border-left: 1px solid var(--color-border-subtle);
   background: linear-gradient(
     270deg,
     var(--color-bg-secondary) 0%,
     var(--color-panel-gradient-end) 100%
   );
+  /* Not clipped, so the resize handle can straddle the border: the
+     Properties panel clips its own content */
   position: relative;
-  overflow: hidden;
-}
-
-.rightPanelResizer {
-  position: absolute;
-  z-index: 2;
-  top: 0;
-  bottom: 0;
-  left: -4px;
-  width: 8px;
-  cursor: col-resize;
-  touch-action: none;
-}
-
-.rightPanelResizer:hover,
-.rightPanelResizer:focus-visible {
-  background: var(--color-accent-primary, #6c8cff);
-  opacity: 0.45;
-  outline: none;
 }
 
 /* Inner highlight for right panel */

@@ -90,18 +90,23 @@ before it discards them.
 2. **Page tabs.** A project has one page or more: see [Pages](#pages).
 3. **Layers.** Everything on the page, the topmost first. Click a layer to
    select it (see [The Layers panel](selecting-and-arranging.md#layers)). The
-   symbols you make are listed below.
+   symbols you make are listed below. Drag the panel's right edge to make it
+   wider or narrower.
 4. **The canvas**, where you draw and arrange. Scroll to zoom in and out
    around the pointer, and hold [[Space]] and drag to move around.
    [[Mod+0]] fits the artwork in the window, [[Mod+1]] shows it at 100%. The
    bar along the bottom shows where the pointer is and how far you've zoomed.
 5. **Properties.** The settings of what's selected: its position and size,
    its fill and stroke, its effects, the animation presets. With nothing
-   selected, it shows the document's background color.
+   selected, it shows the document's background color. Drag the panel's left
+   edge to make it wider or narrower.
 6. **The timeline.** It plays the animation and holds its keyframes, a row for
    each layer, with the sound lane below them. Press [[Space]] to play and to
    pause. Drag its top edge to make it taller or shorter. See
    [The timeline](keyframes.md#timeline).
+
+The editor remembers the size you give each panel. Double-click a panel's edge
+to bring back its first size.
 
 > [!TIP]
 > **Help › Keyboard Shortcuts** lists every shortcut, as does

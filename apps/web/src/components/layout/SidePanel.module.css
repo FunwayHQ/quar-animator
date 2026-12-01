@@ -1,0 +1,42 @@
+/* Grab strip straddling the panel's border on the canvas side; highlights on
+   hover, focus and drag. Above the canvas's rulers (z-index 8–9), so the half
+   over the canvas can be grabbed too. */
+.handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  z-index: 12;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+/* Focus shows as the line below, not the editor's focus ring round the strip */
+.handle:focus-visible {
+  outline: none;
+}
+
+.onLeftEdge {
+  left: -4px;
+}
+
+.onRightEdge {
+  right: -4px;
+}
+
+.handle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  transition: background var(--duration-fast);
+}
+
+.handle:hover::after,
+.handle:focus-visible::after,
+.handle.resizing::after {
+  background: var(--color-accent-primary);
+}

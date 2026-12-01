@@ -64,6 +64,23 @@ describe('Editor Page', () => {
     expect(slot.closest('header')).toContainElement(screen.getByRole('button', { name: 'File' }));
   });
 
+  it('resizes the Layers and Properties panels by their borders on the canvas side', () => {
+    render(<Editor />);
+
+    const layers = screen.getByRole('separator', { name: 'Resize the Layers panel' });
+    const properties = screen.getByRole('separator', { name: 'Resize the Properties panel' });
+    expect(layers.parentElement).toContainElement(screen.getByRole('heading', { name: 'Layers' }));
+    expect(properties.parentElement).toContainElement(
+      screen.getByRole('heading', { name: 'Properties' })
+    );
+    // The canvas lies between them
+    const canvas = document.querySelector('canvas')!;
+    expect(layers.compareDocumentPosition(canvas) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      properties.compareDocumentPosition(canvas) & Node.DOCUMENT_POSITION_PRECEDING
+    ).toBeTruthy();
+  });
+
   it('renders properties panel with empty state when nothing selected', () => {
     render(<Editor />);
 
