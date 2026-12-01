@@ -94,9 +94,9 @@
 .rightPanel {
   display: flex;
   flex-direction: column;
-  width: 260px;
+  flex: 0 0 auto;
   min-width: 200px;
-  max-width: 360px;
+  max-width: min(560px, 60vw);
   border-left: 1px solid var(--color-border-subtle);
   background: linear-gradient(
     270deg,
@@ -105,6 +105,24 @@
   );
   position: relative;
   overflow: hidden;
+}
+
+.rightPanelResizer {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.rightPanelResizer:hover,
+.rightPanelResizer:focus-visible {
+  background: var(--color-accent-primary, #6c8cff);
+  opacity: 0.45;
+  outline: none;
 }
 
 /* Inner highlight for right panel */

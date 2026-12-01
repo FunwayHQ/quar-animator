@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Toolbar } from '../components/layout/Toolbar';
 import { Canvas } from '../components/layout/Canvas';
 import { PropertiesPanel } from '../components/layout/PropertiesPanel';
@@ -30,6 +31,7 @@ import { useDocumentFonts } from '../hooks/useDocumentFonts';
 import styles from './Editor.module.css';
 
 function EditorInner() {
+  const [rightPanelWidth, setRightPanelWidth] = useState(260);
   const playback = usePlayback();
   // The timeline's sound clips play with it
   useSoundPlayback();
@@ -78,7 +80,38 @@ function EditorInner() {
               <Canvas onProjectFileDrop={openDroppedProject} />
             </ErrorBoundary>
           </div>
-          <div className={styles.rightPanel}>
+          <div className={styles.rightPanel} style={{ width: rightPanelWidth }}>
+            {/* eslint-disable jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex */}
+            <div
+              className={styles.rightPanelResizer}
+              role="separator"
+              aria-label="Resize properties panel"
+              aria-orientation="vertical"
+              aria-valuenow={rightPanelWidth}
+              aria-valuemin={200}
+              aria-valuemax={560}
+              tabIndex={0}
+              onPointerDown={(event) => {
+                event.currentTarget.setPointerCapture(event.pointerId);
+                event.currentTarget.dataset.startX = String(event.clientX);
+                event.currentTarget.dataset.startWidth = String(rightPanelWidth);
+              }}
+              onPointerMove={(event) => {
+                if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                const startX = Number(event.currentTarget.dataset.startX);
+                const startWidth = Number(event.currentTarget.dataset.startWidth);
+                setRightPanelWidth(
+                  Math.max(200, Math.min(560, startWidth + startX - event.clientX))
+                );
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                event.preventDefault();
+                const delta = event.key === 'ArrowLeft' ? 16 : -16;
+                setRightPanelWidth((width) => Math.max(200, Math.min(560, width + delta)));
+              }}
+            />
+            {/* eslint-enable jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex */}
             <PropertiesPanel />
           </div>
         </div>
