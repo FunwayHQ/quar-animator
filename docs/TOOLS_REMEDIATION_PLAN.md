@@ -1,0 +1,412 @@
+# Tools Remediation Plan (2026-12-01)
+
+_Turns every finding in [`TOOLS_REVIEW_FINDINGS.md`](./TOOLS_REVIEW_FINDINGS.md) into a fix, in an order that never fixes the same thing twice. IDs in brackets (S·, P·, D·, C·) are the findings each item closes._
+
+## How to work through it
+
+- Phases go top to bottom. Within a phase, items go in the order listed unless **Deps** says otherwise. Check an item's box when it lands.
+- **Tests:** every item starts with a test that fails on today's code. After the change it must pass with the rest of the suite (6110 green at the start).
+  - Before each push: `pnpm -r --workspace-concurrency=1 --no-bail exec vitest run --passWithNoTests`, plus `pnpm typecheck` and `pnpm lint` (zero warnings).
+  - Behaviour that jsdom can't measure is checked in a real browser (Playwright) as well.
+- **Commits:** one commit per item, or per sub-item where an item lists them. Push to main after each.
+  - Deploy (free.quar.pro, then the fork to animator.quar.pro) when the owner asks; suggested at the end of each phase.
+- **Docs:** when an item changes what a user sees or does, update the guide chapter that describes it (`docs/help/*.md`, `pnpm help:check`), and retake its pictures if they show it.
+  - A tutorial whose text mentions the old behaviour gets its text fixed and its `version` bumped.
+- **Phase 2 first among the structural work.** Phase 1 is small, independent fixes. Phase 2 changes how every drag starts, ends and makes undo steps, and everything after it builds on that.
+  - An outside contributor's changes to the Selection or Direct Selection tools would collide with Phase 2. Good self-contained items for one after Phase 2: T6.1 + T6.2, or T6.20.
+
+## Summary
+
+| Phase     | Focus                                                                 | Items | Size          |
+| --------- | --------------------------------------------------------------------- | ----- | ------------- |
+| [T1](#t1) | Quick correctness fixes — independent, each with its test             | 21    | 16 S, 5 M     |
+| [T2](#t2) | One owner per gesture — every drag ends cleanly, one undo step        | 8     | 3 S, 3 M, 2 L |
+| [T3](#t3) | One geometry source — frames, bounds, tolerances, path hit-testing    | 5     | 1 S, 2 M, 2 L |
+| [T4](#t4) | Drag performance                                                      | 6     | 4 S, 2 M      |
+| [T5](#t5) | Structure — shortcut table, Canvas.tsx split, tool/store adapter      | 3     | 1 S, 2 M      |
+| [T6](#t6) | The missing basics (needs the owner's decisions Q1–Q8)                | 25    | 17 S, 8 M     |
+| [T7](#t7) | Larger features — hit the shape, touch & stylus, eraser curves, pivot | 4     | 4 L           |
+
+_S = under half a day · M = about a day · L = several days._
+
+## Owner decisions
+
+Each of these changes how a basic behaves today, so the owner decides. The recommendation is what the plan assumes until the owner says otherwise.
+
+| ID  | Question                                                                  | Recommendation                                                                                                                             | Today                                | Needed by | Answer |
+| --- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------ | --------- | ------ |
+| Q1  | Trackpad two-finger scroll                                                | Pans in both directions, as in Figma; pinch and Ctrl/Cmd+scroll zoom                                                                       | Vertical scroll zooms                | T6.23     | open   |
+| Q2  | Pen: Escape and Enter                                                     | Both finish the path and keep it; double-click finishes too                                                                                | Escape throws the path away          | T6.17     | open   |
+| Q3  | Brush after a stroke                                                      | Stays on the Brush. Shape tools keep switching to Selection (Figma)                                                                        | Switches to Selection                | T6.15     | open   |
+| Q4  | Shift while rotating                                                      | One object: snaps its angle to 15° steps (0, 15, 30…). Several: snaps the turn                                                             | Snaps the turn (7° → 22°)            | T1.1      | open   |
+| Q5  | Direct Selection on a rectangle, ellipse or polygon                       | Shows its points; it becomes a path on the first drag, with no question                                                                    | Becomes a path on any click          | T6.20     | open   |
+| Q6  | Choosing colors before drawing                                            | With nothing selected, Properties shows **New layers: Fill / Stroke**                                                                      | Every shape starts blue              | T6.11     | open   |
+| Q7  | The pointer is lost mid-drag (window switch, pen lifted, touch cancelled) | Keep what was dragged, as if released. Escape still puts it back                                                                           | The drag never ends                  | T2.3      | open   |
+| Q8  | Getting inside a group                                                    | Double-click enters the group and selects the layer under the pointer. Ctrl/Cmd stays add-to-selection, so there's no Ctrl/Cmd deep select | Double-click enters, selects nothing | T6.5      | open   |
+
+Left out on purpose: the bone rotate zone (rigging, not a basic tool); artboards rotating (see T1.21).
+
+---
+
+## <a id="t1"></a>T1 — Quick correctness fixes
+
+_Small, independent fixes for bugs users hit with the basics. Each lands with a regression test, so the later refactors have a safety net._
+
+- [ ] **T1.1 — Rotation turns the selection around one pivot** [S1, S12, S13] · M · risk medium
+  - **Approach:** in `performRotation`, rotate every moving node about the gesture pivot (the selection frame's center).
+    - New world position = `R(Δ)·(p₀ − c) + c`, converted to local through the parent's inverse world matrix. Rotation += Δ, with Δ's sign flipped when the parent's world determinant is negative (S12).
+    - Shift snaps the absolute angle for a single object and the turn for several (Q4).
+    - Completion keys position as well as rotation when it changed (the web `onTransformComplete` property list).
+    - Check every node type's origin: rectangles and ellipses sit at their center, so their position doesn't change; groups, paths and symbols may not.
+  - **Test:** a Ctrl+G group (identity transform) turned 90° keeps its children's world centers; two rectangles turn around their shared center; a child of a flipped group follows the pointer; Shift at 7° gives 15° then 30°; auto-key records position and rotation.
+  - **Files:** `packages/core/src/tools/SelectionTool.ts`, `apps/web/src/hooks/useCanvasTools.ts`
+  - **Guide:** selecting-and-arranging.md, rotating (check the wording).
+
+- [ ] **T1.2 — Resizing keeps a flip** [S2] · S · risk low
+  - **Approach:** `sign(s₀) · max(0.01, |s₀ · k|)` in the three branches (path/polygon, group, symbol).
+  - **Test:** a path with scale.x −1, resized 2× wider, has scale.x −2; a flipped group and a flipped symbol the same.
+  - **Files:** `SelectionTool.ts`
+
+- [ ] **T1.3 — Resizing an artboard by a side keeps its contents in place** [S3] · M · risk medium
+  - **Approach:** after an artboard resize, shift each direct child by the opposite of the artboard center's local move, keyframes included (re-express position tracks as `moveNodeKeepingPlacement` does). Do it in one place used by handles and by the W/H fields.
+  - **Test:** right edge +100 → children's world positions unchanged; an animated child's keyframed world path unchanged.
+  - **Files:** `SelectionTool.ts`, `apps/web/src/stores/reparent.ts` (helper), `PropertiesPanel.tsx` if the fields resize differently.
+
+- [ ] **T1.4 — Small objects can be moved** [S4] · S · risk low
+  - **Approach:** when the press is inside the selection box and the box is under 3× the hit radius on screen, a press inside moves; handles win only outside the box. Side handles' zones sit outside the edge.
+  - **Test:** a 16×16 rect at 100% pressed dead center moves; its corner (outside) still resizes.
+  - **Files:** `SelectionTool.ts`, `packages/core/src/selection/TransformHandles.ts`
+
+- [ ] **T1.5 — The canvas menu acts on what was right-clicked** [C1, C8, C9] · S×3 · risk low
+  - **a.** A right-click hit-tests with the Selection tool's own rules (scope, locks) and selects the layer under the pointer if it isn't selected, then opens the menu.
+  - **b.** Menu items are built when the menu opens, from the state then, as a pure function (moves toward T5.2's `buildCanvasMenu`).
+  - **c.** Show/Hide and Lock/Unlock push an undo step first.
+  - **Test:** select A, right-click B, Delete → B gone, A kept; Close Path, then right-click again → Open Path; hide from the menu, then Ctrl+Z → visible again, nothing else undone.
+  - **Files:** `apps/web/src/components/layout/Canvas.tsx`
+
+- [ ] **T1.6 — Picked points follow the selection** [P1] · S-M · risk low
+  - **Approach:**
+    - The store prunes `directSelectionPoints` to `selectedNodeIds` in `setSelection`, `clearSelection`, undo, redo and on `graphReplaced`.
+    - Direct Selection drops picked points whose layer isn't selected at the start of every event (keys, hit-tests, delete, nudge).
+    - The Properties Vertex section looks up each point by its own `nodeId`.
+    - The full "store only" model is T3.5.
+  - **Test:** pick a point on A, select B, press Delete → A unchanged, B unchanged; Ctrl+Z after picking → no picked points left; the Vertex fields never write to an unselected layer.
+  - **Files:** `apps/web/src/stores/editorStore.ts`, `packages/core/src/tools/DirectSelectionTool.ts`, `apps/web/src/components/layout/PropertiesPanel.tsx`
+
+- [ ] **T1.7 — Layers removed by tools go through the store** [P4, D8] · S · risk low
+  - **Approach:** add `ToolContext.removeLayers(ids)`, calling the store's `removeLayers`, so tracks, Animation Sequence steps, rig data and the selection are cleaned. Direct Selection uses it when points drop below two; the Eraser reports fully erased layers to it.
+  - **Test:** delete all but one point of an animated path → its tracks and sequence steps are gone, and nothing is selected; erase a whole animated shape → the same.
+  - **Files:** `packages/core/src/tools/BaseTool.ts` (ToolContext), `DirectSelectionTool.ts`, `EraserTool.ts`, `apps/web/src/hooks/useCanvasTools.ts`
+
+- [ ] **T1.8 — Eraser geometry** [D1, D2, D4, D26] · M (4 commits) · risk medium
+  - **a.** Bounds from `getNodeLocalBounds` (curves and subpaths), not anchor points [D1].
+  - **b.** `nodeToPolygon` honours `fillRule: 'nonzero'`: holes are contours winding opposite to their container; overlapping same-winding contours are unioned first [D2]. Shared with boolean ops: their tests must stay green.
+  - **c.** Point mode on a closed path opens it at the erased run (rotate the contour). This needs a reorder kind in `PathPointsChange` so point/Shape keyframes follow. Apply `strokeForOpening` (move it from `apps/web/src/stores/pathCommands.ts` into core) so fill-only shapes stay visible [D4].
+  - **d.** The "nothing changed" check tests intersection first and compares in one flat pass [D26].
+  - **Test:** erase across a two-anchor lens at y=40 → cut; erase the second letter of outlined text → cut; nick the corner of two overlapping nonzero squares → both squares kept, overlap filled; erase C from closed A-B-C-D → open D-A-B; erase a point of a fill-only closed brush stroke → still visible; 20 missed strokes on a big path → under 10 ms.
+  - **Files:** `EraserTool.ts`, `packages/core/src/boolean/booleanOps.ts`, `packages/core/src/path/*`, `apps/web/src/stores/vertexTracks.ts`
+
+- [ ] **T1.9 — Creating text is one undo step** [D6] · S-M · risk medium
+  - **Approach:** the Text tool pushes the only undo step, the state before the node existed. The commit doesn't push again for a node created in this edit. An edit that ends empty removes the node and drops that step, so nothing is left to undo.
+  - **Test:** type "Hello", Ctrl+Z → no text layer at all; click then Esc → undo stack unchanged; editing existing text → one step, as today.
+  - **Files:** `packages/core/src/tools/TextTool.ts`, `apps/web/src/components/layout/Canvas.tsx` (commit), `apps/web/src/stores/editorStore.ts`
+
+- [ ] **T1.10 — Previews keep one id** [D7] · S · risk low
+  - **Approach:** fixed preview ids for the Brush, Rectangle, Ellipse, Polygon and Artboard previews (as the Eraser and Text already have). Free the cache entry when the preview ends.
+  - **Test:** 40 brush moves → one cache entry; after the stroke, none for the preview id.
+  - **Files:** `BrushTool.ts`, the shape tools, `ShapeRenderer.ts` (release hook), `Canvas.tsx`
+
+- [ ] **T1.11 — Locked means locked, all the way down** [S8] · S · risk low
+  - **Approach:** an `isEffectivelyLocked(node, sceneGraph)` helper in core (the node or any ancestor locked), used by the Selection tool's hit-testing and marquee, entering groups, `movableSelectionIds`, Direct Selection and the Pen. It replaces the two copies of `isLockedInScene`, and `flip.ts` uses it too.
+  - **Test:** a click on a locked group's child passes through to what's below; double-click doesn't enter a locked group; marquee skips locked descendants.
+  - **Files:** `packages/core/src/scene/` (helper), `SelectionTool.ts`, `DirectSelectionTool.ts`, `PenTool.ts`, `apps/web/src/stores/flip.ts`
+
+- [ ] **T1.12 — Transform completion reports only what changed** [S9] · S · risk low
+  - **Approach:** pass the ids actually moved, resized or rotated (the gesture's start-state keys) to `onTransformComplete` and to auto-reparenting.
+  - **Test:** with auto-key on, a locked layer in the selection gets no keyframe, and neither do the children of a selected group or a bone-driven mesh; a locked node isn't reparented into an artboard.
+  - **Files:** `SelectionTool.ts`
+
+- [ ] **T1.13 — Escape puts things back, one level at a time** [S11, S14] · S · risk low
+  - **Approach:** Escape during a text resize restores the box size and the sizing mode. Escape in a nested group goes up one level and selects the group it left.
+  - **Test:** both, as named.
+  - **Files:** `SelectionTool.ts`, `apps/web/src/stores/editorStore.ts` (group scope)
+
+- [ ] **T1.14 — Warped pictures hit and resize as drawn** [S15] · S · risk low
+  - **Approach:** clicks on an image test its warped quad (`vertexOffsets`). Resizing an image scales its `vertexOffsets` with it.
+  - **Test:** a click in the part of the box a corner warp pulled away misses; a 2× resize doubles the offsets.
+  - **Files:** `SelectionTool.ts`
+
+- [ ] **T1.15 — Pen keyframe and handle fixes** [P8, P9] · S · risk low
+  - **Approach:** closing a continued path reports a close (a `closed` flag on `'extend'`), so Shape keyframes close too. Alt corner→smooth gives handles about ⅓ of the way to the neighbouring points, instead of 30 units.
+  - **Test:** continue a keyed open path and close it → its Shape keyframes are closed; Alt-click a corner on a 10-unit path → no loop.
+  - **Files:** `PenTool.ts`, `packages/core/src/path/pointUtils.ts`, `apps/web/src/stores/vertexTracks.ts`
+
+- [ ] **T1.16 — Brush pressure lands where it was pressed** [D5] · S · risk low
+  - **Approach:** resample widths to even arc length before storing them, so `generateBrushOutline` spreads them by distance.
+  - **Test:** a slow heavy start followed by a fast light run → the half-width at the middle is within 10% of the pressure there.
+  - **Files:** `BrushTool.ts`, `packages/core/src/path/brushOutline.ts`
+
+- [ ] **T1.17 — Wheel zoom feels right** [C11] · S · risk low
+  - **Approach:** `zoom *= exp(−delta · k)`, with the delta normalised by `deltaMode` (lines, pages). A separate k for pinch and Ctrl+scroll. One notch in and one out returns to the same zoom. Pan vs zoom stays as today until Q1 (T6.23).
+  - **Test:** in then out = same zoom; a 1200 delta doesn't hit the floor; line-mode deltas zoom like pixel ones.
+  - **Files:** `Canvas.tsx`, `packages/core/src/Camera.ts`
+
+- [ ] **T1.18 — One focus check for every shortcut** [C14] · S · risk low
+  - **Approach:** `useToolShortcuts` and Canvas's group/join/boolean listeners use `keyStaysThere`, so no tool or document keys reach the editor while a dialog, a menu or the presentation is open.
+  - **Test:** with a modal open, V and Ctrl+Shift+O do nothing.
+  - **Files:** `apps/web/src/hooks/useToolShortcuts.ts`, `Canvas.tsx`
+
+- [ ] **T1.19 — The canvas stays sharp on another screen** [C20] · S · risk low
+  - **Approach:** a `matchMedia('(resolution: Ndppx)')` listener re-reads `devicePixelRatio` and resizes the canvas.
+  - **Test:** a fired change re-sizes the backing store.
+  - **Files:** `Canvas.tsx`
+
+- [ ] **T1.20 — Snap the selection once, in world space** [S5] · M · risk medium
+  - **Approach:** snap the moved selection's world box to the grid, ruler guides and smart guides once, then apply one world delta, mapped to each node's local delta through its parent's inverse world matrix. Smart guides already work this way; grid and guides join them.
+  - **Test:** two objects 8 apart, moved 1 with the grid on → still 8 apart; a rectangle on a moved artboard snaps to the visible grid; a guide 2 px away is caught for a nested node.
+  - **Files:** `SelectionTool.ts`, `packages/core/src/tools/smartGuides.ts`
+
+- [ ] **T1.21 — Artboards rotate the same way everywhere** · S · risk low
+  - **Approach:** a mixed selection's rotate handle leaves artboards unturned, as it does for an artboard alone. The Rotation field stays.
+  - **Test:** rotate a selection of an artboard and a rectangle → only the rectangle turns.
+  - **Files:** `SelectionTool.ts:210-217`
+
+---
+
+## <a id="t2"></a>T2 — One owner per gesture
+
+_Every drag gets one owner from press to release: it ends cleanly however the pointer goes away, makes at most one undo step, and is the only thing that can change the scene while it lasts. This removes the class of bugs behind C2, C3, C4, C7, C10, C12, C13, S10, P3, P5 and D10._
+
+- [ ] **T2.0 — A canvas test harness** [C25, S30, D28] · S · risk none
+  - **Approach:** `apps/web/src/test/canvasHarness.ts` renders the Canvas with a scene and offers `press/move/release/click/wheel/key` at a given zoom. Core gets a `toolHarness` that drives a tool through its context.
+  - The T2 tests are written with them, and the T1 tests move onto them where that helps.
+
+- [ ] **T2.1 — A tool lifecycle** [D23, D10, P5] · M · risk medium
+  - **Approach:**
+    - `BaseTool` gains `isBusy()`, `cancel(): boolean` (true when it had something to cancel) and `undoStep(): boolean` (take back the last thing while busy, e.g. the Pen's last point).
+    - `ToolManager` ignores tool-switch keys while the active tool is busy, sends Escape to `cancel()` first, and asks for a preview refresh after key events.
+    - Every tool implements `cancel`, including the Eraser mid-stroke and the Brush mid-stroke.
+  - **Test:** per tool, Escape mid-gesture restores the scene; V mid-drag doesn't switch; a busy Pen's undo removes its last point.
+  - **Files:** `BaseTool.ts`, `ToolManager.ts`, every tool
+
+- [ ] **T2.2 — An undo step on the first real change** [S10, P3] · S · risk low
+  - **Approach:** `ToolContext.beginChange()` is idempotent per gesture and called on the first real change, not on press. Selection resize and rotate, Direct Selection point and handle drags, and the text box use it.
+  - **Test:** a click on a handle or a point leaves the undo stack and redo untouched; an Escape-cancelled drag likewise.
+  - **Files:** `BaseTool.ts`, `SelectionTool.ts`, `DirectSelectionTool.ts`, `useCanvasTools.ts`
+
+- [ ] **T2.3 — The canvas gesture owner** [C2, C3, C4, C7, C12, C13] · L · risk high
+  - **Approach:**
+    - A React-free `components/canvas/canvasGesture.ts` state machine (idle → pressed → dragging → idle) on Pointer Events, with `setPointerCapture` on the canvas.
+    - It ends on pointerup, pointercancel, lostpointercapture, window blur, or a move with `buttons === 0`. A lost pointer commits, as if released (Q7).
+    - One pointer-up per press. The first sample's pressure comes from the PointerEvent.
+    - A store flag `gestureActive` replaces the unread `isDrawing`. While it's set:
+      - undo and redo go to the tool's `undoStep()`, or are ignored;
+      - tool keys are ignored;
+      - Escape goes to the tool first and exits a symbol only when the tool had nothing to cancel (Escape/Enter reaching the canvas from elsewhere is T6.25).
+    - `graphReplaced` (undo, a project reopened in place, an MCP update, entering or leaving a symbol) cancels the gesture without reverting.
+  - **Test:**
+    - Ctrl+Z mid-drag then release → one undo step that restores the start.
+    - Blur mid-drag → the drag ends and the next move doesn't drag.
+    - In a symbol, Pen clicks then Escape → still in the symbol, no path.
+    - V mid-drag → keyframes are still recorded.
+    - One pointer-up per click; the first brush sample has its pressure.
+  - **Files:** `Canvas.tsx`, new `components/canvas/canvasGesture.ts`, `useCanvasTools.ts`, `useUndoShortcuts.ts`, `editorStore.ts`
+
+- [ ] **T2.4 — Space-pan owned by the gesture** [C10, C16] · S · risk medium
+  - **Approach:** Space-pan is a gesture kind. It's reset on blur, its capture means crossing handles and rulers doesn't end it, and Space+drag on a handle pans. Space pans when the pointer is over the canvas, whatever has focus. Releasing Space after a pan doesn't play (as today on the canvas).
+  - **Test:** Space down, blur, then a left drag → selects; Space+drag across a ruler keeps panning; Space+drag on a handle pans.
+  - **Files:** `Canvas.tsx`, `canvasGesture.ts`, `apps/web/src/hooks/useTimelineShortcuts.ts`
+  - **Guide:** getting-started.md (Space to move around).
+
+- [ ] **T2.5 — Selection tool gestures** [S25, S28, S29] · L · risk medium
+  - **Approach:** Move, Resize and Rotate become gesture objects (`begin/update/commit/cancel`) behind the T2.1 lifecycle.
+    - One table of resize adapters per node type (`capture / apply / revert / keyedProps`) serves the capture, the live resize, the Escape revert and the web `onTransformComplete` property list.
+    - `onDeactivate` cancels a live gesture.
+    - The dead Delete/Ctrl+A branches and their tests go, and so does the reparent fallback: `moveNodeKeepingPlacement` becomes required in the context.
+  - Behaviour-preserving; the T1 tests guard it.
+  - **Files:** `SelectionTool.ts` split into `tools/selection/{MoveGesture,ResizeGesture,RotateGesture,resizeAdapters}.ts`
+
+- [ ] **T2.6 — Direct Selection gestures** [P18, P17 part] · M · risk medium
+  - **Approach:** point drag, handle drag, bend and marquee become gesture objects sharing one undo-on-first-change helper. Each node is written once per move, as the nudge already is, not once per picked point.
+  - **Test:** a 200-point drag makes one `updateNode` per node per move.
+  - **Files:** `DirectSelectionTool.ts` → `tools/direct/*`
+
+- [ ] **T2.7 — One drag-to-create base** [D22, D25, D9] · M · risk medium
+  - **Approach:** Rectangle, Ellipse, Polygon/Star and Artboard (and the Text tool's drag box) on a `DragCreateTool`.
+    - Geometry comes from (start, end, modifiers); hooks for preview, large-enough (in screen pixels, fixing D9) and finish (the Artboard adopts layers in its finish).
+    - Dead state is removed (`isActive`, the unread world positions, `isDrawing`/`isErasing`), and the Star tool reports `'star'`.
+  - Behaviour-preserving apart from D9: the new basics come in T6.
+  - **Test:** existing tool tests plus the threshold at 25% and 800%.
+  - **Files:** new `tools/DragCreateTool.ts`, the five tools
+
+---
+
+## <a id="t3"></a>T3 — One geometry source
+
+- [ ] **T3.1 — Screen-pixel tolerances** [D3, D27, P7] · S · risk low
+  - **Approach:** a `screenTolerance(px, zoom)` helper in core, used for:
+    - the Brush's fit error (scaled 1/zoom²) and Kalman noise;
+    - the Pen's smooth-point threshold (3 px);
+    - the boolean tolerance;
+    - hit radii.
+  - **Test:** the same on-screen wiggle keeps the same detail at 100% and 800%; a 2 px Pen jitter at 25% makes a corner.
+  - **Files:** `packages/core/src/math/` (helper), `BrushTool.ts`, `kalmanFilter.ts`, `PenTool.ts`, `EraserTool.ts`
+
+- [ ] **T3.2 — One bounds function** [S26] · M · risk medium
+  - **Approach:** `selection/localBounds.getNodeLocalBounds` becomes the only node-bounds function. `SelectionTool.getNodeBounds`, `getNodeBoundsSize` and the duplicate `transformBoundsToWorld` go. The image and polygon disagreements are settled on what's drawn.
+  - **Test:** a table test of every node type: local bounds × world matrix = the drawn extent.
+  - **Files:** `SelectionTool.ts`, `DirectSelectionTool.ts`, `selection/*`
+
+- [ ] **T3.3 — One selection frame** [S6, S7, S27, known zero-size symbols] · L · risk high
+  - **Approach:** `getSelectionFrame(ids, sceneGraph, poser?)` returns an oriented box (center, size, world rotation, matrix):
+    - a single node: its local bounds in its world matrix;
+    - a group or symbol: its content bounds in its own space × its world matrix;
+    - a child of a rotated parent: its world rotation;
+    - several nodes: a world box with rotation 0;
+    - bound meshes: their posed bounds, through the poser.
+  - The overlay and the tool both use it. Resize maps the frame's scale into each node's own axes. Zero-size symbols get a minimal box.
+  - **Test:** a group rotated 90° → handles on the shape, and the right handle widens it on screen; a rotated bar in a multi-selection stretches along its own axis; a posed mesh's handles respond where they're drawn; two skinned layers get one box round both.
+  - **Files:** `selection/SelectionManager.ts` → `selection/selectionFrame.ts`, `SelectionTool.ts`, `Canvas.tsx` (overlay)
+
+- [ ] **T3.4 — One path hit-tester** [P2, P6, P10, P17, P19, known 2-point close] · L · risk medium
+  - **Approach:** a `PathHitTester` shared by Direct Selection, the Pen and the overlays.
+    - The nearest target in screen distance wins, topmost layer first; on a tie a point beats a handle.
+    - Poses and point frames are cached per event or gesture.
+    - A `VertexSource` adapter covers paths and images (and later the virtual points of T6.20).
+    - The Pen overlay becomes visual only. The Pen hit-tests its own path in `onPointerDown` with modifiers: Alt-click switches corner/smooth; clicking the first point closes, 2-point paths included; dragging a placed point moves it. Bound shapes are tested where they're drawn.
+  - **Test:** a click at x=6 between points at 0 and 6 picks 6; overlapping paths → the top one's point; a smooth point with 3-unit handles drags as a point; Alt-click on a Pen point toggles it; a 2-point path closes; 100 picked points on a 500-vertex mesh → one deform per move.
+  - **Files:** new `packages/core/src/path/PathHitTester.ts`, `DirectSelectionTool.ts`, `PenTool.ts`, `PenToolOverlay.tsx`, `DirectSelectionOverlay.tsx`, `Canvas.tsx`
+
+- [ ] **T3.5 — Picked points live in the store** [P1 full, C22 part] · M · risk medium
+  - **Approach:** Direct Selection reads and writes picked points through its context; the store holds the only copy (pruned as in T1.6). The overlay and Properties read the store.
+  - **Test:** T1.6's tests; undo/redo and page switches never show a point of another layer.
+  - **Files:** `DirectSelectionTool.ts`, `useCanvasTools.ts`, `editorStore.ts`
+
+---
+
+## <a id="t4"></a>T4 — Drag performance
+
+- [ ] **T4.1 — Panels wait for the drag to end** [C5] · M · risk medium
+  - **Approach:**
+    - While `gestureActive`, the Layers panel, Timeline, Properties and menu bar don't follow the scene, as with `isPosingScene()` during playback. They refresh once at the end; Properties' Transform numbers may follow live through a narrow subscription.
+    - Overlays and Layers rows are `React.memo`.
+    - The bone, IK-target and artboard lists rebuild only on add, remove or graph replacement.
+  - **Test:** 10 moves dragging one of 50 layers → Layers renders once, Canvas renders for the overlay only. Check playback isn't affected.
+  - **Files:** `LayerPanel.tsx`, `Canvas.tsx`, overlay components
+
+- [ ] **T4.2 — Auto-keyframes in one write** [C6] · S · risk low
+  - **Approach:** a store `addKeyframesAtFrame(entries)` that writes once; point drags key through it.
+  - **Test:** a 300-point drag with auto-key → one `set()`, under 30 ms.
+  - **Files:** `editorStore.ts`, `useCanvasTools.ts`
+
+- [ ] **T4.3 — Direct Selection hover without re-renders** [known] · S · risk low
+  - **Approach:** state is pushed only when the hover target or the picked points change, and the overlay reads the tool store (T3.5).
+  - **Test:** 20 hover moves over empty canvas → no React render.
+  - **Files:** `useCanvasTools.ts`
+
+- [ ] **T4.4 — Bound shapes posed once per gesture** [P17] · S · risk low
+  - **Approach:** part of T3.4's cache, measured here.
+  - **Test:** one deform per gesture move.
+
+- [ ] **T4.5 — Eraser misses are cheap** [D26] · S · done in T1.8d (measure only)
+
+- [ ] **T4.6 — Draw on demand** [C24] · M · risk medium
+  - **Approach:** the frame loop draws only when the scene, camera, selection, preview, overlays or playback changed (a dirty flag set by those). Measure idle CPU first; keep it if it saves battery without stutter.
+  - **Files:** `Canvas.tsx` (or `useCanvasRenderer` after T5.2)
+
+---
+
+## <a id="t5"></a>T5 — Structure
+
+_Behaviour-preserving. The suite and the T1–T4 tests guard them._
+
+- [ ] **T5.1 — One tool shortcut table** [D24] · S
+  - **Approach:** core exports the table; `ToolManager`, `useToolShortcuts`, `Toolbar` and `components/common/shortcuts.ts` use it.
+- [ ] **T5.2 — Split Canvas.tsx** [C21] · M
+  - **Approach:** split out `useCanvasRenderer` (WebGL, frame loop, lost context, DPR), the gesture machine (T2.3), a pure `buildCanvasMenu(state, sceneGraph)` (T1.5b), `useCanvasImport` (paste and drop), and one canvas keymap with one focus check. Canvas.tsx should end up under ~800 lines.
+- [ ] **T5.3 — One tool/store adapter** [C22, C23] · M
+  - **Approach:** `stores/toolHost.ts` implements `ToolContext` from the store: begin/end/cancel gesture, batched keyframes, removeLayers. `useCanvasTools` reads `getState()` at call time instead of mirroring the store into refs. Overlay state (preview, marquee, pen path, picked points) lives in a small tool store read with `useSyncExternalStore`.
+
+---
+
+## <a id="t6"></a>T6 — The missing basics
+
+_Each is small on the T2/T3 structure. Items marked with a Q follow the owner's answer. Each updates the guide._
+
+**Selection**
+
+- [ ] **T6.1 — Shift locks the axis while moving** [S17] · S
+- [ ] **T6.2 — Alt-drag duplicates** [S18] · S-M
+  - The copy keeps its animation, as Duplicate does; one undo step.
+- [ ] **T6.3 — Hover outline** [S19] · M
+  - On the canvas, for the layer a click would select; and in the Layers panel, both ways.
+- [ ] **T6.4 — Snapping while resizing** [S20] · M
+  - Grid, guides and smart guides, on the moving edges.
+- [ ] **T6.5 — Double-click into a group selects the layer under the pointer** [S21] · S · Q8
+- [ ] **T6.6 — Dragging a handle through zero flips** [S22] · S
+- [ ] **T6.7 — Shift and Alt act without moving the pointer** [S24, D15] · S
+  - Key changes re-run the live gesture. Shift with a side handle keeps the opposite edge centred.
+
+**Drawing**
+
+- [ ] **T6.8 — A click without a drag makes a default-size shape** [D13] · S
+  - 100×100 (artboards: 1920×1080) at the click.
+- [ ] **T6.9 — Space moves the shape while drawing** [D14] · S
+- [ ] **T6.10 — Polygon and Star sides with ↑/↓ while drawing** [D16] · S
+  - The count is remembered for the next one.
+- [ ] **T6.11 — Colors before drawing** [D12] · M · Q6
+  - With nothing selected, Properties gets **New layers: Fill / Stroke**, through `setDefaultFill`/`setDefaultStroke`. Text gets the contrast pick strokes already have.
+- [ ] **T6.12 — New layers go into the group you've entered** [D18] · M
+  - `addDrawnNode` knows the entered group as it knows artboards.
+- [ ] **T6.13 — The Text tool edits text it clicks on** [D17] · S
+- [ ] **T6.14 — New artboards get numbered names** [D21] · S
+  - Artboard 1, Artboard 2, …
+
+**Brush**
+
+- [ ] **T6.15 — The Brush stays active after a stroke** [D11] · S · Q3
+- [ ] **T6.16 — Brush feel** [D20, known] · S×4
+  - `[` `]` size keys; a size ring cursor; a mouse paints at the set size (full pressure); coalesced pointer events.
+
+**Pen**
+
+- [ ] **T6.17 — Finishing a path keeps it** [P11] · S · Q2
+  - Escape and Enter finish it; so do double-click and clicking away with Ctrl/Cmd.
+- [ ] **T6.18 — The Pen snaps; Space moves the point being placed** [P12] · S
+- [ ] **T6.19 — The Pen joins onto another open path's end** [P16] · M
+
+**Direct Selection**
+
+- [ ] **T6.20 — Shapes keep being shapes until a point is dragged** [P13] · M · Q5
+  - Virtual points through T3.4's `VertexSource`; the shape becomes a path on the first drag.
+- [ ] **T6.21 — Shift constrains point and handle drags; Alt-drag on a corner pulls out handles** [P14] · S
+- [ ] **T6.22 — Picking feels like Figma** [P15] · S
+  - A click on one of several picked points narrows the pick to it; only selected paths' points can be hit; hover highlight.
+
+**Canvas**
+
+- [ ] **T6.23 — Trackpad pan and zoom** [C15] · M · Q1
+  - Two-finger scroll pans; pinch and Ctrl/Cmd+scroll zoom on T1.17's curve; Safari's `gesturestart`/`gesturechange` handled. A mouse wheel without Ctrl zooms only if the owner wants to keep that for mice.
+- [ ] **T6.24 — Zoom to selection; auto-pan near the edge** [C18] · S + M
+  - Shift+2 zooms to the selection; dragging near the canvas edge scrolls it.
+- [ ] **T6.25 — Escape and Enter reach the canvas from anywhere** [C19] · S
+  - Unless they stay where they were pressed (`keyStaysThere`).
+
+---
+
+## <a id="t7"></a>T7 — Larger features
+
+- [ ] **T7.1 — Clicks hit the shape, not its box** [S16] · L
+  - Fill test through the tessellation the renderer already has; stroke reach for lines and open paths; the box only as a fast reject. Marquee "touch" by shape.
+- [ ] **T7.2 — Touch and stylus** [C17, D20] · L
+  - On T2.3's Pointer Events: `touch-action: none`, two-finger pan and pinch, Pencil drawing with pressure and coalesced events. Opening the editor to tablets (today the DesktopOnlyGate stops touch-only screens under 1024 px) is the owner's call when this lands.
+- [ ] **T7.3 — The Eraser keeps curves and cuts lines** [D19] · L
+  - Cuts open paths and stroke-only shapes as lines (cut the stroke, not its outline); results keep the original curve segments where they aren't cut, instead of becoming polylines.
+- [ ] **T7.4 — Pivot editing on the canvas** [S23] · L
+  - A draggable transform point (Animate's) that rotation and scale use, kept per layer.
+
+---
+
+## Progress
+
+_Update as items land: commit hashes, deviations, follow-ups found on the way._
