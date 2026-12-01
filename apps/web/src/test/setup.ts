@@ -1,10 +1,15 @@
 import '@testing-library/jest-dom';
 import { cleanup } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
+import { installPointerCapture, resetPointerCapture } from './pointerCapture';
+
+// Pointer capture, which jsdom lacks (the canvas harness routes by it)
+installPointerCapture();
 
 // Cleanup after each test
 afterEach(() => {
   cleanup();
+  resetPointerCapture();
 });
 
 // Mock ResizeObserver

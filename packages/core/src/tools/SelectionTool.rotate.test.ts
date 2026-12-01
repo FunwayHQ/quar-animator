@@ -9,7 +9,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { GroupNode, Node, PathNode, RectangleNode, Vector2 } from '@quar/types';
 import { SelectionTool } from './SelectionTool';
 import type { ToolContext } from './BaseTool';
-import { createMockToolContext, createMockPointerEvent } from '../test/setup';
+import { toolHarness, type ToolDriver } from '../test/toolHarness';
 import { createDefaultTransform } from '../SceneGraph';
 import { mat3 } from '../math';
 import { SelectionManager } from '../selection/SelectionManager';
@@ -100,17 +100,21 @@ function expectNear(actual: Vector2, expected: Vector2, digits = 6) {
 describe('SelectionTool rotation pivot', () => {
   let context: ToolContext;
   let tool: SelectionTool;
+  let h: ToolDriver<SelectionTool>;
   let completions: Array<{ ids: string[]; type: string }>;
 
   beforeEach(() => {
-    context = createMockToolContext();
     completions = [];
-    context.onTransformComplete = vi.fn((ids: Set<string>, type) => {
-      completions.push({ ids: [...ids].sort(), type });
+    const harness = toolHarness((c) => {
+      c.onTransformComplete = vi.fn((ids: Set<string>, type) => {
+        completions.push({ ids: [...ids].sort(), type });
+      });
+      c.onTransformStart = vi.fn();
+      return new SelectionTool(c);
     });
-    context.onTransformStart = vi.fn();
-    tool = new SelectionTool(context);
-    tool.onActivate?.();
+    h = harness;
+    context = harness.context;
+    tool = harness.tool;
   });
 
   /** The selection's frame as the handles see it. */
@@ -135,36 +139,19 @@ describe('SelectionTool rotation pivot', () => {
     const { rect: f } = frame();
     const corner = { x: f.x, y: f.y + f.height };
     const start = { x: corner.x - 10, y: corner.y + 10 };
-    tool.onPointerDown(
-      createMockPointerEvent({
-        worldPosition: start,
-        screenPosition: context.camera.worldToScreen(start),
-      })
-    );
+    h.press(start);
     expect(tool.getMode()).toBe('rotating');
     const radius = Math.hypot(start.x - about.x, start.y - about.y);
     const from = Math.atan2(start.y - about.y, start.x - about.x);
     const steps = Math.max(1, Math.round(Math.abs(degrees) / 5));
-    let point = start;
     for (let i = 1; i <= steps; i++) {
       const angle = from + ((degrees * i) / steps) * (Math.PI / 180);
-      point = { x: about.x + radius * Math.cos(angle), y: about.y + radius * Math.sin(angle) };
-      tool.onPointerMove(
-        createMockPointerEvent({
-          worldPosition: point,
-          screenPosition: context.camera.worldToScreen(point),
-          shiftKey: opts.shiftKey ?? false,
-        })
+      h.move(
+        { x: about.x + radius * Math.cos(angle), y: about.y + radius * Math.sin(angle) },
+        { shiftKey: opts.shiftKey ?? false }
       );
     }
-    if (opts.release !== false) {
-      tool.onPointerUp(
-        createMockPointerEvent({
-          worldPosition: point,
-          screenPosition: context.camera.worldToScreen(point),
-        })
-      );
-    }
+    if (opts.release !== false) h.release();
   }
 
   it('turns a rectangle about its center, its own pivot, without moving it', () => {
@@ -279,7 +266,8 @@ describe('SelectionTool rotation pivot', () => {
 
     rotate(10, { x: 0, y: 0 }, { shiftKey: true, release: false });
     expect(context.sceneGraph.getNode('r')!.transform.rotation).toBeCloseTo(15, 6);
-    tool.onKeyDown(new KeyboardEvent('keydown', { key: 'Escape' }));
+    h.keyDown('Escape');
+    h.release();
 
     rotate(20, { x: 0, y: 0 }, { shiftKey: true });
     expect(context.sceneGraph.getNode('r')!.transform.rotation).toBeCloseTo(30, 6);
@@ -304,7 +292,7 @@ describe('SelectionTool rotation pivot', () => {
     context.setSelectedIds(['g']);
 
     rotate(90, { x: 200, y: 100 }, { release: false });
-    tool.onKeyDown(new KeyboardEvent('keydown', { key: 'Escape' }));
+    h.keyDown('Escape');
 
     const g = context.sceneGraph.getNode('g')!;
     expect(g.transform.rotation).toBe(0);
