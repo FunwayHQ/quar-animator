@@ -21,12 +21,12 @@
   fill: white;
   stroke: var(--color-accent-primary, #a855f7);
   stroke-width: 1.5;
-  pointer-events: auto;
-  cursor: crosshair;
+  pointer-events: none;
   transition: fill 0.1s ease;
 }
 
-.handle:hover {
+/* What a press would take hold of (the Pen says) */
+.handle.hovered {
   fill: var(--color-accent-primary, #a855f7);
 }
 
@@ -34,12 +34,11 @@
   fill: white;
   stroke: var(--color-accent-primary, #a855f7);
   stroke-width: 1.5;
-  pointer-events: auto;
-  cursor: move;
+  pointer-events: none;
   transition: fill 0.1s ease;
 }
 
-.point:hover {
+.point.hovered {
   fill: var(--color-accent-primary, #a855f7);
 }
 

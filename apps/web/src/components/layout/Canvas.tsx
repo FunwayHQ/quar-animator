@@ -312,8 +312,7 @@ export function Canvas({
     penToolPath,
     penRubberBand,
     isPenToolDrawing,
-    startPenHandleDrag,
-    startPenPointDrag,
+    penHover,
     isDirectSelectionActive,
     directSelectionPoints,
     directSelectionPathNodes,
@@ -2447,41 +2446,6 @@ export function Canvas({
   );
 
   // --------------------------------------------------------------------------
-  // PenTool Overlay Handlers
-  // --------------------------------------------------------------------------
-
-  const handlePenHandlePointerDown = useCallback(
-    (pointIndex: number, handleType: 'in' | 'out', e: React.PointerEvent) => {
-      e.stopPropagation();
-      e.preventDefault();
-
-      // Start dragging the handle, followed to its release
-      gestureRef.current?.finish();
-      startPenHandleDrag(pointIndex, handleType);
-      followPress(e.nativeEvent);
-    },
-    [startPenHandleDrag, followPress]
-  );
-
-  const handlePenPointPointerDown = useCallback(
-    (pointIndex: number, e: React.PointerEvent) => {
-      e.stopPropagation();
-      e.preventDefault();
-
-      // Start dragging the point - returns true if path was closed
-      gestureRef.current?.finish();
-      const pathClosed = startPenPointDrag(pointIndex);
-      if (pathClosed) {
-        // Path was closed: nothing to drag
-        return;
-      }
-
-      followPress(e.nativeEvent);
-    },
-    [startPenPointDrag, followPress]
-  );
-
-  // --------------------------------------------------------------------------
   // Drag-and-Drop Image Import
   // --------------------------------------------------------------------------
 
@@ -2821,9 +2785,7 @@ export function Canvas({
           points={penToolPath}
           rubberBand={penRubberBand}
           camera={cameraRef.current}
-          onPointerMove={handlePointerMove}
-          onHandlePointerDown={handlePenHandlePointerDown}
-          onPointPointerDown={handlePenPointPointerDown}
+          hover={penHover}
         />
       )}
       {showGuides && (

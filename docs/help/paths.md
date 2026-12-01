@@ -20,7 +20,7 @@ reshape any path point by point, and cut, join and combine them.
 4. Go on, a click or a drag for each point. A dashed line runs from the last
    point to the pointer, where the next part will go.
 5. Finish the path:
-   - To close it, click its first point, once it has at least three. A
+   - To close it, click its first point, once it has two points or more. A
      closed path is filled.
    - To leave it open, press [[Enter]]. An open path has only its stroke.
 
@@ -40,9 +40,13 @@ While you draw:
   handles, [[Shift]] holds them at 45° steps.
 - Hold [[Alt]] while you drag out handles to move only the one going forward.
   The point becomes a corner, so the path can leave it in a new direction.
+- Drag a point you've placed to move it, or the round end of one of its
+  handles to change the curve there; on a smooth point the other handle turns
+  with it. What a press would take hold of lights up as you point at it.
 - [[Alt]]-click a point of the path you're drawing to switch it between corner
   and smooth. A corner made smooth gets handles a third of the way to the
-  points beside it.
+  points beside it. The first point switches too: with [[Alt]] the click
+  doesn't close the path.
 - Press [[Backspace]] or [[Delete]] to take away the last point. Undo
   ([[Mod+Z]]) does the same while you're drawing, so it never takes back the
   layer before the path.
@@ -70,6 +74,8 @@ Select a path, then choose the Pen and point at the path:
   least two points. (At an open path's ends, a click carries the path on
   instead.)
 
+On a shape bound to bones, the **+** and **−** appear where the bones bend it.
+
 ## Reshape a path with Direct Selection {#direct-selection}
 
 The Selection tool moves whole layers; Direct Selection ([[A]]) moves their
@@ -80,6 +86,11 @@ points.
 2. Click a point to pick it. Its handles appear, and the **Vertex** section in
    the Properties panel shows its settings (see [The Vertex section](#vertex)).
 3. Drag the point to move it.
+
+Where points lie close together, a click takes the one nearest the pointer,
+and the one on the layer on top when two are just as near. A point comes
+before a handle over it, so a point whose handles are short on screen still
+moves when you drag it.
 
 ![A path's top point picked with Direct Selection, its handles on the canvas and its Vertex settings in Properties, numbered](img/paths-direct-selection.png 'A smooth point picked, with its handles and its settings.')
 

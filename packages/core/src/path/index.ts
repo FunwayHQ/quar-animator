@@ -13,3 +13,5 @@ export * from './schneider';
 export * from './kalmanFilter';
 export * from './brushOutline';
 export * from './dashes';
+export * from './vertexSource';
+export * from './PathHitTester';

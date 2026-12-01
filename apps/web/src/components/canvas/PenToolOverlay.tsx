@@ -1,9 +1,11 @@
 /**
- * PenToolOverlay - Renders control points and bezier handles while drawing with PenTool
+ * PenToolOverlay - Renders control points and bezier handles while drawing with PenTool.
+ * It only draws (T3.4, P6): the Pen tests its own path at each press, with
+ * the keys held, and says what's under the pointer for the overlay to light up.
  */
 
 import type { PathPoint, Vector2 } from '@quar/types';
-import type { Camera } from '@quar/core';
+import type { Camera, PenTarget } from '@quar/core';
 import styles from './PenToolOverlay.module.css';
 
 // ============================================================================
@@ -15,33 +17,21 @@ export interface PenToolOverlayProps {
   /** The line on to the pointer, and whether a click there closes the path */
   rubberBand?: { to: Vector2; closing: boolean } | null;
   camera: Camera | null;
-  onHandlePointerDown?: (
-    pointIndex: number,
-    handleType: 'in' | 'out',
-    e: React.PointerEvent
-  ) => void;
-  onPointPointerDown?: (pointIndex: number, e: React.PointerEvent) => void;
-  /**
-   * Pointer moves over the points and handles: the canvas below doesn't get
-   * them, and the Pen needs them (its line to the pointer, closing on the first point)
-   */
-  onPointerMove?: (e: React.PointerEvent) => void;
+  /** The point or handle end a press would take hold of (the Pen's `getHoverTarget`) */
+  hover?: PenTarget | null;
 }
 
 // ============================================================================
 // Component
 // ============================================================================
 
-export function PenToolOverlay({
-  points,
-  rubberBand,
-  camera,
-  onHandlePointerDown,
-  onPointPointerDown,
-  onPointerMove,
-}: PenToolOverlayProps) {
+export function PenToolOverlay({ points, rubberBand, camera, hover }: PenToolOverlayProps) {
   if (!camera || points.length === 0) return null;
   const closing = rubberBand?.closing ?? false;
+  const lit = (kind: PenTarget['kind'], index: number, className: string | undefined): string =>
+    hover?.kind === kind && hover.index === index
+      ? `${className} ${styles.hovered}`
+      : `${className}`;
 
   // Convert world position to screen position (inline function, no hook needed)
   const toScreen = (pos: Vector2): Vector2 => camera.worldToScreen(pos);
@@ -103,15 +93,11 @@ export function PenToolOverlay({
                   y2={screenPos.y - point.handleIn.y * camera.zoom}
                 />
                 <circle
-                  className={styles.handle}
+                  className={lit('handle-in', index, styles.handle)}
+                  data-testid={`pen-handle-in-${index}`}
                   cx={screenPos.x + point.handleIn.x * camera.zoom}
                   cy={screenPos.y - point.handleIn.y * camera.zoom}
                   r={5}
-                  onPointerMove={onPointerMove}
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    onHandlePointerDown?.(index, 'in', e);
-                  }}
                 />
               </>
             )}
@@ -127,15 +113,11 @@ export function PenToolOverlay({
                   y2={screenPos.y - point.handleOut.y * camera.zoom}
                 />
                 <circle
-                  className={styles.handle}
+                  className={lit('handle-out', index, styles.handle)}
+                  data-testid={`pen-handle-out-${index}`}
                   cx={screenPos.x + point.handleOut.x * camera.zoom}
                   cy={screenPos.y - point.handleOut.y * camera.zoom}
                   r={5}
-                  onPointerMove={onPointerMove}
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    onHandlePointerDown?.(index, 'out', e);
-                  }}
                 />
               </>
             )}
@@ -143,18 +125,15 @@ export function PenToolOverlay({
             {/* Control point (the first one lit up when a click would close the path) */}
             <rect
               className={
-                index === 0 && closing ? `${styles.point} ${styles.pointClosing}` : styles.point
+                index === 0 && closing
+                  ? `${styles.point} ${styles.pointClosing}`
+                  : lit('point', index, styles.point)
               }
-              data-testid={index === 0 ? 'pen-first-point' : undefined}
-              onPointerMove={onPointerMove}
+              data-testid={index === 0 ? 'pen-first-point' : `pen-point-${index}`}
               x={screenPos.x - 4}
               y={screenPos.y - 4}
               width={8}
               height={8}
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                onPointPointerDown?.(index, e);
-              }}
             />
           </g>
         );

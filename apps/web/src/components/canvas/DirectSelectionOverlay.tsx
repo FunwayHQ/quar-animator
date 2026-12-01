@@ -1,5 +1,7 @@
 /**
- * DirectSelectionOverlay - Renders control points and bezier handles for path editing
+ * DirectSelectionOverlay - Renders control points and bezier handles for path editing.
+ * It draws each point where Direct Selection tests it (T3.4): through the
+ * same path hit-tester, its points from the same vertex source.
  */
 
 import type { PathNode, PathPoint, Vector2, Matrix3, ImageNode } from '@quar/types';
@@ -7,8 +9,11 @@ import {
   type Camera,
   type PathSkinPose,
   type SceneGraph,
+  PathHitTester,
+  getAllPoints,
+  getImagePoints,
+  getSubpathBoundaries,
   mat3,
-  pointFrameLookup,
   posedSegmentPoints,
 } from '@quar/core';
 import styles from './DirectSelectionOverlay.module.css';
@@ -27,28 +32,7 @@ export interface DirectSelectionOverlayProps {
   getSkinPose?: (nodeId: string) => PathSkinPose | null;
 }
 
-// ============================================================================
-// Subpath Helpers
-// ============================================================================
-
-/** Merge node.points + node.subpaths[] into a single flat array. */
-function getAllPoints(node: PathNode): PathPoint[] {
-  if (!node.subpaths || node.subpaths.length === 0) return node.points;
-  const result: PathPoint[] = [...node.points];
-  for (const sp of node.subpaths) result.push(...sp);
-  return result;
-}
-
-/** Return start indices of each contour: [0, points.length, ...] */
-function getSubpathBoundaries(node: PathNode): number[] {
-  const b = [0, node.points.length];
-  if (node.subpaths) {
-    for (const sp of node.subpaths) b.push(b[b.length - 1]! + sp.length);
-  }
-  return b;
-}
-
-/** Split getAllPoints into individual contour arrays. */
+/** Split a path's points into its contours. */
 function getContours(node: PathNode): PathPoint[][] {
   const allPts = getAllPoints(node);
   const boundaries = getSubpathBoundaries(node);
@@ -69,36 +53,6 @@ function isPointSelected(
   pointIndex: number
 ): boolean {
   return selectedPoints.some((sp) => sp.nodeId === nodeId && sp.pointIndex === pointIndex);
-}
-
-/**
- * Get the world transform matrix for a path node, parent chain included.
- * Like the scene graph and the tool, it leaves out the normalized anchor
- * (applying it drew points and handles half a unit, times the scale, off).
- */
-function getNodeWorldMatrix(node: PathNode, sceneGraph: SceneGraph | null): Matrix3 {
-  if (sceneGraph?.getNode(node.id)) {
-    return sceneGraph.getWorldTransform(node.id);
-  }
-  return mat3.compose(node.transform.position, node.transform.rotation, node.transform.scale);
-}
-
-/** A bound layer's skinning now (null when it isn't bound). */
-function skinPoseOf(
-  node: PathNode | ImageNode,
-  getSkinPose: DirectSelectionOverlayProps['getSkinPose']
-): PathSkinPose | null {
-  return node.skinData ? (getSkinPose?.(node.id) ?? null) : null;
-}
-
-/** Where each point (flat index) is drawn: the node's world matrix, or its bones' posing. */
-function pointFramesOf(
-  node: PathNode | ImageNode,
-  points: PathPoint[],
-  sceneGraph: SceneGraph | null,
-  pose: PathSkinPose | null
-): (index: number) => Matrix3 {
-  return pointFrameLookup(points, getNodeWorldMatrix(node as PathNode, sceneGraph), pose);
 }
 
 /**
@@ -124,43 +78,6 @@ function handleScreenPos(
 // Component
 // ============================================================================
 
-/** Get 4 virtual corner PathPoints for an image node [BL, BR, TL, TR]. */
-function getImagePoints(node: ImageNode): PathPoint[] {
-  const ax = node.transform.anchor.x;
-  const ay = node.transform.anchor.y;
-  const x0 = -node.width * ax;
-  const y0 = -node.height * ay;
-  const x1 = x0 + node.width;
-  const y1 = y0 + node.height;
-  const vo = node.vertexOffsets;
-  return [
-    {
-      position: { x: x0 + (vo?.[0]?.x ?? 0), y: y0 + (vo?.[0]?.y ?? 0) },
-      type: 'corner',
-      handleIn: null,
-      handleOut: null,
-    },
-    {
-      position: { x: x1 + (vo?.[1]?.x ?? 0), y: y0 + (vo?.[1]?.y ?? 0) },
-      type: 'corner',
-      handleIn: null,
-      handleOut: null,
-    },
-    {
-      position: { x: x0 + (vo?.[2]?.x ?? 0), y: y1 + (vo?.[2]?.y ?? 0) },
-      type: 'corner',
-      handleIn: null,
-      handleOut: null,
-    },
-    {
-      position: { x: x1 + (vo?.[3]?.x ?? 0), y: y1 + (vo?.[3]?.y ?? 0) },
-      type: 'corner',
-      handleIn: null,
-      handleOut: null,
-    },
-  ];
-}
-
 export function DirectSelectionOverlay({
   pathNodes,
   imageNodes,
@@ -169,9 +86,17 @@ export function DirectSelectionOverlay({
   sceneGraph,
   getSkinPose,
 }: DirectSelectionOverlayProps) {
-  if (!camera || (pathNodes.length === 0 && (!imageNodes || imageNodes.length === 0))) return null;
+  if (
+    !camera ||
+    !sceneGraph ||
+    (pathNodes.length === 0 && (!imageNodes || imageNodes.length === 0))
+  ) {
+    return null;
+  }
 
   const toScreen = (pos: Vector2): Vector2 => camera.worldToScreen(pos);
+  // Where the tool tests each point: its world matrix, or its bones' pose
+  const tester = new PathHitTester(sceneGraph, (node) => getSkinPose?.(node.id) ?? null);
 
   return (
     <svg className={styles.overlay}>
@@ -179,8 +104,8 @@ export function DirectSelectionOverlay({
         const allPts = getAllPoints(node);
         const contours = getContours(node);
         const starts = getSubpathBoundaries(node);
-        const pose = skinPoseOf(node, getSkinPose);
-        const frame = pointFramesOf(node, allPts, sceneGraph, pose);
+        const pose = tester.pose(node);
+        const frame = tester.frames(node);
 
         return (
           <g key={node.id}>
@@ -274,7 +199,7 @@ export function DirectSelectionOverlay({
       {/* Image node vertices — 4 corner control points */}
       {imageNodes?.map((node) => {
         const pts = getImagePoints(node);
-        const frame = pointFramesOf(node, pts, sceneGraph, skinPoseOf(node, getSkinPose));
+        const frame = tester.frames(node);
 
         return (
           <g key={node.id}>

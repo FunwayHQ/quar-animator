@@ -268,7 +268,7 @@ _Every drag gets one owner from press to release: it ends cleanly however the po
   - **Test:** a group rotated 90° → handles on the shape, and the right handle widens it on screen; a rotated bar in a multi-selection stretches along its own axis; a posed mesh's handles respond where they're drawn; two skinned layers get one box round both.
   - **Files:** `selection/SelectionManager.ts` → `selection/selectionFrame.ts`, `SelectionTool.ts`, `Canvas.tsx` (overlay)
 
-- [ ] **T3.4 — One path hit-tester** [P2, P6, P10, P17, P19, known 2-point close] · L · risk medium
+- [x] **T3.4 — One path hit-tester** [P2, P6, P10, P17, P19, known 2-point close] · L · risk medium
   - **Approach:** a `PathHitTester` shared by Direct Selection, the Pen and the overlays.
     - The nearest target in screen distance wins, topmost layer first; on a tie a point beats a handle.
     - Poses and point frames are cached per event or gesture.
@@ -623,3 +623,28 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - a text box turned 90° among several, the box widened across it: it becomes a fixed box twice as tall (it fails without `crossedHandle`).
 - Checked in the browser: a group turned 60° (the frame on its content; the side handle stretches it along its own axis), the multi-select bar, and the Rigging tutorial's bound limb (moved by its bent part and resized from its posed right handle).
 - Guide: selecting-and-arranging.md (how the box sits round turned layers, groups, several layers and bound shapes). No picture shows a turned selection.
+- 2026-12-02: T3.4. `path/PathHitTester` is the one path hit-tester, for Direct Selection, the Pen and the Direct Selection overlay.
+  - One rule, `nearestTarget`: the nearest target within its own reach wins, and on a tie the first listed. Layers are listed topmost first, and a layer's points come before the picked points' handles. Before, Direct Selection took the first point in reach, the bottom layer's first, and handles always beat points (P2).
+  - A tester remembers each layer's world matrix, pose and point frames. Direct Selection makes one per event (`hits`, dropped at each pointer and key event), so a bound shape is posed once a move. Before, a hover move with 100 picked points on a bound mesh ran 102 deforms (P17).
+  - `vertexSource` moved from `tools/direct/` to `path/`, as the tester's source of points (paths' points, pictures' corners). Both are exported from core.
+  - `BaseTool.skinPoseOf` and `pathHitTester()` are shared by both tools.
+- The Pen tests its own path at the press, with the keys held (P6, P19):
+  - Alt-click switches a point, the first one too, without closing the path;
+  - the first point closes a path of two points or more (with only itself, a press there places the next point on it, so a loop can start where it ends);
+  - a placed point drags to move (`move-point`, through the formerly unused `movePoint`), a handle end drags to turn the handle;
+  - a continued path's own points stay put; only its other end closes it.
+  - The overlay only draws: no pointer handlers, `pointer-events: none`. It lights up what the Pen says a press would take (`getHoverTarget`, synced by `useCanvasTools` as `penHover`), and the Pen shows the move cursor there.
+  - `startHandleDrag`/`startPointDrag` and the canvas's two overlay handlers are gone.
+- The Pen's + and − over a selected bound shape are where its bones draw it (P10). An open path's end still leaves the click to "carry on", and blocks that path's segments as before.
+- The Direct Selection overlay draws points through the same tester and core's helpers; its copies of `getAllPoints`, `getSubpathBoundaries`, `getImagePoints` and the world matrix are gone (the rest of P18's overlay part).
+- Tests: `path/PathHitTester.test.ts`. Ten of its fourteen fail on the old code; the Alt-click on the first point, a handle end taken in Direct Selection and one deform per drag move pass and stay as guards. They cover:
+  - `nearestTarget`;
+  - a click at x=6 picks the point at 6;
+  - the top path's point wins;
+  - a smooth point with 3-unit handles drags as a point;
+  - one deform per hover move with 100 picked points on a 500-vertex mesh;
+  - the Pen's Alt-clicks, its 2-point close, a placed point moved, a handle turned by its end;
+  - the Pen's − over a posed shape.
+  - `PenToolOverlay.test.tsx` checks the hover highlight (in place of the old pointer-move test). The Pen's degenerate-path test clicks twice on one spot, not four times, since a third click there now closes the path.
+- Left: the Pen's "carry on" at an open path's end still tests the path at rest; a bound open path is continued from where it rests (not in the findings).
+- Guide: paths.md (two points close; placed points and handle ends drag; Alt on the first point; + and − on bound shapes; Direct Selection takes the nearest point). No picture shows the change.

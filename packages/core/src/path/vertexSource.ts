@@ -7,7 +7,7 @@
  */
 
 import type { ImageNode, Node, PathPoint, Vector2 } from '@quar/types';
-import { getAllPoints, setAllPoints } from '../../path/pathUtils';
+import { getAllPoints, setAllPoints } from './pathUtils';
 
 /** A picture's unwarped corners [BL, BR, TL, TR], in its own space. */
 function imageCorners(node: ImageNode): [Vector2, Vector2, Vector2, Vector2] {

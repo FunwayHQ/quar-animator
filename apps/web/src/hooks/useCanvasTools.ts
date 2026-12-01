@@ -19,6 +19,7 @@ import {
   getAllPoints,
   pathShapeOf,
   type SmartGuide,
+  type PenTarget,
 } from '@quar/core';
 import type { TransformType, PathPointsChange, ErasedLayer } from '@quar/core';
 import { findTrack, getProperty } from '@quar/animation';
@@ -100,10 +101,8 @@ export interface UseCanvasToolsReturn {
   smartGuides: SmartGuide[];
   /** Whether PenTool is currently drawing */
   isPenToolDrawing: boolean;
-  /** Start dragging a handle in PenTool */
-  startPenHandleDrag: (pointIndex: number, handleType: 'in' | 'out') => void;
-  /** Start dragging a point in PenTool. Returns true if path was closed. */
-  startPenPointDrag: (pointIndex: number) => boolean;
+  /** The point or handle end of the Pen's path that a press would take hold of */
+  penHover: PenTarget | null;
   /** Whether DirectSelectionTool is currently active */
   isDirectSelectionActive: boolean;
   /** Selected point indices when DirectSelectionTool is active */
@@ -243,6 +242,7 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
     null
   );
   const [isPenToolDrawing, setIsPenToolDrawing] = useState(false);
+  const [penHover, setPenHover] = useState<PenTarget | null>(null);
 
   // Track marquee selection rect for overlay
   const [marqueeRect, setMarqueeRect] = useState<Rect | null>(null);
@@ -621,10 +621,16 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
       setPenToolPath(penTool.getCurrentPath());
       setIsPenToolDrawing(penTool.isCurrentlyDrawing());
       setPenRubberBand(penTool.getRubberBand());
+      // A new object only when it changes, so a hover doesn't redraw the overlay
+      const hover = penTool.getHoverTarget();
+      setPenHover((was) =>
+        was?.kind === hover?.kind && was?.index === hover?.index ? was : hover
+      );
     } else {
       setPenToolPath(emptied);
       setIsPenToolDrawing(false);
       setPenRubberBand(null);
+      setPenHover(null);
     }
   }, []);
 
@@ -975,36 +981,6 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
     [inToolEvent, refreshToolState]
   );
 
-  // Callbacks for PenTool handle/point manipulation
-  const startPenHandleDrag = useCallback((pointIndex: number, handleType: 'in' | 'out') => {
-    if (!toolManagerRef.current) return;
-
-    const activeTool = toolManagerRef.current.getActiveTool();
-    if (activeTool?.type === 'pen') {
-      const penTool = activeTool as PenTool;
-      penTool.startHandleDrag(pointIndex, handleType);
-    }
-  }, []);
-
-  const startPenPointDrag = useCallback(
-    (pointIndex: number): boolean => {
-      if (!toolManagerRef.current) return false;
-
-      const activeTool = toolManagerRef.current.getActiveTool();
-      if (activeTool?.type === 'pen') {
-        const penTool = activeTool as PenTool;
-        const pathClosed = penTool.startPointDrag(pointIndex);
-        if (pathClosed) {
-          // Path was closed, sync the state
-          syncPenToolState();
-        }
-        return pathClosed;
-      }
-      return false;
-    },
-    [syncPenToolState]
-  );
-
   // Delete selected points in DirectSelectionTool (for context menu)
   const deleteDirectSelectionPoints = useCallback(() => {
     if (!toolManagerRef.current) return;
@@ -1033,8 +1009,7 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
     penRubberBand,
     smartGuides,
     isPenToolDrawing,
-    startPenHandleDrag,
-    startPenPointDrag,
+    penHover,
     isDirectSelectionActive,
     directSelectionPoints,
     directSelectionPathNodes,

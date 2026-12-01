@@ -21,26 +21,26 @@ import {
   setAllPoints,
   getContourRange,
 } from '../path/pathUtils';
-import {
-  deletePathPoints,
-  insertPathPoint,
-  nearestPathSegment,
-  pointFrameLookup,
-  type PathSkinPose,
-} from '../path/pathEditing';
+import { deletePathPoints, insertPathPoint } from '../path/pathEditing';
+import type {
+  HandleTarget,
+  PathHitTester,
+  PathTarget,
+  PointTarget,
+  SegmentTarget,
+} from '../path/PathHitTester';
 import { isEffectivelyLocked } from '../SceneGraph';
 import { getNodeLocalBounds, transformBoundsToWorld } from '../selection/localBounds';
 import {
   type DirectGesture,
   MarqueeGesture,
-  linearPart,
   offsetToLocal,
   localOffset,
 } from './direct/DirectGesture';
 import { PointDragGesture } from './direct/PointDragGesture';
 import { HandleDragGesture } from './direct/HandleDragGesture';
 import { BendGesture } from './direct/BendGesture';
-import { editablePoints, getImagePoints, withPoints } from './direct/vertexSource';
+import { editablePoints, getImagePoints, withPoints } from '../path/vertexSource';
 
 /** The layers Direct Selection picks from the canvas: those with points to edit, or to be. */
 const DIRECT_HIT_TYPES = new Set<Node['type']>([
@@ -56,27 +56,11 @@ const DIRECT_HIT_TYPES = new Set<Node['type']>([
 // Types
 // ============================================================================
 
-/** What the user is interacting with */
-interface PointHit {
-  type: 'point';
-  nodeId: string;
-  pointIndex: number;
-}
-
-interface HandleHit {
-  type: 'handle-in' | 'handle-out';
-  nodeId: string;
-  pointIndex: number;
-}
-
-interface SegmentHit {
-  type: 'segment';
-  nodeId: string;
-  segmentIndex: number; // Index of the start point of the segment
-  t: number; // Parameter along the segment (0-1)
-}
-
-type Hit = PointHit | HandleHit | SegmentHit | null;
+/** What the user is interacting with: the path hit-tester's targets (T3.4) */
+type PointHit = PointTarget;
+type HandleHit = HandleTarget;
+type SegmentHit = SegmentTarget;
+type Hit = PathTarget | null;
 
 interface SelectedPoint {
   nodeId: string;
@@ -104,6 +88,9 @@ export class DirectSelectionTool extends BaseTool {
   // Arrow-key nudges: one undo step per run of presses
   private nudgeUndoPushed = false;
 
+  // The hit-tester of the event being handled (T3.4): what it measures, once
+  private hits: PathHitTester | null = null;
+
   // Double-click detection
   private lastClickTime: number = 0;
   private lastClickPosition: Vector2 | null = null;
@@ -119,6 +106,7 @@ export class DirectSelectionTool extends BaseTool {
   // --------------------------------------------------------------------------
 
   onPointerDown(event: CanvasPointerEvent): void {
+    this.hits = null;
     this.prunePoints();
     // Only handle left mouse button
     if (event.button !== 0) return;
@@ -160,18 +148,18 @@ export class DirectSelectionTool extends BaseTool {
       }
     }
 
-    // Hit test for handles first (higher priority), then points
-    const handleHit = this.hitTestHandle(worldPos);
-    const handleNode = handleHit && this.context.sceneGraph.getNode(handleHit.nodeId);
-    if (handleHit && handleNode) {
-      // A handle drag (its undo step comes with the first move)
-      const frame = this.pointFrames(handleNode)(handleHit.pointIndex);
-      this.beginGesture(new HandleDragGesture(this.context, this.changeStarter, handleHit, frame));
+    // The nearest point, or handle of a picked point (T3.4, P2): a handle
+    // drag (its undo step comes with the first move)…
+    const hit = this.hitTestPointOrHandle(worldPos);
+    const hitNode = hit && this.context.sceneGraph.getNode(hit.nodeId);
+    if (hit && hitNode && hit.type !== 'point') {
+      const frame = this.pointFrames(hitNode)(hit.pointIndex);
+      this.beginGesture(new HandleDragGesture(this.context, this.changeStarter, hit, frame));
       return;
     }
 
-    // Hit test for points
-    const pointHit = this.hitTestPoint(worldPos);
+    // …or a point's
+    const pointHit = hit?.type === 'point' ? hit : null;
     if (pointHit) {
       const isAlreadySelected = this.isPointSelected(pointHit.nodeId, pointHit.pointIndex);
 
@@ -347,15 +335,13 @@ export class DirectSelectionTool extends BaseTool {
   }
 
   onPointerMove(event: CanvasPointerEvent): void {
+    this.hits = null;
     this.prunePoints();
     const worldPos = { ...event.worldPosition };
 
     if (!this.state.isDragging) {
       // Update hover state for cursor feedback
-      this.currentHover =
-        this.hitTestHandle(worldPos) ||
-        this.hitTestPoint(worldPos) ||
-        this.hitTestSegment(worldPos);
+      this.currentHover = this.hitTestPointOrHandle(worldPos) || this.hitTestSegment(worldPos);
       return;
     }
 
@@ -364,6 +350,7 @@ export class DirectSelectionTool extends BaseTool {
   }
 
   onPointerUp(_event: CanvasPointerEvent): void {
+    this.hits = null;
     this.prunePoints();
     const gesture = this.gesture;
     const pressed = this.dragStartPoint;
@@ -450,6 +437,7 @@ export class DirectSelectionTool extends BaseTool {
   // --------------------------------------------------------------------------
 
   onKeyDown(event: KeyboardEvent): void {
+    this.hits = null;
     this.prunePoints();
     switch (event.key) {
       case 'Delete':
@@ -542,95 +530,26 @@ export class DirectSelectionTool extends BaseTool {
   // Hit Testing
   // --------------------------------------------------------------------------
 
+  /** The nearest point under the pointer, topmost layer first. */
   private hitTestPoint(worldPos: Vector2): PointHit | null {
-    const hitRadius = this.screenPx(8);
-
-    // Test path nodes
-    const paths = this.getPathNodes();
-    for (const node of paths) {
-      const allPts = getAllPoints(node);
-      const frames = this.pointFrames(node);
-      for (let i = 0; i < allPts.length; i++) {
-        const point = allPts[i]!;
-        const pointWorldPos = mat3.transformPoint(frames(i), point.position);
-        if (vec2.distance(worldPos, pointWorldPos) < hitRadius) {
-          return { type: 'point', nodeId: node.id, pointIndex: i };
-        }
-      }
-    }
-
-    // Test image nodes (4 corner vertices)
-    const images = this.getImageNodes();
-    for (const node of images) {
-      const pts = getImagePoints(node);
-      const frames = this.pointFrames(node);
-      for (let i = 0; i < pts.length; i++) {
-        const pointWorldPos = mat3.transformPoint(frames(i), pts[i]!.position);
-        if (vec2.distance(worldPos, pointWorldPos) < hitRadius) {
-          return { type: 'point', nodeId: node.id, pointIndex: i };
-        }
-      }
-    }
-
-    return null;
+    return this.tester.pointAt(worldPos, this.editableLayers(), this.screenPx(8));
   }
 
-  private hitTestHandle(worldPos: Vector2): HandleHit | null {
-    const hitRadius = this.screenPx(6);
-
-    // Only show handles for selected points
-    for (const sel of this.selectedPoints) {
-      const node = this.context.sceneGraph.getNode(sel.nodeId) as PathNode;
-      if (!node || node.type !== 'path') continue;
-
-      const point = getAllPoints(node)[sel.pointIndex];
-      if (!point) continue;
-
-      const frame = this.pointFrames(node)(sel.pointIndex);
-      const pointWorldPos = mat3.transformPoint(frame, point.position);
-      const linearMatrix = linearPart(frame);
-
-      // Test handle in
-      if (point.handleIn) {
-        const handleWorldOffset = mat3.transformPoint(linearMatrix, point.handleIn);
-        const handleWorldPos = vec2.add(pointWorldPos, handleWorldOffset);
-        if (vec2.distance(worldPos, handleWorldPos) < hitRadius) {
-          return { type: 'handle-in', nodeId: node.id, pointIndex: sel.pointIndex };
-        }
-      }
-
-      // Test handle out
-      if (point.handleOut) {
-        const handleWorldOffset = mat3.transformPoint(linearMatrix, point.handleOut);
-        const handleWorldPos = vec2.add(pointWorldPos, handleWorldOffset);
-        if (vec2.distance(worldPos, handleWorldPos) < hitRadius) {
-          return { type: 'handle-out', nodeId: node.id, pointIndex: sel.pointIndex };
-        }
-      }
-    }
-
-    return null;
+  /**
+   * The nearest point, or handle of a picked point, under the pointer
+   * (T3.4, P2): nearest wins, the topmost layer on a tie, a point before a
+   * handle — so a point whose handles are short on screen still drags.
+   */
+  private hitTestPointOrHandle(worldPos: Vector2): PointHit | HandleHit | null {
+    return this.tester.pointOrHandleAt(worldPos, this.editableLayers(), this.selectedPoints, {
+      point: this.screenPx(8),
+      handle: this.screenPx(6),
+    });
   }
 
   /** The segment nearest the pointer, within reach, measured along its curve. */
   private hitTestSegment(worldPos: Vector2): SegmentHit | null {
-    const hitRadius = this.screenPx(8);
-    let best: (SegmentHit & { distance: number }) | null = null;
-    for (const node of this.getPathNodes()) {
-      const nearest = nearestPathSegment(
-        node,
-        this.getNodeWorldMatrix(node),
-        worldPos,
-        hitRadius,
-        this.skinPose(node)
-      );
-      if (nearest && (!best || nearest.distance < best.distance)) {
-        best = { type: 'segment', nodeId: node.id, ...nearest };
-      }
-    }
-    if (!best) return null;
-    const { distance: _distance, ...hit } = best;
-    return hit;
+    return this.tester.segmentAt(worldPos, this.getPathNodes(), this.screenPx(8));
   }
 
   // --------------------------------------------------------------------------
@@ -678,7 +597,8 @@ export class DirectSelectionTool extends BaseTool {
    */
   private selectPointsInRect(area: Rect, additive: boolean): void {
     const picked: SelectedPoint[] = additive ? [...this.selectedPoints] : [];
-    const layers = [...this.getPathNodes(), ...this.getImageNodes()];
+    // In the order they're drawn (bottom up), paths before pictures, as picked before
+    const layers = [...this.getPathNodes().reverse(), ...this.getImageNodes().reverse()];
     for (const node of layers) {
       const points = editablePoints(node) ?? [];
       const frames = this.pointFrames(node);
@@ -823,34 +743,28 @@ export class DirectSelectionTool extends BaseTool {
   // --------------------------------------------------------------------------
 
   /**
-   * Get path nodes that are in the current scope (respects group entry).
-   * At root level: only root-level paths. Inside a group: only children of that group.
+   * The paths and pictures in the current scope (inside the group entered,
+   * else at the top level), unlocked, topmost first: the layers whose
+   * points can be picked.
    */
-  private getPathNodes(): PathNode[] {
-    const paths: PathNode[] = [];
+  private editableLayers(): (PathNode | ImageNode)[] {
+    const layers: (PathNode | ImageNode)[] = [];
     this.context.sceneGraph.traverseVisible((node: Node) => {
-      if (node.type === 'path' && !this.isLockedInScene(node)) {
-        const resolved = this.resolveHitToScope(node);
-        if (resolved && resolved.id === node.id) {
-          paths.push(node);
-        }
+      if ((node.type === 'path' || node.type === 'image') && !this.isLockedInScene(node)) {
+        if (this.resolveHitToScope(node)?.id === node.id) layers.push(node);
       }
     });
-    return paths;
+    return layers.reverse();
   }
 
-  /** Get image nodes in scope that support vertex editing. */
+  /** The paths in scope, topmost first. */
+  private getPathNodes(): PathNode[] {
+    return this.editableLayers().filter((node): node is PathNode => node.type === 'path');
+  }
+
+  /** The pictures in scope (their corners can be pulled), topmost first. */
   private getImageNodes(): ImageNode[] {
-    const images: ImageNode[] = [];
-    this.context.sceneGraph.traverseVisible((node: Node) => {
-      if (node.type === 'image' && !this.isLockedInScene(node)) {
-        const resolved = this.resolveHitToScope(node);
-        if (resolved && resolved.id === node.id) {
-          images.push(node);
-        }
-      }
-    });
-    return images;
+    return this.editableLayers().filter((node): node is ImageNode => node.type === 'image');
   }
 
   /** Locked, or inside a locked group: not editable on the canvas. */
@@ -935,41 +849,20 @@ export class DirectSelectionTool extends BaseTool {
     return hitNode;
   }
 
-  /**
-   * Get the world transform matrix for a node, including parent chain.
-   * Excludes the node's own anchor to keep local-space math consistent.
-   */
-  private getNodeWorldMatrix(node: PathNode | Node) {
-    const local = mat3.compose(
-      node.transform.position,
-      node.transform.rotation,
-      node.transform.scale
-    );
-    if (!node.parent) return local;
-    const parentWorld = this.context.sceneGraph.getWorldTransform(node.parent);
-    return mat3.multiply(parentWorld, local);
+  /** The hit-tester of the event being handled: made on first use, dropped at the next event. */
+  private get tester(): PathHitTester {
+    this.hits ??= this.pathHitTester();
+    return this.hits;
   }
 
   /**
    * Where each of the node's points is drawn, by flat index: its world
    * matrix — or, for a path or image its bones bend, each point's own map
    * (posedPointFrames), so points sit where the canvas shows them and edits
-   * made there go back to where they are at rest.
+   * made there go back to where they are at rest. Posed once an event (P17).
    */
   private pointFrames(node: Node): (index: number) => Matrix3 {
-    const world = this.getNodeWorldMatrix(node);
-    if (node.type !== 'path' && node.type !== 'image') return () => world;
-    const points = editablePoints(node) ?? [];
-    return pointFrameLookup(points, world, this.skinPose(node));
-  }
-
-  /** A bound node's skinning now, as the renderer has it (null when it isn't bound). */
-  private skinPose(node: Node): PathSkinPose | null {
-    if ((node.type !== 'path' && node.type !== 'image') || !node.skinData) return null;
-    const vertices = this.context.getTessellatedVertices?.(node.id);
-    const deformed = this.context.getDeformedVertices?.(node.id);
-    const linear = this.context.getVertexSkinMatrices?.(node.id);
-    return vertices && deformed && linear ? { vertices, deformed, linear } : null;
+    return this.tester.frames(node);
   }
 
   // --------------------------------------------------------------------------

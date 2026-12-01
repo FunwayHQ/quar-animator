@@ -11,7 +11,7 @@
 import type { Matrix3, Node, Rect, Vector2 } from '@quar/types';
 import type { ToolContext } from '../BaseTool';
 import { mat3, rect, screenTolerance, vec2 } from '../../math';
-import { pointsSnapshot } from './vertexSource';
+import { pointsSnapshot } from '../../path/vertexSource';
 
 export interface DirectGesture {
   readonly kind: 'points' | 'handle' | 'bend' | 'marquee';

@@ -21,6 +21,8 @@ import type { Camera } from '../Camera';
 import type { SmartGuide } from './smartGuides';
 import { SelectionManager } from '../selection';
 import { mat3, screenTolerance } from '../math';
+import { PathHitTester } from '../path/PathHitTester';
+import type { PathSkinPose } from '../path/pathEditing';
 
 // ============================================================================
 // Types
@@ -294,6 +296,23 @@ export abstract class BaseTool {
   /** `px` pixels on screen, in world units at the camera's zoom. */
   protected screenPx(px: number): number {
     return screenTolerance(px, this.context.camera.zoom);
+  }
+
+  /** A bound path's or picture's skinning now, as the renderer has it (null when it isn't bound). */
+  protected skinPoseOf(node: Node): PathSkinPose | null {
+    if ((node.type !== 'path' && node.type !== 'image') || !node.skinData) return null;
+    const vertices = this.context.getTessellatedVertices?.(node.id);
+    const deformed = this.context.getDeformedVertices?.(node.id);
+    const linear = this.context.getVertexSkinMatrices?.(node.id);
+    return vertices && deformed && linear ? { vertices, deformed, linear } : null;
+  }
+
+  /**
+   * A hit-tester for the paths on the scene now (T3.4), bound shapes where
+   * their bones draw them. It remembers what it measured: one an event.
+   */
+  protected pathHitTester(): PathHitTester {
+    return new PathHitTester(this.context.sceneGraph, (node) => this.skinPoseOf(node));
   }
 
   /**

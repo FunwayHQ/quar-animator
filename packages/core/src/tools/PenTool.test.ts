@@ -651,8 +651,8 @@ describe('PenTool', () => {
 
   describe('degenerate path validation', () => {
     it('should not create a node when all points are at the same location', () => {
-      // Click multiple times at the same position
-      for (let i = 0; i < 4; i++) {
+      // Click twice at the same position (a third click there would close it)
+      for (let i = 0; i < 2; i++) {
         tool.onPointerDown(
           createMockPointerEvent({
             worldPosition: { x: 100, y: 100 },

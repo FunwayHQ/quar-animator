@@ -9,7 +9,7 @@ import type { Matrix3, Node, Vector2 } from '@quar/types';
 import type { ToolContext } from '../BaseTool';
 import { vec2 } from '../../math';
 import { PointsEdit, localOffset, offsetToLocal } from './DirectGesture';
-import { editablePoints, withPoints } from './vertexSource';
+import { editablePoints, withPoints } from '../../path/vertexSource';
 
 interface DraggedPoint {
   index: number;

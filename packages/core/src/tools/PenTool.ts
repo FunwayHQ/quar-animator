@@ -12,12 +12,8 @@ import {
   updateHandleWithSymmetry,
 } from '../path/pointUtils';
 import { centerPathNodeGeometry, getSubpathBoundaries, reversePath } from '../path/pathUtils';
-import {
-  deletePathPoints,
-  insertPathPoint,
-  nearestPathPoint,
-  nearestPathSegment,
-} from '../path/pathEditing';
+import { deletePathPoints, insertPathPoint } from '../path/pathEditing';
+import { nearestTarget, type Reachable } from '../path/PathHitTester';
 
 /** A crosshair with a small + or − beside it (the Pen over a selected path). */
 function badgeCursor(sign: 'add' | 'remove' | 'continue'): string {
@@ -39,8 +35,12 @@ const CONTINUE_PATH_CURSOR = badgeCursor('continue');
 // PenTool Class
 // ============================================================================
 
-// Handle drag mode types
-type HandleDragMode = 'none' | 'new-point' | 'existing-handle';
+// What a press while drawing drags: a new point's handles, a placed point's
+// handle, or a placed point
+type HandleDragMode = 'none' | 'new-point' | 'existing-handle' | 'move-point';
+
+/** A point of the path drawn so far, or one of its handle ends, under the pointer. */
+export type PenTarget = { kind: 'point' | 'handle-in' | 'handle-out'; index: number };
 
 /** A press dragged further than this, in screen pixels, pulls out handles: a smooth point. */
 const SMOOTH_DRAG_PX = 3;
@@ -62,6 +62,8 @@ interface HandleDragState {
   mode: HandleDragMode;
   pointIndex: number;
   handleType: 'in' | 'out';
+  /** A point moved: from the pointer to the point, as pressed. */
+  offset?: Vector2;
 }
 
 export class PenTool extends BaseTool {
@@ -74,6 +76,8 @@ export class PenTool extends BaseTool {
   private isDrawing: boolean = false;
   /** Not drawing: what a click on a path under the pointer would do */
   private hoverEdit: 'add' | 'remove' | 'continue' | null = null;
+  /** Drawing: the point or handle end of the path drawn so far under the pointer */
+  private drawnHover: PenTarget | null = null;
   /**
    * Drawing on from an open path's end: the path as it was, and whether from
    * its start (the points are drawn reversed, then turned back)
@@ -126,18 +130,43 @@ export class PenTool extends BaseTool {
       this.previewNode = this.createPathNode([]);
     }
 
-    // Alt+click on existing point to convert point type
-    if (event.altKey && this.currentPath.length > 0) {
-      const hitIndex = this.hitTestCurrentPathPoint(worldPos);
-      if (hitIndex !== -1) {
-        this.convertPointType(hitIndex);
+    // On the path drawn so far (T3.4, P6): the Pen tests it itself, with
+    // the keys held, the nearest point or handle end winning
+    const target = this.drawnTargetAt(event.worldPosition);
+    if (target?.kind === 'point') {
+      // Alt switches a point between corner and smooth (the first one too:
+      // it doesn't close the path)
+      if (event.altKey) {
+        if (this.isDrawnNow(target.index)) this.convertPointType(target.index);
         return;
       }
-    }
-
-    // Check if clicking near the first point to close the path
-    if (this.isNearFirstPoint(worldPos)) {
-      this.finalizePath(true);
+      // The first point closes the path (two points are enough); with only
+      // itself, a press there places the next point on it (a loop's start)
+      if (target.index === 0) {
+        if (this.canClose()) {
+          this.finalizePath(true);
+          return;
+        }
+      } else if (this.isDrawnNow(target.index)) {
+        // Another point drawn now: dragged, it moves
+        const point = this.currentPath[target.index]!;
+        this.isDraggingHandle = true;
+        this.handleDragState = {
+          mode: 'move-point',
+          pointIndex: target.index,
+          handleType: 'out',
+          offset: vec2.subtract(point.position, event.worldPosition),
+        };
+        return;
+      }
+    } else if (target) {
+      // A handle end: dragged, the handle turns (its twin with it on a smooth point)
+      this.isDraggingHandle = true;
+      this.handleDragState = {
+        mode: 'existing-handle',
+        pointIndex: target.index,
+        handleType: target.kind === 'handle-in' ? 'in' : 'out',
+      };
       return;
     }
 
@@ -163,6 +192,9 @@ export class PenTool extends BaseTool {
       return;
     }
 
+    // Over the path drawn so far: what a press would take hold of
+    this.drawnHover = this.isDraggingHandle ? null : this.drawnTargetAt(event.worldPosition);
+
     const last = this.currentPath[this.currentPath.length - 1];
     // Shift holds the next segment (or, while dragging one out, the handle) to 45°
     const worldPos =
@@ -181,6 +213,10 @@ export class PenTool extends BaseTool {
       if (this.handleDragState.mode === 'existing-handle') {
         // Dragging an existing handle
         this.updateExistingHandle(worldPos);
+      } else if (this.handleDragState.mode === 'move-point') {
+        // Moving a placed point, its handles with it
+        const { pointIndex, offset } = this.handleDragState;
+        this.movePoint(pointIndex, vec2.add(event.worldPosition, offset ?? { x: 0, y: 0 }));
       } else {
         // Creating a new point - update handle of the last point
         const lastPoint = this.currentPath[this.currentPath.length - 1]!;
@@ -325,55 +361,61 @@ export class PenTool extends BaseTool {
     return { to: { ...to }, closing: this.isNearFirstPoint(to) };
   }
 
-  /** Within reach of the first point of a path that a click there would close. */
+  /** Over the first point of a path that a click there would close. */
   private isNearFirstPoint(pos: Vector2): boolean {
-    if (this.currentPath.length <= 2) return false;
-    const closeThreshold = this.screenPx(10);
-    return vec2.distance(pos, this.currentPath[0]!.position) < closeThreshold;
+    if (!this.canClose()) return false;
+    const target = this.drawnTargetAt(pos);
+    return target?.kind === 'point' && target.index === 0;
+  }
+
+  /** A path of two points or more closes at its first point. */
+  private canClose(): boolean {
+    return this.currentPath.length >= 2;
+  }
+
+  /** A point drawn now (a continued path's own points stay as they are). */
+  private isDrawnNow(index: number): boolean {
+    return index >= (this.continuing?.node.points.length ?? 0);
   }
 
   /**
-   * Start dragging an existing handle (called from UI overlay)
+   * What a press while drawing takes hold of on the path drawn so far
+   * (T3.4, P6): the nearest of its first point (to close it), the points
+   * drawn now and their handle ends — a point before a handle on a tie.
    */
-  startHandleDrag(pointIndex: number, handleType: 'in' | 'out'): void {
-    if (!this.isDrawing || pointIndex < 0 || pointIndex >= this.currentPath.length) return;
-
-    this.isDraggingHandle = true;
-    this.handleDragState = {
-      mode: 'existing-handle',
-      pointIndex,
-      handleType,
-    };
-  }
-
-  /**
-   * Start dragging an existing point (called from UI overlay)
-   * Returns true if the path was closed, false otherwise
-   */
-  startPointDrag(pointIndex: number): boolean {
-    if (!this.isDrawing || pointIndex < 0 || pointIndex >= this.currentPath.length) return false;
-
-    // Check if clicking on the first point to close the path
-    if (pointIndex === 0 && this.currentPath.length > 2) {
-      this.finalizePath(true);
-      return true; // Path was closed
+  private drawnTargetAt(at: Vector2): PenTarget | null {
+    if (!this.isDrawing || this.currentPath.length === 0) return null;
+    const path = this.currentPath;
+    const from = this.continuing?.node.points.length ?? 0;
+    const pointReach = this.screenPx(10);
+    const handleReach = this.screenPx(6);
+    function* candidates(): Generator<Reachable<PenTarget>> {
+      for (let index = 0; index < path.length; index++) {
+        if (index > 0 && index < from) continue;
+        yield { target: { kind: 'point', index }, at: path[index]!.position, reach: pointReach };
+      }
+      for (let index = from; index < path.length; index++) {
+        const { position, handleIn, handleOut } = path[index]!;
+        if (handleIn) {
+          const at = vec2.add(position, handleIn);
+          yield { target: { kind: 'handle-in', index }, at, reach: handleReach };
+        }
+        if (handleOut) {
+          const at = vec2.add(position, handleOut);
+          yield { target: { kind: 'handle-out', index }, at, reach: handleReach };
+        }
+      }
     }
-
-    // For other points, clicking adjusts the handleOut
-    // This allows re-adjusting handles of previously placed points
-    this.isDraggingHandle = true;
-    this.handleDragState = {
-      mode: 'existing-handle',
-      pointIndex,
-      handleType: 'out',
-    };
-    return false;
+    return nearestTarget(candidates(), at);
   }
 
-  /**
-   * Move an existing point to a new position (called from UI overlay)
-   */
-  movePoint(pointIndex: number, worldPos: Vector2): void {
+  /** Drawing: the point or handle end under the pointer, for the overlay to light up. */
+  getHoverTarget(): PenTarget | null {
+    return this.isDrawing ? this.drawnHover : null;
+  }
+
+  /** A placed point moved, its handles with it (they're offsets from it). */
+  private movePoint(pointIndex: number, worldPos: Vector2): void {
     if (!this.isDrawing || pointIndex < 0 || pointIndex >= this.currentPath.length) return;
 
     const point = this.currentPath[pointIndex];
@@ -383,8 +425,16 @@ export class PenTool extends BaseTool {
     }
   }
 
-  /** Over a selected path: + to add a point on a segment, − to remove a point. */
+  /**
+   * Drawing, over a point or handle end that a drag moves: the move cursor.
+   * Over a selected path: + to add a point on a segment, − to remove a point.
+   */
   getCursor(): string {
+    // (The first point closes the path, or takes the next point: no move)
+    const over = this.getHoverTarget();
+    if (over && (over.kind !== 'point' || (over.index > 0 && this.isDrawnNow(over.index)))) {
+      return 'move';
+    }
     if (this.hoverEdit === 'add') return ADD_POINT_CURSOR;
     if (this.hoverEdit === 'remove') return REMOVE_POINT_CURSOR;
     if (this.hoverEdit === 'continue') return CONTINUE_PATH_CURSOR;
@@ -407,18 +457,29 @@ export class PenTool extends BaseTool {
     | { edit: 'add'; node: PathNode; segmentIndex: number; t: number }
     | null {
     const radius = this.screenPx(8);
-    const { sceneGraph } = this.context;
-    for (const id of this.context.getSelectedIds()) {
-      const node = sceneGraph.getNode(id);
-      if (node?.type !== 'path' || this.isLockedInScene(node)) continue;
-      const toWorld = sceneGraph.getWorldTransform(id);
-      const index = nearestPathPoint(node, toWorld, worldPos, radius);
-      if (index !== null) {
-        if (this.isOpenEnd(node, index)) continue;
-        return { edit: 'remove', node, index };
+    // Where they're drawn: a bound path as its bones pose it (T3.4, P10)
+    const tester = this.pathHitTester();
+    const selected = this.context.getSelectedIds();
+    const layers: PathNode[] = [];
+    this.context.sceneGraph.traverseVisible((node: Node) => {
+      if (node.type === 'path' && selected.has(node.id) && !this.isLockedInScene(node)) {
+        layers.push(node);
       }
-      const segment = nearestPathSegment(node, toWorld, worldPos, radius);
-      if (segment) return { edit: 'add', node, segmentIndex: segment.segmentIndex, t: segment.t };
+    });
+    layers.reverse(); // topmost first
+
+    const point = tester.pointAt(worldPos, layers, radius);
+    const pointNode = point && layers.find((layer) => layer.id === point.nodeId);
+    if (point && pointNode) {
+      // An open path's end isn't removed: a click there draws on from it
+      if (this.isOpenEnd(pointNode, point.pointIndex)) return null;
+      return { edit: 'remove', node: pointNode, index: point.pointIndex };
+    }
+
+    const segment = tester.segmentAt(worldPos, layers, radius);
+    const segmentNode = segment && layers.find((layer) => layer.id === segment.nodeId);
+    if (segment && segmentNode) {
+      return { edit: 'add', node: segmentNode, segmentIndex: segment.segmentIndex, t: segment.t };
     }
     return null;
   }
@@ -612,6 +673,7 @@ export class PenTool extends BaseTool {
   }
 
   private resetPenState(): void {
+    this.drawnHover = null;
     this.currentPath = [];
     this.continuing = null;
     this.isDrawing = false;
@@ -625,24 +687,6 @@ export class PenTool extends BaseTool {
     if (this.previewNode) {
       this.previewNode.points = [...this.currentPath];
     }
-  }
-
-  /**
-   * Hit test points in the current path being drawn
-   * @returns Index of hit point, or -1 if no hit
-   */
-  private hitTestCurrentPathPoint(worldPos: Vector2): number {
-    const hitRadius = this.screenPx(10);
-
-    for (let i = 0; i < this.currentPath.length; i++) {
-      const point = this.currentPath[i]!;
-      const distance = vec2.distance(worldPos, point.position);
-      if (distance < hitRadius) {
-        return i;
-      }
-    }
-
-    return -1;
   }
 
   /**
