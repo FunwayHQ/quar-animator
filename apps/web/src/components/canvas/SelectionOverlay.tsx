@@ -4,6 +4,7 @@
  */
 
 import type { SelectionBounds, TransformHandle } from '@quar/core';
+import type { Vector2 } from '@quar/types';
 import styles from './SelectionOverlay.module.css';
 
 // ============================================================================
@@ -23,6 +24,8 @@ export interface SelectionOverlayProps {
   onHandlePointerDown?: (handle: TransformHandle, event: React.PointerEvent) => void;
   /** The selection shows nothing now (video layers outside their clips): drawn faintly */
   unseen?: boolean;
+  /** Where the rotate handle turns the selection, in screen coordinates (none: not shown) */
+  pivot?: Vector2 | null;
 }
 
 // ============================================================================
@@ -30,6 +33,7 @@ export interface SelectionOverlayProps {
 // ============================================================================
 
 const DEFAULT_HANDLE_SIZE = 8;
+const PIVOT_RADIUS = 4.5;
 
 // ============================================================================
 // Component
@@ -42,6 +46,7 @@ export function SelectionOverlay({
   rotation = 0,
   onHandlePointerDown,
   unseen = false,
+  pivot = null,
 }: SelectionOverlayProps) {
   if (!bounds) {
     return null;
@@ -95,6 +100,14 @@ export function SelectionOverlay({
             />
           ))}
       </g>
+
+      {/* The pivot: a ring with a dot, where the selection turns */}
+      {pivot && (
+        <g className={styles.pivot} data-testid="rotation-pivot">
+          <circle cx={pivot.x} cy={pivot.y} r={PIVOT_RADIUS} />
+          <circle className={styles.pivotDot} cx={pivot.x} cy={pivot.y} r={1.25} />
+        </g>
+      )}
     </svg>
   );
 }

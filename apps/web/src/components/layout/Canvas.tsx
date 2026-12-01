@@ -28,7 +28,7 @@ import {
   type DynamicChainClock,
 } from '@quar/rigging';
 import type { DynamicChainState } from '@quar/types';
-import type { PointMagnetTool, WeightPaintTool } from '@quar/core';
+import type { PointMagnetTool, SelectionTool, WeightPaintTool } from '@quar/core';
 import { intoArtboardBeneath } from '../../services/intoArtboard';
 import { setCanvasViewBounds, setCanvasViewCenter } from '../../services/canvasView';
 import { isSoundFile } from '../../services/soundFiles';
@@ -639,6 +639,17 @@ export function Canvas({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the camera pans and zooms in place: cameraVersion says when
   }, [selectionBounds, cameraVersion]);
+
+  // Where the rotate handle turns the selection, on screen: the Selection
+  // tool's own answer, so the ring shows the point a drag really turns about.
+  // A drag's end (isDrawing) moves it to the selection's new middle
+  const isDrawing = useEditorStore((state) => state.isDrawing);
+  const screenRotationPivot = useMemo(() => {
+    if (activeTool !== 'selection' || !selectionBounds || !cameraRef.current) return null;
+    const pivot = _toolManagerRef.current?.getTool<SelectionTool>('selection')?.getRotationPivot();
+    return pivot ? cameraRef.current.worldToScreen(pivot) : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the camera pans and zooms in place, the tool's drag state lives in the tool
+  }, [activeTool, selectionBounds, cameraVersion, isDrawing]);
 
   // Convert marquee rect (world coords) to screen coords for overlay
   const screenMarqueeRect = useMemo(() => {
@@ -2663,6 +2674,7 @@ export function Canvas({
             handles={isDirectSelectionActive || activeTool === 'pen' ? [] : transformHandles}
             rotation={selectionRotation}
             unseen={selectionUnseen}
+            pivot={screenRotationPivot}
             onHandlePointerDown={
               isDirectSelectionActive || activeTool === 'pen' ? undefined : handleOverlayPointerDown
             }

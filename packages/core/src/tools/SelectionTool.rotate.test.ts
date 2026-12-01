@@ -311,4 +311,61 @@ describe('SelectionTool rotation pivot', () => {
     expect(g.transform.position).toEqual({ x: 0, y: 0 });
     expectNear(worldPoint(context, 'a'), { x: 200, y: 100 });
   });
+  describe('getRotationPivot', () => {
+    it('says where the next turn goes round: a shape’s middle, a path’s middle, a joint', () => {
+      context.sceneGraph.addNode(rectangle('r', 100, 50, 80, 40));
+      context.sceneGraph.addNode(
+        penPath('p', { x: 0, y: 0 }, [
+          { x: 200, y: 100 },
+          { x: 300, y: 100 },
+          { x: 300, y: 200 },
+          { x: 200, y: 200 },
+        ])
+      );
+      expect(tool.getRotationPivot()).toBeNull();
+
+      context.setSelectedIds(['r']);
+      expect(tool.getRotationPivot()).toEqual({ x: 100, y: 50 });
+      context.setSelectedIds(['p']);
+      expectNear(tool.getRotationPivot()!, { x: 250, y: 150 });
+      context.setSelectedIds(['r', 'p']);
+      expectNear(tool.getRotationPivot()!, { x: 180, y: 115 });
+    });
+
+    it('stays where the turn began while several layers turn, as their box changes', () => {
+      context.sceneGraph.addNode(rectangle('a', 0, 0, 100, 80));
+      context.sceneGraph.addNode(rectangle('b', 300, 0, 20, 20));
+      context.setSelectedIds(['a', 'b']);
+      const before = tool.getRotationPivot()!;
+
+      rotate(45, before, { release: false });
+
+      // Their box now has another middle, but the turn is still about the first
+      const box = frame().center;
+      expect(Math.hypot(box.x - before.x, box.y - before.y)).toBeGreaterThan(1);
+      expectNear(tool.getRotationPivot()!, before);
+    });
+
+    it('is null for artboards alone, which don’t turn', () => {
+      const transform = createDefaultTransform();
+      context.sceneGraph.addNode({
+        id: 'ab',
+        name: 'ab',
+        type: 'artboard',
+        parent: null,
+        children: [],
+        transform,
+        visible: true,
+        locked: false,
+        opacity: 1,
+        blendMode: 'normal',
+        width: 100,
+        height: 100,
+        fills: [],
+        clipContent: true,
+      } as Node);
+      context.setSelectedIds(['ab']);
+      expect(tool.getRotationPivot()).toBeNull();
+    });
+  });
 });

@@ -1572,6 +1572,23 @@ export class SelectionTool extends BaseTool {
     }
   }
 
+  /**
+   * The point a rotate drag turns the selection about, in world space: the
+   * running drag's, else the one the next drag would use. Null when nothing
+   * can turn (no selection, or artboards alone).
+   */
+  getRotationPivot(): Vector2 | null {
+    if (this.mode === 'rotating' && this.rotationState) return { ...this.rotationState.pivot };
+    const selectedIds = this.context.getSelectedIds();
+    if (selectedIds.size === 0) return null;
+    const sg = this.context.sceneGraph;
+    if ([...selectedIds].every((id) => sg.getNode(id)?.type === 'artboard')) return null;
+    this.selectionManager.setSymbolDefinitions(this.context.getSymbolDefinitions?.() ?? []);
+    const frame = this.selectionManager.getSelectionBoundsForDisplay(selectedIds, sg);
+    if (!frame) return null;
+    return this.selectionManager.getRotationPivot(this.movableSelectionIds(selectedIds), sg, frame);
+  }
+
   /** The nodes a rotate drag turns, as they are when it begins. */
   private captureRotatingNodes(ids: string[]): Map<string, RotatingNode> {
     const sg = this.context.sceneGraph;

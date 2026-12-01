@@ -229,4 +229,29 @@ describe('SelectionOverlay', () => {
     expect(screen.getByTestId('selection-overlay')).toHaveAttribute('data-unseen', 'true');
     expect(screen.getByTestId('handle-top-left')).toBeInTheDocument();
   });
+  describe('rotation pivot', () => {
+    it('draws a ring where the selection turns, unrotated with the frame', () => {
+      const bounds = createTestBounds(100, 100, 200, 100);
+      render(
+        <SelectionOverlay
+          bounds={bounds}
+          handles={createAllHandles(bounds)}
+          rotation={30}
+          pivot={{ x: 120, y: 140 }}
+        />
+      );
+      const pivot = screen.getByTestId('rotation-pivot');
+      const ring = pivot.querySelector('circle');
+      expect(ring?.getAttribute('cx')).toBe('120');
+      expect(ring?.getAttribute('cy')).toBe('140');
+      // Not inside the turned group: the point is already where it is on screen
+      expect(pivot.closest('g[transform]')).toBeNull();
+    });
+
+    it('draws none without a pivot', () => {
+      const bounds = createTestBounds(100, 100, 200, 100);
+      render(<SelectionOverlay bounds={bounds} handles={createAllHandles(bounds)} />);
+      expect(screen.queryByTestId('rotation-pivot')).toBeNull();
+    });
+  });
 });

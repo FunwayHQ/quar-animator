@@ -29,6 +29,19 @@
   fill: #dbeafe;
 }
 
+/* The rotation pivot: drawn over the frame, never in the way of a click */
+.pivot circle {
+  fill: white;
+  stroke: #3b82f6;
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+
+.pivot .pivotDot {
+  fill: #3b82f6;
+  stroke: none;
+}
+
 /* Round layers that show nothing now (videos outside their clips): faint, its dashes apart */
 .unseen .selectionBounds {
   stroke-opacity: 0.55;
@@ -38,4 +51,8 @@
 .unseen .handle {
   fill-opacity: 0.55;
   stroke-opacity: 0.55;
+}
+
+.unseen .pivot {
+  opacity: 0.55;
 }
