@@ -47,6 +47,7 @@ import { createSmartBoneMorphCache } from '../canvas/smartBoneMorphs';
 import { DeformedBoundsCache, selectedDeformedBounds } from '../canvas/deformedBounds';
 import { TextEditOverlay } from '../canvas/TextEditOverlay';
 import { usePreviewRelease } from '../canvas/usePreviewRelease';
+import { wheelPixels, wheelZoomFactor } from '../canvas/wheelZoom';
 import { BoneOverlay } from '../canvas/BoneOverlay';
 import { GhostSceneCache, poseSceneAtFrame } from '../canvas/onionSkinScenes';
 import { createCanvasVideoFrames, selectionShowsNothing } from '../canvas/canvasVideoFrames';
@@ -1352,9 +1353,11 @@ export function Canvas({
     const shouldPanHorizontally =
       !e.ctrlKey && !e.metaKey && (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY));
     if (shouldPanHorizontally) {
-      let panDelta = e.deltaX !== 0 ? e.deltaX : e.deltaY;
-      if (e.deltaMode === WheelEvent.DOM_DELTA_LINE) panDelta *= 40;
-      if (e.deltaMode === WheelEvent.DOM_DELTA_PAGE) panDelta *= canvas.clientWidth;
+      const panDelta = wheelPixels(
+        e.deltaX !== 0 ? e.deltaX : e.deltaY,
+        e.deltaMode,
+        canvas.clientWidth
+      );
 
       e.preventDefault();
       camera.pan({ x: -panDelta, y: 0 });
@@ -1369,9 +1372,8 @@ export function Canvas({
       y: e.clientY - rect.top,
     };
 
-    // Zoom toward cursor position
-    const zoomDelta = -e.deltaY;
-    camera.zoomAt(screenPos, zoomDelta);
+    // Zoom toward the cursor, by a factor (lines and pages counted in pixels)
+    camera.zoomBy(wheelZoomFactor(e, canvas.clientHeight), screenPos);
   }, []);
 
   // Attach wheel listener as non-passive so preventDefault() blocks browser zoom (Ctrl+Scroll)

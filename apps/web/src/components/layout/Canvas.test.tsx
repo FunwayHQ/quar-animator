@@ -111,6 +111,36 @@ describe('Canvas', () => {
     pan.mockRestore();
   });
 
+  describe('wheel zoom (C11)', () => {
+    const wheel = (init: WheelEventInit) => {
+      const canvas = document.querySelector('canvas');
+      fireEvent.wheel(canvas!, init);
+    };
+
+    it('comes back to the same zoom, a notch in then out', () => {
+      renderCanvas();
+      wheel({ deltaY: -100 });
+      expect(screen.queryByText('100%')).not.toBeInTheDocument();
+      wheel({ deltaY: 100 });
+      expect(screen.getByText('100%')).toBeInTheDocument();
+    });
+
+    it("doesn't drop to the floor on one big wheel event", () => {
+      renderCanvas();
+      wheel({ deltaY: 1200 });
+      expect(screen.getByText('50%')).toBeInTheDocument();
+    });
+
+    it('zooms as far for a line-mode wheel as for a pixel one', () => {
+      renderCanvas();
+      wheel({ deltaY: 120 });
+      const byPixels = screen.getByText(/^\d+%$/).textContent;
+      wheel({ deltaY: -120 });
+      wheel({ deltaY: 3, deltaMode: 1 }); // three lines
+      expect(screen.getByText(/^\d+%$/).textContent).toBe(byPixels);
+    });
+  });
+
   it('updates coordinates on mouse move', () => {
     renderCanvas();
     const canvas = document.querySelector('canvas');

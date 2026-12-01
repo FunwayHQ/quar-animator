@@ -146,7 +146,7 @@ _Small, independent fixes for bugs users hit with the basics. Each lands with a 
   - **Test:** a slow heavy start followed by a fast light run → the half-width at the middle is within 10% of the pressure there.
   - **Files:** `BrushTool.ts`, `packages/core/src/path/brushOutline.ts`
 
-- [ ] **T1.17 — Wheel zoom feels right** [C11] · S · risk low
+- [x] **T1.17 — Wheel zoom feels right** [C11] · S · risk low
   - **Approach:** `zoom *= exp(−delta · k)`, with the delta normalised by `deltaMode` (lines, pages). A separate k for pinch and Ctrl+scroll. One notch in and one out returns to the same zoom. Pan vs zoom stays as today until Q1 (T6.23).
   - **Test:** in then out = same zoom; a 1200 delta doesn't hit the floor; line-mode deltas zoom like pixel ones.
   - **Files:** `Canvas.tsx`, `packages/core/src/Camera.ts`
@@ -431,3 +431,8 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
 - 2026-12-01: T1.14 — `imageCorners` and `pointInImage` in `selection/localBounds.ts`: the local bounds use the corners, and the Selection tool hit-tests a warped picture in its own space against its quad (crossings, so a warp that crosses itself still has an inside). A resize keeps the warp as it began (`NodeResizeState.vertexOffsets`) and scales it by the picture's new size over its old one; Escape puts it back. With auto-key on or the offsets already keyed, the hook keys them with the size.
 - 2026-12-01: T1.15 — `'extend'` changes carry `closed?: boolean`. The Pen reports a close of the path it continued even when it added no point (`points: []`). `remapVertexTracks` closes the Shape keyframes then (`shapesClosed`, the old `openedShapes` made two-way and exported; `closedShapeTracks` in pathCommands uses it too). `convertPointType` gives each handle a third of the distance to its neighbour (one neighbour: both use it; none: the old 30). Direct Selection's Alt-click uses the same function, so it's fixed too.
 - 2026-12-01: T1.16 — `widthsAlongStroke(positions, widths)` in `brushOutline.ts` gives as many widths as there are points, evenly spaced by distance along the points drawn. The Brush uses it for the preview and the stroke (`strokeWidths`), and `brushData.widths` stores the even ones, so profile reshaping reads them the same way. Strokes saved before keep their widths.
+- 2026-12-01: T1.17 — `Camera.zoomBy(factor, point)`, with `zoomAt` multiplying by `exp(delta × sensitivity)` through it. `components/canvas/wheelZoom.ts`:
+  - `wheelPixels` turns lines (40 px) and pages into pixels, for zoom and the sideways pan;
+  - `wheelZoomFactor` = `exp(−pixels × rate)`, with a plain wheel at 0.002/px (a 100 px notch ≈ 22%), capped at 2× or ½ an event;
+  - Ctrl/⌘ (pinch) runs at 0.01/px, capped at 1.25× an event, so a Ctrl+wheel notch steps about like a plain one.
+    Pan vs zoom is unchanged until T6.23.

@@ -179,10 +179,19 @@ export class Camera {
    * This keeps the world point under the cursor stationary
    */
   zoomAt(screenPoint: Vector2, zoomDelta: number): void {
+    // By a factor, so a step in and the same step out come back (C11)
+    this.zoomBy(Math.exp(zoomDelta * this.config.zoomSensitivity), screenPoint);
+  }
+
+  /**
+   * Multiply the zoom by `factor` about a screen point, which stays where it
+   * is: the wheel and pinch zoom this way.
+   */
+  zoomBy(factor: number, screenPoint: Vector2): void {
+    if (!Number.isFinite(factor) || factor <= 0) return;
     const worldBefore = this.screenToWorld(screenPoint);
 
-    const newZoom = this._zoom * (1 + zoomDelta * this.config.zoomSensitivity);
-    this._zoom = clamp(newZoom, this.config.minZoom, this.config.maxZoom);
+    this._zoom = clamp(this._zoom * factor, this.config.minZoom, this.config.maxZoom);
     this.invalidateMatrices();
 
     const worldAfter = this.screenToWorld(screenPoint);

@@ -212,6 +212,29 @@ describe('Camera', () => {
     });
   });
 
+  describe('zoomAt by steps (C11)', () => {
+    it('zooms by a factor, so in then out comes back', () => {
+      const camera = new Camera();
+      camera.setViewport(800, 600);
+      const cursor = { x: 200, y: 100 };
+      camera.zoomAt(cursor, 150);
+      camera.zoomAt(cursor, -150);
+      expect(camera.zoom).toBeCloseTo(1, 10);
+    });
+
+    it('zoomBy multiplies the zoom, keeping the point under the cursor', () => {
+      const camera = new Camera();
+      camera.setViewport(800, 600);
+      const cursor = { x: 650, y: 120 };
+      const before = camera.screenToWorld(cursor);
+      camera.zoomBy(2, cursor);
+      expect(camera.zoom).toBeCloseTo(2, 10);
+      const after = camera.screenToWorld(cursor);
+      expect(after.x).toBeCloseTo(before.x);
+      expect(after.y).toBeCloseTo(before.y);
+    });
+  });
+
   describe('zoomTo', () => {
     it('zooms to specific level', () => {
       const camera = new Camera();
