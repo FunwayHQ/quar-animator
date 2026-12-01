@@ -48,6 +48,7 @@ import { DeformedBoundsCache, selectedDeformedBounds } from '../canvas/deformedB
 import { TextEditOverlay } from '../canvas/TextEditOverlay';
 import { usePreviewRelease } from '../canvas/usePreviewRelease';
 import { wheelPixels, wheelZoomFactor } from '../canvas/wheelZoom';
+import { watchPixelRatio } from '../canvas/pixelRatio';
 import { BoneOverlay } from '../canvas/BoneOverlay';
 import { GhostSceneCache, poseSceneAtFrame } from '../canvas/onionSkinScenes';
 import { createCanvasVideoFrames, selectionShowsNothing } from '../canvas/canvasVideoFrames';
@@ -751,6 +752,11 @@ export function Canvas({
       });
 
       resizeObserver.observe(container);
+      // Moved to a screen with another pixel ratio: size the backing store
+      // for it, so the drawing stays sharp (C20)
+      const stopWatchingRatio = watchPixelRatio(() => {
+        if (lastWidth > 0 && lastHeight > 0) renderer.setViewport(lastWidth, lastHeight);
+      });
 
       // Start render loop
       const drawFrame = () => {
@@ -1073,6 +1079,7 @@ export function Canvas({
         cancelAnimationFrame(animationFrameRef.current);
         clearTimeout(lostTimer);
         resizeObserver.disconnect();
+        stopWatchingRatio();
         unsubscribe();
         grid.dispose();
         shapeRenderer.dispose();

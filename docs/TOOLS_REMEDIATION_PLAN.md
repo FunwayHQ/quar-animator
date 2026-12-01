@@ -156,7 +156,7 @@ _Small, independent fixes for bugs users hit with the basics. Each lands with a 
   - **Test:** with a modal open, V and Ctrl+Shift+O do nothing.
   - **Files:** `apps/web/src/hooks/useToolShortcuts.ts`, `Canvas.tsx`
 
-- [ ] **T1.19 — The canvas stays sharp on another screen** [C20] · S · risk low
+- [x] **T1.19 — The canvas stays sharp on another screen** [C20] · S · risk low
   - **Approach:** a `matchMedia('(resolution: Ndppx)')` listener re-reads `devicePixelRatio` and resizes the canvas.
   - **Test:** a fired change re-sizes the backing store.
   - **Files:** `Canvas.tsx`
@@ -437,3 +437,4 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - Ctrl/⌘ (pinch) runs at 0.01/px, capped at 1.25× an event, so a Ctrl+wheel notch steps about like a plain one.
     Pan vs zoom is unchanged until T6.23.
 - 2026-12-01: T1.18 — `useToolShortcuts` and Canvas's window listeners for group/ungroup/join and the Ctrl+Shift document keys (boolean ops, Convert to Path, Outline Stroke, Create Symbol) call `keyStaysThere`, which checks the event's target, open modals, menus, `data-own-keys` (the presentation) and `defaultPrevented`. The canvas's own key handler passes Ctrl+Shift letters to the tool without calling preventDefault, so they still work with the canvas focused.
+- 2026-12-01: T1.19 — `components/canvas/pixelRatio.ts` `watchPixelRatio(onChange)` watches `(resolution: Ndppx)` and, after each change, the new ratio's query. The canvas sets its viewport again at its last size, and `WebGLRenderer.setViewport` reads the new `devicePixelRatio`. The watch is stopped with the resize observer.

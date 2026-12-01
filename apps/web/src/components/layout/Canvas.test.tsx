@@ -4,7 +4,7 @@ import { act, render, screen, fireEvent } from '../../test/utils';
 import { SceneGraphProvider, useSceneGraph } from '../../contexts/SceneGraphContext';
 import { useEditorStore } from '../../stores/editorStore';
 import { toast } from '../common/Toast';
-import { Camera, createGroupNode } from '@quar/core';
+import { Camera, WebGLRenderer, createGroupNode } from '@quar/core';
 import type { SceneGraph } from '@quar/core';
 import { createBoneNode } from '@quar/rigging';
 import { Canvas } from './Canvas';
@@ -109,6 +109,43 @@ describe('Canvas', () => {
 
     expect(pan).toHaveBeenCalledWith({ x: -72, y: 0 });
     pan.mockRestore();
+  });
+
+  it('sizes its backing store again on a screen with another pixel ratio (C20)', () => {
+    const listeners: Array<() => void> = [];
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({
+        matches: true,
+        addEventListener: (_type: string, listener: () => void) => listeners.push(listener),
+        removeEventListener: vi.fn(),
+      }))
+    );
+    // A container 800 by 600, as the ResizeObserver reports it
+    const observer = global.ResizeObserver;
+    global.ResizeObserver = vi.fn().mockImplementation((callback: ResizeObserverCallback) => ({
+      observe: () =>
+        callback(
+          [{ contentRect: { width: 800, height: 600 } } as ResizeObserverEntry],
+          {} as ResizeObserver
+        ),
+      unobserve: vi.fn(),
+      disconnect: vi.fn(),
+    }));
+    const setViewport = vi.spyOn(WebGLRenderer.prototype, 'setViewport');
+    const ratio = window.devicePixelRatio;
+    try {
+      renderCanvas();
+      setViewport.mockClear();
+      Object.defineProperty(window, 'devicePixelRatio', { value: 2, configurable: true });
+      for (const listener of [...listeners]) listener();
+      expect(setViewport).toHaveBeenCalledWith(800, 600);
+    } finally {
+      Object.defineProperty(window, 'devicePixelRatio', { value: ratio, configurable: true });
+      global.ResizeObserver = observer;
+      setViewport.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   describe('document keys stay out of dialogs (C14)', () => {
