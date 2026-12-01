@@ -125,6 +125,12 @@ guides and the smart guides alike; it's on to begin with.
 **The grid.** **View › Snap to Grid**, or the grid button in the Transform
 section, makes moved layers snap to the canvas grid, every 20 units.
 
+Several layers moved together snap as one: their outer edges go to the guide
+or the grid, and the gaps between them stay as they were. A guide comes
+before the grid, and both before smart guides. Layers in a group or on an
+artboard snap to the grid and the guides you see, wherever the group or the
+artboard is.
+
 ### Nudge with the arrow keys {#nudge}
 
 With layers selected, the arrow keys move them by 1

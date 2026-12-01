@@ -161,7 +161,7 @@ _Small, independent fixes for bugs users hit with the basics. Each lands with a 
   - **Test:** a fired change re-sizes the backing store.
   - **Files:** `Canvas.tsx`
 
-- [ ] **T1.20 — Snap the selection once, in world space** [S5] · M · risk medium
+- [x] **T1.20 — Snap the selection once, in world space** [S5] · M · risk medium
   - **Approach:** snap the moved selection's world box to the grid, ruler guides and smart guides once, then apply one world delta, mapped to each node's local delta through its parent's inverse world matrix. Smart guides already work this way; grid and guides join them.
   - **Test:** two objects 8 apart, moved 1 with the grid on → still 8 apart; a rectangle on a moved artboard snaps to the visible grid; a guide 2 px away is caught for a nested node.
   - **Files:** `SelectionTool.ts`, `packages/core/src/tools/smartGuides.ts`
@@ -438,3 +438,4 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
     Pan vs zoom is unchanged until T6.23.
 - 2026-12-01: T1.18 — `useToolShortcuts` and Canvas's window listeners for group/ungroup/join and the Ctrl+Shift document keys (boolean ops, Convert to Path, Outline Stroke, Create Symbol) call `keyStaysThere`, which checks the event's target, open modals, menus, `data-own-keys` (the presentation) and `defaultPrevented`. The canvas's own key handler passes Ctrl+Shift letters to the tool without calling preventDefault, so they still work with the canvas focused.
 - 2026-12-01: T1.19 — `components/canvas/pixelRatio.ts` `watchPixelRatio(onChange)` watches `(resolution: Ndppx)` and, after each change, the new ratio's query. The canvas sets its viewport again at its last size, and `WebGLRenderer.setViewport` reads the new `devicePixelRatio`. The watch is stopped with the resize observer.
+- 2026-12-01: T1.20 — `snapMovedBox(box, smart)` takes the moved selection's world box. For each axis it uses a ruler guide (any edge or the middle) if one is near, else the grid (the top left corner), else, for drags, the smart guides. Only the smart guides that decided an axis are drawn. Drags and grid nudges add that one world delta and map it into each layer's parent (`worldDeltaToLocal`). `snapNodePosition`, `snapPosition` and `getNodeBoundsSize` are gone (part of T3.2's clean-up). The guide says how moved layers snap.

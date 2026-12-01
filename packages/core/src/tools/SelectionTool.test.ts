@@ -2907,3 +2907,82 @@ describe('Escape leaves one group at a time (S14)', () => {
     expect(context.getSelectedIds().size).toBe(0);
   });
 });
+
+describe('the selection snaps once, in world space (S5)', () => {
+  let context: ToolContext;
+  let tool: SelectionTool;
+  const at = (x: number, y: number) => ({
+    worldPosition: { x, y },
+    screenPosition: context.camera.worldToScreen({ x, y }),
+    button: 0,
+  });
+  const drag = (from: { x: number; y: number }, to: { x: number; y: number }) => {
+    tool.onPointerDown(createMockPointerEvent(at(from.x, from.y)));
+    tool.onPointerMove(createMockPointerEvent(at(to.x, to.y)));
+    tool.onPointerUp(createMockPointerEvent(at(to.x, to.y)));
+  };
+  /** A node's left and top edges in the world. */
+  const edges = (id: string) => {
+    const bounds = new SelectionManager().getSelectionBounds(new Set([id]), context.sceneGraph)!;
+    return { left: bounds.rect.x, top: bounds.rect.y + bounds.rect.height };
+  };
+
+  beforeEach(() => {
+    context = createMockToolContext();
+    tool = new SelectionTool(context);
+  });
+
+  it('keeps two objects 8 apart when the grid is on', () => {
+    context.getSnapToGrid = () => true;
+    context.getGridSize = () => 20;
+    // a runs -50..50, b 58..158
+    context.sceneGraph.addNode(createTestRectangle('a', 0, 0, 100, 100));
+    context.sceneGraph.addNode(createTestRectangle('b', 108, 0, 100, 100));
+    context.setSelectedIds(['a', 'b']);
+    drag({ x: 0, y: 0 }, { x: 1, y: 0 });
+    expect(edges('b').left - (edges('a').left + 100)).toBeCloseTo(8, 6);
+    // The selection's left edge is on the grid
+    expect(Math.abs(edges('a').left % 20)).toBeCloseTo(0, 6);
+  });
+
+  it('puts a rectangle on a moved artboard on the grid as it is drawn', () => {
+    context.getSnapToGrid = () => true;
+    context.getGridSize = () => 20;
+    const board: ArtboardNode = {
+      id: 'board',
+      name: 'Board',
+      type: 'artboard',
+      parent: null,
+      children: [],
+      transform: { ...createDefaultTransform(), position: { x: 13, y: 7 } },
+      visible: true,
+      locked: false,
+      opacity: 1,
+      blendMode: 'normal',
+      width: 400,
+      height: 300,
+      fills: [],
+      clipContent: true,
+    };
+    context.sceneGraph.addNode(board);
+    context.sceneGraph.addNode(createTestRectangle('r', 0, 0, 40, 40), 'board');
+    context.setSelectedIds(['r']);
+    drag({ x: 13, y: 7 }, { x: 14, y: 7 });
+    const { left, top } = edges('r');
+    expect(Math.abs(Math.round(left / 20) * 20 - left)).toBeLessThan(1e-6);
+    expect(Math.abs(Math.round(top / 20) * 20 - top)).toBeLessThan(1e-6);
+  });
+
+  it('catches a guide 2 px away for a layer in a moved group', () => {
+    context.getSnapToGuides = () => true;
+    context.getGuides = () => [{ id: 'guide', axis: 'x', position: 83 }];
+    context.sceneGraph.addNode(createTestGroup('g', 100, 0));
+    // In the world it runs 80..120 across
+    context.sceneGraph.addNode(createTestRectangle('r', 0, 0, 40, 40), 'g');
+    context.setEnteredGroupId = () => {};
+    context.getEnteredGroupId = () => 'g';
+    context.setSelectedIds(['r']);
+    drag({ x: 100, y: 0 }, { x: 101, y: 0 });
+    expect(edges('r').left).toBeCloseTo(83, 6);
+  });
+});

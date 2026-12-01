@@ -430,25 +430,21 @@ export class SelectionTool extends BaseTool {
       }
       // Move selected nodes. Convert the world delta into each node's parent
       // frame so children of scaled/rotated groups track the cursor correctly.
+      // The selection's box snaps once, in the world (S5): every layer then
+      // moves by the same world delta, so gaps between them hold and layers
+      // in groups or on artboards land on the grid and guides as drawn
       const pointerDelta = vec2.subtract(worldPos, this.startPoint);
-      const guideEnabled = this.context.getSnapToGuides?.() ?? false;
-      const smartSnap =
-        guideEnabled && this.moveStartBounds
-          ? calculateSmartGuideSnap(
-              translateRect(this.moveStartBounds, pointerDelta),
-              this.moveGuideTargets,
-              6 / this.context.camera.zoom
-            )
-          : { offset: { x: 0, y: 0 }, guides: [] };
-      this.publishSmartGuides(smartSnap.guides);
-      const worldDelta = vec2.add(pointerDelta, smartSnap.offset);
+      const snap = this.moveStartBounds
+        ? this.snapMovedBox(translateRect(this.moveStartBounds, pointerDelta), true)
+        : { offset: { x: 0, y: 0 }, guides: [] };
+      this.publishSmartGuides(snap.guides);
+      const worldDelta = vec2.add(pointerDelta, snap.offset);
 
       for (const [id, startPos] of this.moveStartPositions) {
         const node = this.context.sceneGraph.getNode(id);
         if (node) {
           const localDelta = this.worldDeltaToLocal(node, worldDelta);
-          const rawPos = vec2.add(startPos, localDelta);
-          const newPos = this.snapNodePosition(node, rawPos);
+          const newPos = vec2.add(startPos, localDelta);
           this.context.sceneGraph.updateNode(id, {
             transform: {
               ...node.transform,
@@ -674,14 +670,22 @@ export class SelectionTool extends BaseTool {
         const snapOn = this.context.getSnapToGrid?.() ?? false;
         const gridSize = this.context.getGridSize?.() ?? 20;
         const nudgeAmount = snapOn ? gridSize : event.shiftKey ? 10 : 1;
-        const delta = this.getArrowDelta(event.key, nudgeAmount);
+        const nudge = this.getArrowDelta(event.key, nudgeAmount);
+        const movable = this.movableSelectionIds(selectedIds);
+        // With the grid on, the selection's box lands on it, all of it by one delta
+        const box = snapOn
+          ? this.selectionManager.getSelectionBounds(new Set(movable), this.context.sceneGraph)
+              ?.rect
+          : undefined;
+        const delta = box
+          ? vec2.add(nudge, this.snapMovedBox(translateRect(box, nudge), false).offset)
+          : nudge;
 
-        for (const id of this.movableSelectionIds(selectedIds)) {
+        for (const id of movable) {
           const node = this.context.sceneGraph.getNode(id);
           if (node) {
             const localDelta = this.worldDeltaToLocal(node, delta);
-            const rawPos = vec2.add(node.transform.position, localDelta);
-            const newPos = snapOn ? this.snapNodePosition(node, rawPos) : rawPos;
+            const newPos = vec2.add(node.transform.position, localDelta);
             this.context.sceneGraph.updateNode(id, {
               transform: {
                 ...node.transform,
@@ -1161,11 +1165,6 @@ export class SelectionTool extends BaseTool {
     return Math.round(value / grid) * grid;
   }
 
-  private snapPosition(pos: Vector2): Vector2 {
-    if (!this.context.getSnapToGrid?.()) return pos;
-    return { x: this.snapValue(pos.x), y: this.snapValue(pos.y) };
-  }
-
   /**
    * Find the closest guide for a set of edge values along one axis.
    * Returns the snap offset to apply, or null if no guide is close enough.
@@ -1190,122 +1189,43 @@ export class SelectionTool extends BaseTool {
   }
 
   /**
-   * Snap a node's position so that its visual edges align with grid lines or guides.
-   * Guide snap takes priority when closer than grid snap.
+   * How far to shift a moved selection's world box so it snaps (S5): to a
+   * ruler guide (any edge or the middle, within a few pixels) or else the
+   * grid (its top left corner), each axis on its own; else, when asked, to
+   * what smart guides find. Returns the shift and the smart guides used.
    */
-  private snapNodePosition(node: Node, centerPos: Vector2): Vector2 {
+  private snapMovedBox(box: Rect, smart: boolean): { offset: Vector2; guides: SmartGuide[] } {
     const gridEnabled = this.context.getSnapToGrid?.() ?? false;
     const guideEnabled = this.context.getSnapToGuides?.() ?? false;
-    if (!gridEnabled && !guideEnabled) return centerPos;
+    const left = box.x;
+    const bottom = box.y;
+    const right = left + box.width;
+    const top = bottom + box.height;
+    const smartSnap =
+      smart && guideEnabled
+        ? calculateSmartGuideSnap(box, this.moveGuideTargets, 6 / this.context.camera.zoom)
+        : { offset: { x: 0, y: 0 }, guides: [] };
 
-    const size = this.getNodeBoundsSize(node);
-    if (size.width === 0 && size.height === 0) {
-      if (gridEnabled) return this.snapPosition(centerPos);
-      // Guide snap for point-like nodes: snap center
-      const gx = this.snapToGuide([centerPos.x], 'x');
-      const gy = this.snapToGuide([centerPos.y], 'y');
-      return {
-        x: gx != null ? centerPos.x + gx : centerPos.x,
-        y: gy != null ? centerPos.y + gy : centerPos.y,
-      };
-    }
+    const axis = (
+      edges: number[],
+      corner: number,
+      name: 'x' | 'y'
+    ): { offset: number; smart: boolean } => {
+      const guide = guideEnabled ? this.snapToGuide(edges, name) : null;
+      if (guide != null) return { offset: guide, smart: false };
+      if (gridEnabled) return { offset: this.snapValue(corner) - corner, smart: false };
+      return { offset: smartSnap.offset[name], smart: true };
+    };
+    const x = axis([left, right, (left + right) / 2], left, 'x');
+    const y = axis([top, bottom, (top + bottom) / 2], top, 'y');
 
-    const anchor = node.transform.anchor ?? { x: 0.5, y: 0.5 };
-
-    // Compute edges in world space (Y-up)
-    const left = centerPos.x - size.width * anchor.x;
-    const right = left + size.width;
-    const bottom = centerPos.y - size.height * anchor.y;
-    const top = bottom + size.height;
-
-    let dx = 0;
-    let dy = 0;
-
-    // Try guide snap first (checks all edges)
-    const guideSnapX = guideEnabled ? this.snapToGuide([left, right, centerPos.x], 'x') : null;
-    const guideSnapY = guideEnabled ? this.snapToGuide([top, bottom, centerPos.y], 'y') : null;
-
-    if (guideSnapX != null) {
-      dx = guideSnapX;
-    } else if (gridEnabled) {
-      // Fall back to grid snap on visual top-left
-      const visualTopLeft = { x: left, y: top };
-      const snappedTL = this.snapPosition(visualTopLeft);
-      dx = snappedTL.x - left;
-    }
-
-    if (guideSnapY != null) {
-      dy = guideSnapY;
-    } else if (gridEnabled) {
-      const visualTopLeft = { x: left, y: top };
-      const snappedTL = this.snapPosition(visualTopLeft);
-      dy = snappedTL.y - top;
-    }
-
-    return { x: centerPos.x + dx, y: centerPos.y + dy };
-  }
-
-  /** Get bounding box dimensions for a node (used for snap offset). */
-  private getNodeBoundsSize(node: Node): { width: number; height: number } {
-    switch (node.type) {
-      case 'rectangle':
-        return {
-          width: (node as { width: number }).width,
-          height: (node as { height: number }).height,
-        };
-      case 'ellipse':
-        return {
-          width: (node as { radiusX: number }).radiusX * 2,
-          height: (node as { radiusY: number }).radiusY * 2,
-        };
-      case 'polygon': {
-        const p = node as { radius: number; transform: { scale?: Vector2 } };
-        const sx = p.transform.scale?.x ?? 1;
-        const sy = p.transform.scale?.y ?? 1;
-        return { width: p.radius * 2 * sx, height: p.radius * 2 * sy };
-      }
-      case 'path': {
-        const pathNode = node as {
-          points: import('@quar/types').PathPoint[];
-          closed: boolean;
-          subpaths?: import('@quar/types').PathPoint[][];
-          transform: { scale?: Vector2 };
-        };
-        const bounds = getPathBounds(pathNode.points, pathNode.closed);
-        if (!bounds) return { width: 0, height: 0 };
-        // Include subpaths in bounds
-        let w = bounds.width;
-        let h = bounds.height;
-        if (pathNode.subpaths) {
-          let minX = bounds.x,
-            maxX = bounds.x + bounds.width;
-          let minY = bounds.y,
-            maxY = bounds.y + bounds.height;
-          for (const sp of pathNode.subpaths) {
-            const spB = getPathBounds(sp, true);
-            if (spB) {
-              minX = Math.min(minX, spB.x);
-              maxX = Math.max(maxX, spB.x + spB.width);
-              minY = Math.min(minY, spB.y);
-              maxY = Math.max(maxY, spB.y + spB.height);
-            }
-          }
-          w = maxX - minX;
-          h = maxY - minY;
-        }
-        const sx = pathNode.transform.scale?.x ?? 1;
-        const sy = pathNode.transform.scale?.y ?? 1;
-        return { width: w * sx, height: h * sy };
-      }
-      case 'image':
-      case 'video':
-        return {
-          width: node.width,
-          height: node.height,
-        };
-      default:
-        return { width: 0, height: 0 };
-    }
+    // Smart guides drawn only for an axis they decided
+    const guides = smartSnap.guides.filter((guide) => {
+      const along =
+        guide.kind === 'alignment' ? guide.axis : guide.from.y === guide.to.y ? 'x' : 'y';
+      return along === 'x' ? x.smart : y.smart;
+    });
+    return { offset: { x: x.offset, y: y.offset }, guides };
   }
 
   // --------------------------------------------------------------------------
