@@ -595,7 +595,7 @@ export class SelectionTool extends BaseTool {
       if (!inverse) return false;
       const local = mat3.transformPoint(inverse, point);
       const along = Math.max(0, Math.min(node.length, local.x));
-      const reach = Math.max(node.length * 0.15, 4) + 4 / this.context.camera.zoom;
+      const reach = Math.max(node.length * 0.15, 4) + this.screenPx(4);
       return Math.hypot(local.x - along, local.y) <= reach;
     }
 
@@ -610,7 +610,7 @@ export class SelectionTool extends BaseTool {
 
     // For paths, expand the bounds by a hit tolerance to make thin paths easier to select
     if (node.type === 'path') {
-      const hitTolerance = 8 / this.context.camera.zoom; // 8 screen pixels
+      const hitTolerance = this.screenPx(8);
       const expandedBounds = {
         x: bounds.x - hitTolerance,
         y: bounds.y - hitTolerance,
@@ -729,7 +729,7 @@ export class SelectionTool extends BaseTool {
       case 'ik-target':
       case 'vitruvian': {
         // IK targets and vitruvian nodes are small icons — use a fixed screen-size hitbox
-        const hitSize = 16 / this.context.camera.zoom;
+        const hitSize = this.screenPx(16);
         localBounds = {
           x: -hitSize / 2,
           y: -hitSize / 2,
@@ -762,7 +762,7 @@ export class SelectionTool extends BaseTool {
    * scoped through resolveHitToScope to respect group entry.
    */
   private getNodesInRect(selectionRect: Rect): Node[] {
-    const hitTolerance = 8 / this.context.camera.zoom; // 8 screen pixels
+    const hitTolerance = this.screenPx(8);
     const scopedIds = new Set<string>();
     const scopedNodes: Node[] = [];
 
@@ -873,7 +873,7 @@ export class SelectionTool extends BaseTool {
   private snapToGuide(edgeValues: number[], axis: 'x' | 'y'): number | null {
     if (!this.context.getSnapToGuides?.()) return null;
     const guides = this.context.getGuides?.() ?? [];
-    const threshold = 5 / this.context.camera.zoom;
+    const threshold = this.screenPx(5);
     let bestOffset: number | null = null;
     let bestDist = threshold;
     for (const g of guides) {
@@ -908,7 +908,7 @@ export class SelectionTool extends BaseTool {
     const top = bottom + box.height;
     const smartSnap =
       targets && guideEnabled
-        ? calculateSmartGuideSnap(box, targets, 6 / this.context.camera.zoom)
+        ? calculateSmartGuideSnap(box, targets, this.screenPx(6))
         : { offset: { x: 0, y: 0 }, guides: [] };
 
     const axis = (

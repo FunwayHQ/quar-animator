@@ -6,7 +6,7 @@
 
 import type { Matrix3, Node, PathNode, PathPoint, Vector2 } from '@quar/types';
 import type { ToolContext } from '../BaseTool';
-import { vec2 } from '../../math';
+import { screenTolerance, vec2 } from '../../math';
 import { bendSegment, getAllPoints, setAllPoints } from '../../path/pathUtils';
 import { segmentEndIndex } from '../../path/pathEditing';
 import { PointsEdit, localOffset, offsetToLocal } from './DirectGesture';
@@ -52,7 +52,8 @@ export class BendGesture extends PointsEdit {
 
   update(world: Vector2): void {
     const offset = vec2.subtract(world, this.from);
-    if (!this.changed && vec2.length(offset) <= 3 / this.context.camera.zoom) return;
+    if (!this.changed && vec2.length(offset) <= screenTolerance(3, this.context.camera.zoom))
+      return;
     const node = this.context.sceneGraph.getNode(this.nodeId) as Node | undefined;
     if (node?.type !== 'path' || !this.startPoint || !this.endPoint) return;
     if (!this.changed) {

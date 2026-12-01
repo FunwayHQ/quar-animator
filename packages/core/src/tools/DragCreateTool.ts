@@ -43,8 +43,8 @@ export abstract class DragCreateTool<G> extends BaseTool {
   /** Whether it draws: at least MIN_DRAG_PX across on screen, both ways (D9). */
   protected largeEnough(geometry: G): boolean {
     const { width, height } = this.extent(geometry);
-    const zoom = this.context.camera.zoom;
-    return width * zoom >= MIN_DRAG_PX && height * zoom >= MIN_DRAG_PX;
+    const least = this.screenPx(MIN_DRAG_PX);
+    return width >= least && height >= least;
   }
 
   /** Into the scene: onto the topmost artboard it's drawn on, else the page. */

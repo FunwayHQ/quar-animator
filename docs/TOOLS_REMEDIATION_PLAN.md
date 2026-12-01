@@ -243,7 +243,7 @@ _Every drag gets one owner from press to release: it ends cleanly however the po
 
 ## <a id="t3"></a>T3 — One geometry source
 
-- [ ] **T3.1 — Screen-pixel tolerances** [D3, D27, P7] · S · risk low
+- [x] **T3.1 — Screen-pixel tolerances** [D3, D27, P7] · S · risk low
   - **Approach:** a `screenTolerance(px, zoom)` helper in core, used for:
     - the Brush's fit error (scaled 1/zoom²) and Kalman noise;
     - the Pen's smooth-point threshold (3 px);
@@ -563,3 +563,23 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - `BaseTool.getMinimumSize` is gone.
 - Tests: `DragCreateTool.test.ts`, for each of the five shape tools at 25%, 800% and 100%, plus the Star tool's type. The tools' own tests pass unchanged.
 - Guide: shapes.md and artboards.md (a drag under 3 pixels draws nothing).
+- 2026-12-02: T3.1. Tolerances are measured in screen pixels, through `screenTolerance(px, zoom)` in `math.ts` and the tools' `BaseTool.screenPx(px)`. A zoom of 0 or NaN counts as 100%.
+  - D3, the Brush:
+    - its fit error is 2 px on screen (`FIT_ERROR_PX`, squared into world units at the stroke's zoom);
+    - its spacing is 2 px;
+    - its Kalman filter smooths the page scaled by the stroke's zoom. That is the plan's "noise × 1/zoom²", covariances included, so a gesture is smoothed exactly as it looks;
+    - the zoom is fixed at the press;
+    - the same 24 px zigzag now keeps 240 outline points at 25%, 100% and 800%. Before: 288, 240 and 80.
+  - P7, the Pen: a press dragged less than 3 px on screen is a corner (`SMOOTH_DRAG_PX`). Before, the limit was 1 world unit, so 2 px of jitter at 25% made a smooth point.
+  - D27, the Eraser:
+    - a cut follows curves to half a screen pixel, never coarser than 1 unit, in the shape's own units (divided by its world scale). Before, it was 1 unit in the shape's own units;
+    - so a radius-1 disc cut at 800% was an octagon, 0.6 px off, and a disc scaled ×10 was an octagon 0.76 units off;
+    - the outline cache keeps the tolerance its rings were made with;
+    - the trail's sampling and the point-mode radius use the helper. Sampling was 2 world units at any zoom, now 2 px.
+  - The rest: every `N / camera.zoom` in the tools is `screenPx(N)` (Selection, Direct Selection and its gestures, Bone, Text, DragCreateTool). The same values, one helper.
+- Tests: `tools/screenTolerance.test.ts`:
+  - the helper;
+  - the Brush zigzag at 25%, 100% and 800%;
+  - the Pen's 2 px at 25% and 100%, and a drag at 800%;
+  - Eraser cuts: a small disc at 800%, a scaled-up disc, and the 1-unit cap zoomed out.
+- Guide: paths.md (a press under 3 px is a click), brush-and-eraser.md (Smoothing works on what you see; the Eraser cuts curves as smoothly as the screen shows them).

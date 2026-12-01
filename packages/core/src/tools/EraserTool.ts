@@ -64,8 +64,17 @@ export class EraserTool extends BaseTool {
   /** Accumulated world-space positions for the stroke outline (stroke mode) */
   private strokePoints: Vector2[] = [];
 
-  /** Minimum distance between samples (in world units) */
+  /** Minimum distance between samples (in screen pixels) */
   private static MIN_POINT_DIST = 2;
+
+  /**
+   * How closely a cut follows curves, on the page: half a screen pixel, and
+   * never coarser than a unit (D27). What's cut is kept as the layer's
+   * outline, so it's cut as finely as the screen shows it, or finer.
+   */
+  private cutTolerance(): number {
+    return Math.min(1, this.screenPx(0.5));
+  }
 
   constructor(context: ToolContext) {
     super(context);
@@ -104,7 +113,7 @@ export class EraserTool extends BaseTool {
     if (this.options.mode === 'stroke') {
       this.strokePoints = [{ ...event.worldPosition }];
     } else {
-      this.erasePoints(event.worldPosition, this.options.size / this.context.camera.zoom);
+      this.erasePoints(event.worldPosition, this.screenPx(this.options.size));
     }
   }
 
@@ -112,16 +121,13 @@ export class EraserTool extends BaseTool {
     if (!this.state.isDragging) return;
 
     if (this.options.mode === 'stroke') {
-      const minDist = Math.max(
-        EraserTool.MIN_POINT_DIST,
-        (this.options.size * 0.1) / this.context.camera.zoom
-      );
+      const minDist = this.screenPx(Math.max(EraserTool.MIN_POINT_DIST, this.options.size * 0.1));
       const last = this.strokePoints[this.strokePoints.length - 1]!;
       if (vec2.distance(last, event.worldPosition) >= minDist) {
         this.strokePoints.push({ ...event.worldPosition });
       }
     } else {
-      this.erasePoints(event.worldPosition, this.options.size / this.context.camera.zoom);
+      this.erasePoints(event.worldPosition, this.screenPx(this.options.size));
     }
   }
 
@@ -210,7 +216,7 @@ export class EraserTool extends BaseTool {
    * For single-click (< 2 points), creates a circle fallback.
    */
   private generateEraserOutline(): PathPoint[] | null {
-    const eraserRadius = this.options.size / this.context.camera.zoom;
+    const eraserRadius = this.screenPx(this.options.size);
 
     if (this.strokePoints.length < 2) {
       // Single-click: create a circle
@@ -234,7 +240,7 @@ export class EraserTool extends BaseTool {
    * Build a polygon-clipping MultiPolygon from the eraser outline.
    */
   private buildEraserMultiPolygon(outline: PathPoint[]): MultiPolygon | null {
-    const flat = tessellatePathToVertices(outline, true, 1.0);
+    const flat = tessellatePathToVertices(outline, true, this.cutTolerance());
     if (flat.length < 6) return null; // Need at least 3 vertices
 
     const ring: [number, number][] = [];
@@ -326,7 +332,7 @@ export class EraserTool extends BaseTool {
       // without the cost of a cut (both kept while the shape stays the same)
       const outline = outlineOf(node, worldMatrix);
       if (outline.box && !boxesMeet(outline.box, eraserAABB)) continue;
-      const rings = ringsOf(node, outline);
+      const rings = ringsOf(node, outline, this.cutTolerance() / matrixScale(worldMatrix));
       if (!rings) continue;
       const fillRule = fillRuleOf(node);
       if (!trailTouches(rings, fillRule, eraserPoly, eraserAABB)) continue;
@@ -659,6 +665,8 @@ interface ShapeOutline {
   matrix: Matrix3;
   box: Box | null;
   rings?: Ring[] | null;
+  /** The tolerance the rings were tessellated with, in the shape's own units. */
+  ringsTolerance?: number;
 }
 
 const outlines = new WeakMap<Node, ShapeOutline>();
@@ -714,9 +722,19 @@ function outlineOf(node: Node, matrix: Matrix3): ShapeOutline {
   return entry;
 }
 
-function ringsOf(node: Node, outline: ShapeOutline): Ring[] | null {
-  if (outline.rings === undefined) outline.rings = nodeWorldRings(node, outline.matrix);
+/** Its contours on the page, its curves within `tolerance` of its own units. */
+function ringsOf(node: Node, outline: ShapeOutline, tolerance: number): Ring[] | null {
+  if (outline.rings === undefined || outline.ringsTolerance !== tolerance) {
+    outline.rings = nodeWorldRings(node, outline.matrix, tolerance);
+    outline.ringsTolerance = tolerance;
+  }
   return outline.rings;
+}
+
+/** How much a matrix scales lengths, on average (1 for one that flattens). */
+function matrixScale(m: Matrix3): number {
+  const scale = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
+  return scale > 1e-9 && Number.isFinite(scale) ? scale : 1;
 }
 
 function boxesMeet(a: Box, b: Box): boolean {

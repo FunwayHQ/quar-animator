@@ -42,8 +42,11 @@ export interface BrushToolOptions {
 // Constants
 // ============================================================================
 
-/** Schneider error threshold for final curve fitting (squared world units) */
-const SCHNEIDER_ERROR = 4.0;
+/** How far the fitted curves may stray from the points drawn, in screen pixels (D3) */
+const FIT_ERROR_PX = 2;
+
+/** Points closer than this to the last one, in screen pixels, are left out */
+const MIN_SPACING_PX = 2;
 
 /** Minimum number of floating points before committing a batch */
 const COMMIT_THRESHOLD = 12;
@@ -72,6 +75,11 @@ export class BrushTool extends BaseTool {
   // Pipeline state
   private kalman: KalmanFilter2D | null = null;
   private lastTimestamp: number = 0;
+  /**
+   * The zoom the stroke is drawn at: its smoothing and fitting are measured
+   * on screen (D3), so the same gesture keeps the same detail at any zoom.
+   */
+  private strokeZoom = 1;
   private committedCurves: CubicSegment[] = [];
   private floatingPoints: BrushPoint[] = [];
   private allPoints: BrushPoint[] = [];
@@ -109,7 +117,10 @@ export class BrushTool extends BaseTool {
 
     this.state.isDragging = true;
 
-    // Initialize Kalman filter
+    const zoom = this.context.camera.zoom;
+    this.strokeZoom = zoom > 0 && Number.isFinite(zoom) ? zoom : 1;
+
+    // Initialize Kalman filter (it smooths screen pixels: see capturePoint)
     const params = smoothingToKalmanParams(this.options.smoothing);
     this.kalman = new KalmanFilter2D(params.processNoise, params.measurementNoise);
     this.lastTimestamp = event.timestamp;
@@ -177,12 +188,17 @@ export class BrushTool extends BaseTool {
     // Filter through Kalman
     const dt = Math.max(0.001, (event.timestamp - this.lastTimestamp) / 1000);
     this.lastTimestamp = event.timestamp;
-    const filteredPos = this.kalman ? this.kalman.filter(rawPos, dt) : rawPos;
+    // The filter's noise is in screen pixels: it smooths the page scaled by
+    // the stroke's zoom, so a wiggle is smoothed as it looks
+    const zoom = this.strokeZoom;
+    const filteredPos = this.kalman
+      ? vec2.divide(this.kalman.filter(vec2.multiply(rawPos, zoom), dt), zoom)
+      : rawPos;
 
     // Minimum distance filter
     if (this.allPoints.length > 0) {
       const lastPoint = this.allPoints[this.allPoints.length - 1]!;
-      const minDistance = 2 / this.context.camera.zoom;
+      const minDistance = MIN_SPACING_PX / zoom;
       if (vec2.distance(filteredPos, lastPoint.position) < minDistance) {
         return;
       }
@@ -225,7 +241,7 @@ export class BrushTool extends BaseTool {
     const toCommit = this.floatingPoints.slice(0, -(COMMIT_OVERLAP - 1));
     const curves = schneiderFitCurve(
       toCommit.map((p) => p.position),
-      SCHNEIDER_ERROR
+      this.fitError()
     );
     this.committedCurves.push(...curves);
 
@@ -247,7 +263,7 @@ export class BrushTool extends BaseTool {
       ...this.committedCurves,
       ...schneiderFitCurve(
         pending.map((p) => p.position),
-        SCHNEIDER_ERROR * 2 // looser for preview
+        this.fitError() * 2 // looser for preview
       ),
     ];
     const pathPoints = curvesToPathPoints(curves);
@@ -269,7 +285,7 @@ export class BrushTool extends BaseTool {
     // Final Schneider fit on all points
     const positions = this.allPoints.map((p) => p.position);
     const widths = this.strokeWidths();
-    const curves = schneiderFitCurve(positions, SCHNEIDER_ERROR);
+    const curves = schneiderFitCurve(positions, this.fitError());
     const pathPoints = curvesToPathPoints(curves);
 
     if (pathPoints.length < 2) {
@@ -309,6 +325,11 @@ export class BrushTool extends BaseTool {
       this.allPoints.map((p) => p.position),
       this.allPoints.map((p) => p.width)
     );
+  }
+
+  /** The fit's error bound (squared, in world units): FIT_ERROR_PX on screen. */
+  private fitError(): number {
+    return (FIT_ERROR_PX / this.strokeZoom) ** 2;
   }
 
   private cancelStroke(): void {

@@ -15,7 +15,8 @@ reshape any path point by point, and cut, join and combine them.
 2. Click on the canvas to place a corner point, where the path turns sharply.
 3. Click again for the next point. To curve the path through a point instead,
    press and drag: you pull out the point's two handles, and the path bends
-   smoothly through it.
+   smoothly through it. A press that moves less than 3 pixels on screen is
+   still a click, and places a corner, whatever the zoom.
 4. Go on, a click or a drag for each point. A dashed line runs from the last
    point to the pointer, where the next part will go.
 5. Finish the path:

@@ -10,7 +10,7 @@
 
 import type { Matrix3, Node, Rect, Vector2 } from '@quar/types';
 import type { ToolContext } from '../BaseTool';
-import { mat3, rect, vec2 } from '../../math';
+import { mat3, rect, screenTolerance, vec2 } from '../../math';
 import { pointsSnapshot } from './vertexSource';
 
 export interface DirectGesture {
@@ -106,7 +106,10 @@ export class MarqueeGesture implements DirectGesture {
   ) {}
 
   update(world: Vector2): void {
-    if (this.rect || vec2.distance(world, this.from) > 3 / this.context.camera.zoom) {
+    if (
+      this.rect ||
+      vec2.distance(world, this.from) > screenTolerance(3, this.context.camera.zoom)
+    ) {
       this.rect = rect.fromPoints(this.from, world);
     }
   }

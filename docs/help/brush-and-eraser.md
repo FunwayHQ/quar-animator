@@ -32,7 +32,9 @@ section, whatever is selected:
 - **Size**, from 1 to 100: how wide the stroke is where a pen presses
   hardest. A mouse paints about half as wide. It starts at 5.
 - **Smoothing**, from 0 to 100: how much a shaky hand is smoothed. At 0 the
-  stroke follows the pointer exactly. It starts at 50.
+  stroke follows the pointer exactly. It starts at 50. It smooths what you
+  see on the screen: a stroke keeps the detail you paint, whatever the zoom,
+  so zoom in to paint small details.
 
 Drag a slider or type a number. The line above them is a sample stroke that
 changes as you do, to give you the feel of the settings. They're for the
@@ -110,7 +112,8 @@ makes it **Uniform**.
   circle above is. A shape rubbed out entirely is deleted.
 
 The Eraser is the same size on the screen whatever the zoom: zoom in to rub out
-fine details, out for broad strokes. A ring round the pointer shows how far it
+fine details, out for broad strokes. It cuts curves as smoothly as the screen
+shows them, or smoother. A ring round the pointer shows how far it
 reaches. To make it bigger or smaller, press
 <kbd class="keys"><kbd>]</kbd></kbd> or <kbd class="keys"><kbd>[</kbd></kbd>.
 Each press changes its size by 5, from 1 to 100. It starts at 10, which rubs

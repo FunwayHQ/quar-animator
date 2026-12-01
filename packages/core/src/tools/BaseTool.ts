@@ -19,7 +19,7 @@ import { isEffectivelyLocked, type SceneGraph } from '../SceneGraph';
 import type { Camera } from '../Camera';
 import type { SmartGuide } from './smartGuides';
 import { SelectionManager } from '../selection';
-import { mat3 } from '../math';
+import { mat3, screenTolerance } from '../math';
 
 // ============================================================================
 // Types
@@ -283,6 +283,11 @@ export abstract class BaseTool {
   // --------------------------------------------------------------------------
   // Helper Methods
   // --------------------------------------------------------------------------
+
+  /** `px` pixels on screen, in world units at the camera's zoom. */
+  protected screenPx(px: number): number {
+    return screenTolerance(px, this.context.camera.zoom);
+  }
 
   /**
    * Check if shift key is held for constrained drawing

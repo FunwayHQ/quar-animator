@@ -60,7 +60,7 @@ export class TextTool extends DragCreateTool<TextDrag> {
 
   /** Whether the pointer moved far enough, on screen, to draw a box. */
   private isDrag(rect: { width: number; height: number }): boolean {
-    const threshold = DRAG_THRESHOLD_PX / this.context.camera.zoom;
+    const threshold = this.screenPx(DRAG_THRESHOLD_PX);
     return rect.width >= threshold || rect.height >= threshold;
   }
 
@@ -141,14 +141,14 @@ export class TextTool extends DragCreateTool<TextDrag> {
       locked: false,
       opacity: 1,
       blendMode: 'normal',
-      width: Math.max(rect.width, 1 / this.context.camera.zoom),
-      height: Math.max(rect.height, 1 / this.context.camera.zoom),
+      width: Math.max(rect.width, this.screenPx(1)),
+      height: Math.max(rect.height, this.screenPx(1)),
       cornerRadius: [0, 0, 0, 0],
       fills: [],
       strokes: [
         {
           color: { r: 168, g: 85, b: 247, a: 1 },
-          width: 1 / this.context.camera.zoom,
+          width: this.screenPx(1),
           opacity: 1,
           cap: 'butt',
           join: 'miter',

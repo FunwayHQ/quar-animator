@@ -42,6 +42,9 @@ const CONTINUE_PATH_CURSOR = badgeCursor('continue');
 // Handle drag mode types
 type HandleDragMode = 'none' | 'new-point' | 'existing-handle';
 
+/** A press dragged further than this, in screen pixels, pulls out handles: a smooth point. */
+const SMOOTH_DRAG_PX = 3;
+
 /**
  * `to` held to the nearest 45° direction from `from`, as far along it as the
  * pointer is (Shift with the Pen, as in Illustrator).
@@ -186,8 +189,8 @@ export class PenTool extends BaseTool {
           : worldPos;
         const handleOut = vec2.subtract(target, lastPoint.position);
 
-        // Check if the handle has significant length
-        if (vec2.length(handleOut) > 1) {
+        // A handle once it's dragged out past the click's jitter, on screen (P7)
+        if (vec2.length(handleOut) > this.screenPx(SMOOTH_DRAG_PX)) {
           lastPoint.handleOut = handleOut;
           if (event.altKey) {
             // Alt breaks the pair: the incoming handle stays where it is
@@ -325,7 +328,7 @@ export class PenTool extends BaseTool {
   /** Within reach of the first point of a path that a click there would close. */
   private isNearFirstPoint(pos: Vector2): boolean {
     if (this.currentPath.length <= 2) return false;
-    const closeThreshold = 10 / this.context.camera.zoom; // Screen pixels converted to world units
+    const closeThreshold = this.screenPx(10);
     return vec2.distance(pos, this.currentPath[0]!.position) < closeThreshold;
   }
 
@@ -403,7 +406,7 @@ export class PenTool extends BaseTool {
     | { edit: 'remove'; node: PathNode; index: number }
     | { edit: 'add'; node: PathNode; segmentIndex: number; t: number }
     | null {
-    const radius = 8 / this.context.camera.zoom;
+    const radius = this.screenPx(8);
     const { sceneGraph } = this.context;
     for (const id of this.context.getSelectedIds()) {
       const node = sceneGraph.getNode(id);
@@ -439,7 +442,7 @@ export class PenTool extends BaseTool {
    * topmost such path winning.
    */
   private openPathEndAt(worldPos: Vector2): { node: PathNode; fromStart: boolean } | null {
-    const reach = 10 / this.context.camera.zoom;
+    const reach = this.screenPx(10);
     let found: { node: PathNode; fromStart: boolean } | null = null;
     this.context.sceneGraph.traverseVisible((node: Node) => {
       if (node.type !== 'path' || node.closed || (node.subpaths?.length ?? 0) > 0) return;
@@ -629,7 +632,7 @@ export class PenTool extends BaseTool {
    * @returns Index of hit point, or -1 if no hit
    */
   private hitTestCurrentPathPoint(worldPos: Vector2): number {
-    const hitRadius = 10 / this.context.camera.zoom;
+    const hitRadius = this.screenPx(10);
 
     for (let i = 0; i < this.currentPath.length; i++) {
       const point = this.currentPath[i]!;

@@ -106,7 +106,7 @@ export class BoneTool extends BaseTool {
 
     // The minimum is on screen, so a short drag zoomed in still makes a bone
     // and a click zoomed out doesn't
-    if (length >= MIN_BONE_LENGTH / this.context.camera.zoom) {
+    if (length >= this.screenPx(MIN_BONE_LENGTH)) {
       const rotation = Math.atan2(dy, dx) * (180 / Math.PI);
 
       // Undo snapshot

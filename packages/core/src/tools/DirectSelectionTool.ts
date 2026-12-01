@@ -126,8 +126,7 @@ export class DirectSelectionTool extends BaseTool {
       !this.addsToSelection(event) &&
       this.lastClickPosition &&
       now - this.lastClickTime < this.doubleClickThreshold &&
-      vec2.distance(worldPos, this.lastClickPosition) <
-        this.doubleClickDistance / this.context.camera.zoom
+      vec2.distance(worldPos, this.lastClickPosition) < this.screenPx(this.doubleClickDistance)
     ) {
       // Double-click detected - check if we're hitting a segment (not a point)
       const pointHit = this.hitTestPoint(worldPos);
@@ -401,10 +400,9 @@ export class DirectSelectionTool extends BaseTool {
    */
   private snapDragDelta(delta: Vector2, grabbed: Vector2): Vector2 {
     const target = vec2.add(grabbed, delta);
-    const zoom = this.context.camera.zoom;
 
     let nearest: Vector2 | null = null;
-    let nearestDistance = 6 / zoom;
+    let nearestDistance = this.screenPx(6);
     for (const node of [...this.getPathNodes(), ...this.getImageNodes()]) {
       const points = editablePoints(node) ?? [];
       const frames = this.pointFrames(node);
@@ -424,7 +422,7 @@ export class DirectSelectionTool extends BaseTool {
     const guides = this.context.getSnapToGuides?.() ? (this.context.getGuides?.() ?? []) : [];
     const snapAxis = (value: number, axis: 'x' | 'y'): number => {
       let best: number | null = null;
-      let bestDistance = 5 / zoom;
+      let bestDistance = this.screenPx(5);
       for (const guide of guides) {
         if (guide.axis !== axis) continue;
         const distance = Math.abs(guide.position - value);
@@ -537,7 +535,7 @@ export class DirectSelectionTool extends BaseTool {
   // --------------------------------------------------------------------------
 
   private hitTestPoint(worldPos: Vector2): PointHit | null {
-    const hitRadius = 8 / this.context.camera.zoom;
+    const hitRadius = this.screenPx(8);
 
     // Test path nodes
     const paths = this.getPathNodes();
@@ -570,7 +568,7 @@ export class DirectSelectionTool extends BaseTool {
   }
 
   private hitTestHandle(worldPos: Vector2): HandleHit | null {
-    const hitRadius = 6 / this.context.camera.zoom;
+    const hitRadius = this.screenPx(6);
 
     // Only show handles for selected points
     for (const sel of this.selectedPoints) {
@@ -608,7 +606,7 @@ export class DirectSelectionTool extends BaseTool {
 
   /** The segment nearest the pointer, within reach, measured along its curve. */
   private hitTestSegment(worldPos: Vector2): SegmentHit | null {
-    const hitRadius = 8 / this.context.camera.zoom;
+    const hitRadius = this.screenPx(8);
     let best: (SegmentHit & { distance: number }) | null = null;
     for (const node of this.getPathNodes()) {
       const nearest = nearestPathSegment(
@@ -897,7 +895,7 @@ export class DirectSelectionTool extends BaseTool {
    */
   private hitTestNode(worldPos: Vector2): Node | null {
     let hitNode: Node | null = null;
-    const hitTolerance = 8 / this.context.camera.zoom;
+    const hitTolerance = this.screenPx(8);
 
     this.context.sceneGraph.traverseVisible((node: Node) => {
       if (node.type === 'group') return; // Skip groups — hit children, resolve up

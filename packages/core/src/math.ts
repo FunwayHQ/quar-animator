@@ -338,6 +338,15 @@ export const rect = {
 // Utility Functions
 // ============================================================================
 
+/**
+ * A distance of `px` pixels on screen, in world units, at `zoom` (T3.1,
+ * D27): what a tool lets go of, or reaches for, measured on the screen, so a
+ * gesture does the same at any zoom. A zoom that is no zoom (0, NaN) is 100%.
+ */
+export function screenTolerance(px: number, zoom: number): number {
+  return zoom > 0 && Number.isFinite(zoom) ? px / zoom : px;
+}
+
 export function clamp(value: number, min: number, max: number): number {
   if (Number.isNaN(value)) return min;
   return Math.max(min, Math.min(max, value));
