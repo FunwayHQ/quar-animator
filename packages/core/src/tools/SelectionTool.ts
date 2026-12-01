@@ -448,21 +448,23 @@ export class SelectionTool extends BaseTool {
   }
 
   onPointerUp(event: CanvasPointerEvent): void {
-    const selectedIds = this.context.getSelectedIds();
-
     if (this.mode === 'moving' && this.moveUndoPushed) {
       // Only reached when the pointer actually moved (moveUndoPushed is set on the
       // first real move), so a zero-movement click never reparents or keyframes.
       // Move completed - notify for auto-keyframe; keyed where it was moved,
-      // before a change of parent re-expresses the keys in the new parent's space
-      this.context.onTransformComplete?.(selectedIds, 'move');
+      // before a change of parent re-expresses the keys in the new parent's space.
+      // Only the layers moved: not locked ones, a moved group's content or a
+      // mesh its bones carried (S9)
+      const moved = new Set(this.moveStartPositions.keys());
+      this.context.onTransformComplete?.(moved, 'move');
       // Auto-reparent: check if moved nodes should be placed in/out of artboards
-      this.autoReparentAfterMove(selectedIds);
+      this.autoReparentAfterMove(moved);
     } else if (this.mode === 'resizing') {
       // Resize completed - only fire completion if an actual drag occurred
       if (this.dragMoved) {
         this.finishArtboardContent();
-        this.context.onTransformComplete?.(selectedIds, 'resize');
+        const resized = new Set(this.resizeState?.initialNodeStates.keys() ?? []);
+        this.context.onTransformComplete?.(resized, 'resize');
       }
       this.resizeState = null;
     } else if (this.mode === 'rotating') {
@@ -682,8 +684,8 @@ export class SelectionTool extends BaseTool {
     ) {
       if (this.nudgeUndoPushed) {
         this.nudgeUndoPushed = false;
-        const selectedIds = this.context.getSelectedIds();
-        this.context.onTransformComplete?.(selectedIds, 'move');
+        const nudged = new Set(this.movableSelectionIds(this.context.getSelectedIds()));
+        this.context.onTransformComplete?.(nudged, 'move');
       }
     }
   }

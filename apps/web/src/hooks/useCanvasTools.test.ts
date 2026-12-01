@@ -2,7 +2,7 @@
  * Tests for useCanvasTools hook
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useCanvasTools } from './useCanvasTools';
 import { useEditorStore, DEFAULT_FILL, DEFAULT_STROKE } from '../stores/editorStore';
@@ -11,6 +11,7 @@ import { createKeyframe, createTimeline, createTrack } from '@quar/animation';
 import { toast } from '../components/common/Toast';
 import { videoLayer } from '../test/videoLayer';
 import type React from 'react';
+import type { Node } from '@quar/types';
 
 // ============================================================================
 // Test Helpers
@@ -1275,6 +1276,50 @@ describe('useCanvasTools', () => {
       act(() => useEditorStore.getState().commitTextEdit(sceneGraph, ''));
       expect(textLayers()).toHaveLength(0);
       expect(useEditorStore.getState().undoStack).toHaveLength(0);
+    });
+  });
+  describe('auto-key keys only what moved (T1.12)', () => {
+    afterEach(() => useEditorStore.setState({ autoKeyframe: false }));
+
+    it('a nudge keys the free layer, not a locked one beside it', () => {
+      const square = (id: string, x: number, locked: boolean) =>
+        ({
+          id,
+          name: id,
+          type: 'rectangle',
+          parent: null,
+          children: [],
+          transform: {
+            position: { x, y: 0 },
+            rotation: 0,
+            scale: { x: 1, y: 1 },
+            anchor: { x: 0.5, y: 0.5 },
+            skew: { x: 0, y: 0 },
+          },
+          visible: true,
+          locked,
+          opacity: 1,
+          blendMode: 'normal',
+          width: 100,
+          height: 100,
+          cornerRadius: [0, 0, 0, 0],
+          fills: [],
+          strokes: [],
+        }) as Node;
+      sceneGraph.addNode(square('free', 0, false));
+      sceneGraph.addNode(square('locked', 300, true));
+      useEditorStore.setState({
+        autoKeyframe: true,
+        currentFrame: 0,
+        selectedNodeIds: new Set(['free', 'locked']),
+      });
+      const { result } = renderHook(() => useCanvasTools({ camera, sceneGraph }));
+      act(() => result.current.handleKeyDown(new KeyboardEvent('keydown', { key: 'ArrowRight' })));
+      act(() => result.current.handleKeyUp(new KeyboardEvent('keyup', { key: 'ArrowRight' })));
+
+      const keyed = new Set(useEditorStore.getState().timeline?.tracks.map((t) => t.nodeId));
+      expect(keyed.has('free')).toBe(true);
+      expect(keyed.has('locked')).toBe(false);
     });
   });
 });

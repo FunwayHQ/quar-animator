@@ -2785,3 +2785,76 @@ describe('a locked group locks what is in it (S8)', () => {
     expect(context.sceneGraph.getNode('below')!.transform.position.x).toBe(1);
   });
 });
+
+describe('transform completion names only what changed (S9)', () => {
+  let context: ToolContext;
+  let tool: SelectionTool;
+  let completed: Array<[string[], string]>;
+  const at = (x: number, y: number) => ({
+    worldPosition: { x, y },
+    screenPosition: context.camera.worldToScreen({ x, y }),
+  });
+
+  beforeEach(() => {
+    context = createMockToolContext();
+    completed = [];
+    context.onTransformComplete = (ids, kind) => completed.push([[...ids].sort(), kind]);
+    tool = new SelectionTool(context);
+    context.sceneGraph.addNode(createTestRectangle('free', 0, 0, 100, 100));
+    context.sceneGraph.addNode({
+      ...createTestRectangle('locked', 300, 0, 100, 100),
+      locked: true,
+    });
+    context.sceneGraph.addNode(createTestGroup('g', 0, 300));
+    context.sceneGraph.addNode(createTestRectangle('child', 0, 0, 50, 50), 'g');
+    context.setSelectedIds(['free', 'locked', 'g', 'child']);
+  });
+
+  it('a drag names the layers it moved', () => {
+    tool.onPointerDown(createMockPointerEvent({ ...at(0, 0), button: 0 }));
+    tool.onPointerMove(createMockPointerEvent(at(40, 0)));
+    tool.onPointerUp(createMockPointerEvent({ ...at(40, 0), button: 0 }));
+    expect(completed).toEqual([[['free', 'g'].sort(), 'move']]);
+  });
+
+  it('a nudge names the layers it moved', () => {
+    tool.onKeyDown(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    tool.onKeyUp(new KeyboardEvent('keyup', { key: 'ArrowRight' }));
+    expect(completed).toEqual([[['free', 'g'].sort(), 'move']]);
+  });
+
+  it('a resize names the layers it resized', () => {
+    // free runs -50..50 and locked 250..350 across, both -50..50 up: drag the
+    // top right corner of the two
+    context.setSelectedIds(['free', 'locked']);
+    tool.onPointerDown(createMockPointerEvent({ ...at(350, 50), button: 0 }));
+    expect(tool.getMode()).toBe('resizing');
+    tool.onPointerMove(createMockPointerEvent(at(400, 100)));
+    tool.onPointerUp(createMockPointerEvent({ ...at(400, 100), button: 0 }));
+    expect(completed).toEqual([[['free'], 'resize']]);
+  });
+
+  it('a locked layer dragged over an artboard stays out of it', () => {
+    const board: ArtboardNode = {
+      id: 'board',
+      name: 'Board',
+      type: 'artboard',
+      parent: null,
+      children: [],
+      transform: createDefaultTransform(),
+      visible: true,
+      locked: false,
+      opacity: 1,
+      blendMode: 'normal',
+      width: 2000,
+      height: 2000,
+      fills: [],
+      clipContent: true,
+    };
+    context.sceneGraph.addNode(board);
+    tool.onPointerDown(createMockPointerEvent({ ...at(0, 0), button: 0 }));
+    tool.onPointerMove(createMockPointerEvent(at(10, 0)));
+    tool.onPointerUp(createMockPointerEvent({ ...at(10, 0), button: 0 }));
+    expect(context.sceneGraph.getNode('locked')!.parent).toBeNull();
+  });
+});
