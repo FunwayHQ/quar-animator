@@ -49,12 +49,15 @@ A selection has eight square handles around it:
 1. **Drag a corner handle** to resize in both directions.
 2. **Drag a side handle** to resize in one direction.
 3. **Rotate:** point just outside a corner, until the pointer becomes a curved
-   arrow, and drag around.
+   arrow, and drag around. A layer turns about its pivot: its middle, or the
+   joint a rigged part hangs from. Several layers turn together, about their
+   middle.
 
 While you drag a handle:
 
-- Hold [[Shift]] to keep the proportions (when resizing) or to turn in steps
-  of 15° (when rotating).
+- Hold [[Shift]] to keep the proportions (when resizing), or to stop at every
+  15° (when rotating): a layer lands on 0°, 15°, 30° and so on, and several
+  layers turn in steps of 15°.
 - Hold [[Alt]] to resize around the middle, so the opposite side moves too.
 
 Press [[Esc]] before you let go to put things back as they were.

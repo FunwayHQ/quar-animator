@@ -454,6 +454,84 @@ describe('useCanvasTools', () => {
     });
   });
 
+  describe('rotating a group', () => {
+    it('keys its rotation and, as it turns about its content, its position', () => {
+      useEditorStore.setState({
+        autoKeyframe: true,
+        currentFrame: 0,
+        timeline: createTimeline(),
+        selectedNodeIds: new Set(['g']),
+      });
+      // A group as Ctrl+G makes it (origin at the page corner) round a
+      // 40×40 square at (200, 100)
+      sceneGraph.addNode({
+        id: 'g',
+        name: 'Group',
+        type: 'group',
+        parent: null,
+        children: [],
+        transform: {
+          position: { x: 0, y: 0 },
+          rotation: 0,
+          scale: { x: 1, y: 1 },
+          anchor: { x: 0, y: 0 },
+          skew: { x: 0, y: 0 },
+        },
+        visible: true,
+        locked: false,
+        opacity: 1,
+        blendMode: 'normal',
+      });
+      sceneGraph.addNode(
+        {
+          id: 'sq',
+          name: 'Square',
+          type: 'rectangle',
+          parent: null,
+          children: [],
+          transform: {
+            position: { x: 200, y: 100 },
+            rotation: 0,
+            scale: { x: 1, y: 1 },
+            anchor: { x: 0.5, y: 0.5 },
+            skew: { x: 0, y: 0 },
+          },
+          visible: true,
+          locked: false,
+          opacity: 1,
+          blendMode: 'normal',
+          width: 40,
+          height: 40,
+          cornerRadius: [0, 0, 0, 0],
+          fills: [],
+          strokes: [],
+        },
+        'g'
+      );
+      const { result } = renderHook(() => useCanvasTools({ camera, sceneGraph }));
+
+      // Press just outside the box's top-left corner (180, 120), then go a
+      // quarter turn round its middle (200, 100)
+      const at = (x: number, y: number) => [camera.worldToScreen({ x, y }), { x, y }] as const;
+      act(() => result.current.handlePointerDown(...at(170, 130), createMockPointerEvent()));
+      act(() => result.current.handlePointerMove(...at(170, 70), createMockPointerEvent()));
+      act(() => result.current.handlePointerUp(...at(170, 70), createMockPointerEvent()));
+
+      // The square stays where it was, and the group's turn and shift are keyed
+      const square = sceneGraph.getWorldPosition('sq');
+      expect(square.x).toBeCloseTo(200, 6);
+      expect(square.y).toBeCloseTo(100, 6);
+      const { timeline } = useEditorStore.getState();
+      const keyed = (property: string) =>
+        timeline?.tracks.find((t) => t.nodeId === 'g' && t.property === property)?.keyframes[0]
+          ?.value as number | undefined;
+      expect(keyed('transform.rotation')).toBeCloseTo(90, 6);
+      expect(keyed('transform.position.x')).toBeCloseTo(300, 6);
+      expect(keyed('transform.position.y')).toBeCloseTo(-100, 6);
+      useEditorStore.setState({ autoKeyframe: false });
+    });
+  });
+
   describe('resizing a video layer', () => {
     it('keys its size, as a picture’s, when auto-keyframe is on', () => {
       useEditorStore.setState({

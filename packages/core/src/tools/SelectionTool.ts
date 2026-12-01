@@ -96,11 +96,25 @@ interface ResizeState {
 }
 
 interface RotationState {
-  initialBounds: SelectionBounds;
-  initialAngle: number; // Angle from center to start point (radians)
+  /** The point the selection turns about, in world space (getRotationPivot). */
+  pivot: Vector2;
+  initialAngle: number; // Angle from the pivot to the start point (radians)
   /** Degrees turned so far, counted past ±180° (a turn and a half is 540°). */
   turned: number;
-  initialRotations: Map<string, number>; // Initial rotation of each node
+  /** Each turning node as it was when the drag began. */
+  nodes: Map<string, RotatingNode>;
+}
+
+interface RotatingNode {
+  rotation: number;
+  /** Its position, in its parent's space */
+  position: Vector2;
+  /** Its origin on the page */
+  worldOrigin: Vector2;
+  /** Page → its parent's space (null at the top level) */
+  parentInverse: Matrix3 | null;
+  /** −1 inside a flipped parent, where a turn on the page is the other way round in its own space */
+  sign: 1 | -1;
 }
 
 interface NodeResizeState {
@@ -221,25 +235,19 @@ export class SelectionTool extends BaseTool {
           this.state.isDragging = true;
           this.dragMoved = false;
 
-          // Calculate initial angle from center to mouse
-          const initialAngle = Math.atan2(
-            worldPos.y - bounds.center.y,
-            worldPos.x - bounds.center.x
+          // The movable selected nodes turn about one point, and the angle
+          // is measured round it
+          const ids = this.movableSelectionIds(selectedIds);
+          const pivot = this.selectionManager.getRotationPivot(
+            ids,
+            this.context.sceneGraph,
+            displayResult
           );
-
-          // Capture initial rotations of the movable selected nodes.
-          const initialRotations = new Map<string, number>();
-          for (const id of this.movableSelectionIds(selectedIds)) {
-            const node = this.context.sceneGraph.getNode(id);
-            if (node) {
-              initialRotations.set(id, node.transform.rotation);
-            }
-          }
-
+          const initialAngle = Math.atan2(worldPos.y - pivot.y, worldPos.x - pivot.x);
           this.rotationState = {
-            initialBounds: bounds,
+            pivot,
             initialAngle,
-            initialRotations,
+            nodes: this.captureRotatingNodes(ids),
             turned: 0,
           };
           return;
@@ -440,8 +448,22 @@ export class SelectionTool extends BaseTool {
       if (this.dragMoved) this.context.onTransformComplete?.(selectedIds, 'resize');
       this.resizeState = null;
     } else if (this.mode === 'rotating') {
-      // Rotation completed - only fire completion if an actual drag occurred
-      if (this.dragMoved) this.context.onTransformComplete?.(selectedIds, 'rotate');
+      // Rotation completed - only fire completion if an actual drag occurred.
+      // Layers that turned about a point other than their origin moved too
+      if (this.dragMoved && this.rotationState) {
+        const sg = this.context.sceneGraph;
+        const turned = new Set(this.rotationState.nodes.keys());
+        const moved = new Set(
+          [...this.rotationState.nodes]
+            .filter(([id, start]) => {
+              const now = sg.getNode(id)?.transform.position;
+              return now && (now.x !== start.position.x || now.y !== start.position.y);
+            })
+            .map(([id]) => id)
+        );
+        this.context.onTransformComplete?.(turned, 'rotate');
+        if (moved.size > 0) this.context.onTransformComplete?.(moved, 'move');
+      }
       this.rotationState = null;
     } else if (this.mode === 'marquee' && this.startPoint) {
       // Update marquee rect with final position
@@ -548,14 +570,15 @@ export class SelectionTool extends BaseTool {
           this.mode = 'idle';
           this.state.isDragging = false;
         } else if (this.mode === 'rotating' && this.rotationState) {
-          // Revert rotation to initial rotations
-          for (const [id, initialRotation] of this.rotationState.initialRotations) {
+          // Put each node's rotation and position back
+          for (const [id, start] of this.rotationState.nodes) {
             const node = this.context.sceneGraph.getNode(id);
             if (node) {
               this.context.sceneGraph.updateNode(id, {
                 transform: {
                   ...node.transform,
-                  rotation: initialRotation,
+                  rotation: start.rotation,
+                  position: { ...start.position },
                 },
               });
             }
@@ -1501,13 +1524,10 @@ export class SelectionTool extends BaseTool {
   private performRotation(worldPos: Vector2, constrained: boolean): void {
     if (!this.rotationState) return;
 
-    const { initialBounds, initialAngle, initialRotations } = this.rotationState;
+    const { pivot, initialAngle, nodes } = this.rotationState;
 
-    // Calculate current angle from center to mouse
-    const currentAngle = Math.atan2(
-      worldPos.y - initialBounds.center.y,
-      worldPos.x - initialBounds.center.x
-    );
+    // Calculate current angle from the pivot to the pointer
+    const currentAngle = Math.atan2(worldPos.y - pivot.y, worldPos.x - pivot.x);
 
     // Calculate rotation delta (radians to degrees), kept continuous with the
     // last move: atan2 jumps by 360° at the ±180° seam, and a keyframed
@@ -1515,27 +1535,61 @@ export class SelectionTool extends BaseTool {
     const raw = (currentAngle - initialAngle) * (180 / Math.PI);
     const turned = raw + 360 * Math.round((this.rotationState.turned - raw) / 360);
     this.rotationState.turned = turned;
-    let deltaRotation = turned;
+    let delta = turned;
 
-    // Constrain to 15-degree increments when shift is held
+    // Shift: one layer lands on 15° angles (0, 15, 30…); several turn by 15° steps
     if (constrained) {
-      deltaRotation = Math.round(deltaRotation / 15) * 15;
+      const only = nodes.size === 1 ? [...nodes.values()][0] : undefined;
+      if (only) {
+        const target = Math.round((only.rotation + only.sign * delta) / 15) * 15;
+        delta = (target - only.rotation) * only.sign;
+      } else {
+        delta = Math.round(delta / 15) * 15;
+      }
     }
 
-    // Apply rotation to each selected node
-    for (const [id, initialRotation] of initialRotations) {
+    // Each node turns by the same angle on the page, and its origin swings
+    // round the pivot with it
+    const rad = delta * (Math.PI / 180);
+    for (const [id, start] of nodes) {
       const node = this.context.sceneGraph.getNode(id);
       if (!node) continue;
 
-      const newRotation = initialRotation + deltaRotation;
+      let position = start.position;
+      const offset = vec2.subtract(start.worldOrigin, pivot);
+      if (Math.abs(offset.x) > 1e-9 || Math.abs(offset.y) > 1e-9) {
+        const world = vec2.add(pivot, vec2.rotate(offset, rad));
+        position = start.parentInverse ? mat3.transformPoint(start.parentInverse, world) : world;
+      }
 
       this.context.sceneGraph.updateNode(id, {
         transform: {
           ...node.transform,
-          rotation: newRotation,
+          rotation: start.rotation + start.sign * delta,
+          position: { ...position },
         },
       });
     }
+  }
+
+  /** The nodes a rotate drag turns, as they are when it begins. */
+  private captureRotatingNodes(ids: string[]): Map<string, RotatingNode> {
+    const sg = this.context.sceneGraph;
+    const nodes = new Map<string, RotatingNode>();
+    for (const id of ids) {
+      const node = sg.getNode(id);
+      if (!node) continue;
+      const world = sg.getWorldTransform(id);
+      const parent = node.parent ? sg.getWorldTransform(node.parent) : null;
+      nodes.set(id, {
+        rotation: node.transform.rotation,
+        position: { ...node.transform.position },
+        worldOrigin: { x: world.tx, y: world.ty },
+        parentInverse: parent ? mat3.invert(parent) : null,
+        sign: parent && parent.a * parent.d - parent.b * parent.c < 0 ? -1 : 1,
+      });
+    }
+    return nodes;
   }
 
   /**

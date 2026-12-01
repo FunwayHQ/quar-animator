@@ -738,4 +738,44 @@ describe('SelectionManager', () => {
       expect(bounds?.height).toBeCloseTo(20);
     });
   });
+  describe('getRotationPivot', () => {
+    const pivotOf = (ids: string[]) => {
+      const set = new Set(ids);
+      const frame = manager.getSelectionBoundsForDisplay(set, sceneGraph)!;
+      return manager.getRotationPivot(set, sceneGraph, frame);
+    };
+
+    it('is a layer’s own origin when that lies inside it, turned or not', () => {
+      const rect = createTestRectangle('r', 100, 200, 60, 40);
+      rect.transform.rotation = 30;
+      sceneGraph.addNode(rect);
+      expect(pivotOf(['r'])).toEqual({ x: 100, y: 200 });
+
+      // An odd-sided star turns about its origin, not its box's middle
+      sceneGraph.addNode(createTestPolygon('star', 200, 300, 100, 5, 40, 45));
+      const star = pivotOf(['star']);
+      expect(star.x).toBeCloseTo(200, 6);
+      expect(star.y).toBeCloseTo(300, 6);
+    });
+
+    it('is the middle of a turned layer whose origin lies outside it', () => {
+      // A layer at the origin whose 100×20 drawing sits 200 to its right (a
+      // Pen path's origin is the page corner), turned 90°: its middle is
+      // 250 above the origin
+      sceneGraph.addNode(createTestRectangle('p', 0, 0, 0, 0));
+      const frame = {
+        bounds: { rect: { x: 200, y: -10, width: 100, height: 20 }, center: { x: 0, y: 0 } },
+        rotation: 90,
+      };
+      const pivot = manager.getRotationPivot(['p'], sceneGraph, frame);
+      expect(pivot.x).toBeCloseTo(0, 6);
+      expect(pivot.y).toBeCloseTo(250, 6);
+    });
+
+    it('is the middle of several layers', () => {
+      sceneGraph.addNode(createTestRectangle('a', 0, 0, 20, 20));
+      sceneGraph.addNode(createTestRectangle('b', 100, 0, 20, 20));
+      expect(pivotOf(['a', 'b'])).toEqual({ x: 50, y: 0 });
+    });
+  });
 });

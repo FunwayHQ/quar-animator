@@ -3,7 +3,14 @@
  * Calculates bounding boxes for selected nodes
  */
 
-import type { Matrix3, Node, Rect, SymbolDefinition, SymbolInstanceNode } from '@quar/types';
+import type {
+  Matrix3,
+  Node,
+  Rect,
+  SymbolDefinition,
+  SymbolInstanceNode,
+  Vector2,
+} from '@quar/types';
 import type { SceneGraph } from '../SceneGraph';
 import type { SelectionBounds } from './types';
 import { rect, mat3 } from '../math';
@@ -304,5 +311,51 @@ export class SelectionManager {
     }
 
     return result;
+  }
+
+  // --------------------------------------------------------------------------
+  // Rotation Pivot
+  // --------------------------------------------------------------------------
+
+  /**
+   * The point the rotate handle turns the selection about, in world space.
+   * One layer turns about its own pivot, its origin, when that lies inside it
+   * (a drawn shape's center, a rigged part's joint). A layer whose origin is
+   * outside it (a Pen path or brush stroke whose origin is the page corner, a
+   * Ctrl+G group) turns about its center, and so do several layers together.
+   * `frame` is the selection's display frame (getSelectionBoundsForDisplay).
+   */
+  getRotationPivot(
+    ids: Iterable<string>,
+    sceneGraph: SceneGraph,
+    frame: { bounds: SelectionBounds; rotation: number }
+  ): Vector2 {
+    // The display frame is the box `rect`, turned by `rotation` about
+    // `bounds.center` (for one layer, its origin)
+    const { rect: r, center: turnCenter } = frame.bounds;
+    const turn = (p: Vector2, degrees: number): Vector2 => {
+      const rad = degrees * (Math.PI / 180);
+      const dx = p.x - turnCenter.x;
+      const dy = p.y - turnCenter.y;
+      return {
+        x: turnCenter.x + dx * Math.cos(rad) - dy * Math.sin(rad),
+        y: turnCenter.y + dx * Math.sin(rad) + dy * Math.cos(rad),
+      };
+    };
+    const middle = turn({ x: r.x + r.width / 2, y: r.y + r.height / 2 }, frame.rotation);
+    const list = [...ids];
+    if (list.length !== 1) return middle;
+
+    const m = sceneGraph.getWorldTransform(list[0]!);
+    const origin = { x: m.tx, y: m.ty };
+    const inFrame = turn(origin, -frame.rotation);
+    // A joint on the outline counts as inside
+    const slack = 1e-6 * Math.max(1, r.width, r.height);
+    const inside =
+      inFrame.x >= r.x - slack &&
+      inFrame.x <= r.x + r.width + slack &&
+      inFrame.y >= r.y - slack &&
+      inFrame.y <= r.y + r.height + slack;
+    return inside ? origin : middle;
   }
 }
