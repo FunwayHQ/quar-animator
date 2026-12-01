@@ -584,6 +584,19 @@ describe('Canvas', () => {
       expect(useEditorStore.getState().selectedNodeIds).toEqual(new Set(['far', 'big']));
     });
 
+    it('keeps the selection when a selected layer is under the pointer, beneath another', () => {
+      const sceneGraph = renderCanvasWithScene();
+      act(() => {
+        // The selected shape lies under a bigger one at the pointer (a bone
+        // over the shape bound to it, say)
+        sceneGraph.addNode(shape('picked', 0, 100_000));
+        sceneGraph.addNode(shape('above', 0, 200_000));
+        useEditorStore.setState({ activeTool: 'selection', selectedNodeIds: new Set(['picked']) });
+      });
+      rightClick();
+      expect(useEditorStore.getState().selectedNodeIds).toEqual(new Set(['picked']));
+    });
+
     it('says what it would do now, each time it opens', () => {
       const sceneGraph = renderCanvasWithScene();
       act(() => {

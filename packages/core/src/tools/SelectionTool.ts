@@ -804,6 +804,22 @@ export class SelectionTool extends BaseTool {
     return null;
   }
 
+  /**
+   * Whether a selected layer is under this point, even beneath others: a
+   * right-click there keeps the selection, as in Figma (a bone over the
+   * shape bound to it, say).
+   */
+  selectionAt(worldPoint: Vector2): boolean {
+    const sg = this.context.sceneGraph;
+    for (const id of this.context.getSelectedIds()) {
+      const node = sg.getNode(id);
+      if (!node || node.type === 'artboard' || !node.visible) continue;
+      if (this.context.isHiddenOnCanvas?.(id)) continue;
+      if (this.isPointInNode(worldPoint, node)) return true;
+    }
+    return false;
+  }
+
   /** Find an artboard whose top-left corner label was clicked. */
   private hitTestArtboardCorner(screenPoint: Vector2): Node | null {
     return artboardLabelAt(this.context.sceneGraph, this.context.camera, screenPoint);

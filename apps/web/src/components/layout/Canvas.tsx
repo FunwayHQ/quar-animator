@@ -1897,10 +1897,11 @@ export function Canvas({
       if (canvas && camera && !state.isDrawing && !pickedPoints) {
         const box = canvas.getBoundingClientRect();
         const screen = { x: e.clientX - box.left, y: e.clientY - box.top };
-        const hit = _toolManagerRef.current
-          ?.getTool<SelectionTool>('selection')
-          ?.layerAt(camera.screenToWorld(screen), screen);
-        if (hit && !state.selectedNodeIds.has(hit.id)) {
+        const selection = _toolManagerRef.current?.getTool<SelectionTool>('selection');
+        const world = camera.screenToWorld(screen);
+        const hit = selection?.layerAt(world, screen);
+        // On a selected layer (even beneath another), the menu is for the selection
+        if (hit && !state.selectedNodeIds.has(hit.id) && !selection?.selectionAt(world)) {
           if (hit.leavesGroup) state.exitGroup();
           state.setSelection([hit.id]);
         }
