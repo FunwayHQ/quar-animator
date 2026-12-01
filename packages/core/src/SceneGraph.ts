@@ -36,6 +36,22 @@ type EventCallback = (event: SceneGraphEvent) => void;
 // Default Values
 // ============================================================================
 
+/**
+ * Whether a node can't be edited on the canvas: it's locked, or a group,
+ * artboard or other layer it's in is. A locked group locks its content.
+ */
+export function isEffectivelyLocked(
+  sceneGraph: { getNode(id: string): Node | undefined },
+  node: Node
+): boolean {
+  let current: Node | undefined = node;
+  for (let depth = 0; current && depth < 100; depth++) {
+    if (current.locked) return true;
+    current = current.parent ? sceneGraph.getNode(current.parent) : undefined;
+  }
+  return false;
+}
+
 export function createDefaultTransform(): Transform {
   return {
     position: { x: 0, y: 0 },

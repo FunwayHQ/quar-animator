@@ -1,5 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { SceneGraph, createDefaultTransform, createGroupNode } from './SceneGraph';
+import {
+  SceneGraph,
+  createDefaultTransform,
+  createGroupNode,
+  isEffectivelyLocked,
+} from './SceneGraph';
 import type { Node, GroupNode } from '@quar/types';
 
 describe('SceneGraph', () => {
@@ -1148,5 +1153,21 @@ describe('SceneGraph', () => {
         });
       }).not.toThrow();
     });
+  });
+});
+
+describe('isEffectivelyLocked (S8)', () => {
+  it('is true for a locked layer and for anything inside a locked group', () => {
+    const sg = new SceneGraph();
+    sg.addNode({ ...createGroupNode('outer', 'Outer'), locked: true });
+    sg.addNode(createGroupNode('inner', 'Inner'), 'outer');
+    sg.addNode(createGroupNode('leaf', 'Leaf'), 'inner');
+    sg.addNode(createGroupNode('free', 'Free'));
+    expect(isEffectivelyLocked(sg, sg.getNode('outer')!)).toBe(true);
+    expect(isEffectivelyLocked(sg, sg.getNode('leaf')!)).toBe(true);
+    expect(isEffectivelyLocked(sg, sg.getNode('free')!)).toBe(false);
+
+    sg.updateNode('outer', { locked: false });
+    expect(isEffectivelyLocked(sg, sg.getNode('leaf')!)).toBe(false);
   });
 });

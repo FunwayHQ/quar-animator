@@ -6,7 +6,7 @@
  * keyframes too, so it stays flipped as it animates.
  */
 
-import { mat3 } from '@quar/core';
+import { isEffectivelyLocked, mat3 } from '@quar/core';
 import type { Matrix3, Node, Vector2 } from '@quar/types';
 import { mapPlacement, type Placement } from './reparent';
 
@@ -87,8 +87,8 @@ export function flippableLayers(
   };
   return [...selected].filter((id) => {
     const node = sceneGraph.getNode(id);
-    if (!node || node.locked || node.type === 'bone' || node.type === 'ik-target') return false;
-    const above = ancestors(node);
-    return !above.some((parent) => parent.locked || selected.has(parent.id));
+    if (!node || node.type === 'bone' || node.type === 'ik-target') return false;
+    if (isEffectivelyLocked(sceneGraph, node)) return false;
+    return !ancestors(node).some((parent) => selected.has(parent.id));
   });
 }

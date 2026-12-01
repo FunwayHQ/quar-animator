@@ -5,7 +5,7 @@
 
 import type { CanvasPointerEvent, Node, PathNode, PathPoint, Vector2 } from '@quar/types';
 import { BaseTool, type ToolContext } from './BaseTool';
-import { createDefaultTransform } from '../SceneGraph';
+import { createDefaultTransform, isEffectivelyLocked } from '../SceneGraph';
 import { vec2, mat3 } from '../math';
 import {
   convertPointType as convertPointTypeUtil,
@@ -407,11 +407,7 @@ export class PenTool extends BaseTool {
   }
 
   private isLockedInScene(node: Node): boolean {
-    for (let current: Node | undefined = node; current; ) {
-      if (current.locked) return true;
-      current = current.parent ? this.context.sceneGraph.getNode(current.parent) : undefined;
-    }
-    return false;
+    return isEffectivelyLocked(this.context.sceneGraph, node);
   }
 
   /**

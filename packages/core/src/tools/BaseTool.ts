@@ -15,7 +15,7 @@ import type {
   PathPoint,
   Matrix3,
 } from '@quar/types';
-import type { SceneGraph } from '../SceneGraph';
+import { isEffectivelyLocked, type SceneGraph } from '../SceneGraph';
 import type { Camera } from '../Camera';
 import type { SmartGuide } from './smartGuides';
 import { SelectionManager } from '../selection';
@@ -361,7 +361,7 @@ export function artboardLabelAt(
   const candidates: Array<{ node: Node; distance: number }> = [];
 
   sceneGraph.traverseVisible((node) => {
-    if (node.type !== 'artboard' || node.locked) return;
+    if (node.type !== 'artboard' || isEffectivelyLocked(sceneGraph, node)) return;
 
     const worldTransform = sceneGraph.getWorldTransform(node.id);
     const localTopLeft = {

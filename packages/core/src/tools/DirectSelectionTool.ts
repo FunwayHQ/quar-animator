@@ -37,6 +37,7 @@ import {
   segmentEndIndex,
 } from '../path/pathEditing';
 import { getTextLocalBounds } from '../font/textPlacement';
+import { isEffectivelyLocked } from '../SceneGraph';
 
 // ============================================================================
 // Image Vertex Helpers
@@ -1141,11 +1142,7 @@ export class DirectSelectionTool extends BaseTool {
 
   /** Locked, or inside a locked group: not editable on the canvas. */
   private isLockedInScene(node: Node): boolean {
-    for (let current: Node | null = node; current; ) {
-      if (current.locked) return true;
-      current = current.parent ? (this.context.sceneGraph.getNode(current.parent) ?? null) : null;
-    }
-    return false;
+    return isEffectivelyLocked(this.context.sceneGraph, node);
   }
 
   // --------------------------------------------------------------------------

@@ -2727,3 +2727,61 @@ describe('SelectionTool', () => {
     });
   });
 });
+
+describe('a locked group locks what is in it (S8)', () => {
+  let context: ToolContext;
+  let tool: SelectionTool;
+  const press = (pos: { x: number; y: number }, clickCount = 1) => {
+    const event = {
+      worldPosition: pos,
+      screenPosition: context.camera.worldToScreen(pos),
+      button: 0,
+      clickCount,
+    };
+    tool.onPointerDown(createMockPointerEvent(event));
+    tool.onPointerUp(createMockPointerEvent(event));
+  };
+
+  beforeEach(() => {
+    context = createMockToolContext();
+    tool = new SelectionTool(context);
+    // Below: a big rectangle. Above it: a locked group with a rectangle in it
+    context.sceneGraph.addNode(createTestRectangle('below', 0, 0, 400, 400));
+    context.sceneGraph.addNode({ ...createTestGroup('g', 0, 0), locked: true });
+    context.sceneGraph.addNode(createTestRectangle('inside', 0, 0, 100, 100), 'g');
+  });
+
+  it('a click on its content passes through to what is below', () => {
+    press({ x: 0, y: 0 });
+    expect([...context.getSelectedIds()]).toEqual(['below']);
+  });
+
+  it('a double-click does not enter it', () => {
+    const entered = vi.fn();
+    context.setEnteredGroupId = entered;
+    press({ x: 0, y: 0 }, 2);
+    expect(entered).not.toHaveBeenCalledWith('g');
+  });
+
+  it('a box drawn round its content leaves it out', () => {
+    const at = (x: number, y: number) => ({
+      worldPosition: { x, y },
+      screenPosition: context.camera.worldToScreen({ x, y }),
+    });
+    // From empty canvas outside everything, round all of it
+    tool.onPointerDown(createMockPointerEvent({ ...at(-300, -300), button: 0 }));
+    tool.onPointerMove(createMockPointerEvent(at(300, 300)));
+    tool.onPointerUp(createMockPointerEvent({ ...at(300, 300), button: 0 }));
+    expect(context.getSelectedIds().has('g')).toBe(false);
+    expect(context.getSelectedIds().has('inside')).toBe(false);
+    expect(context.getSelectedIds().has('below')).toBe(true);
+  });
+
+  it('its content is not moved when it is in the selection', () => {
+    context.setSelectedIds(['inside', 'below']);
+    const before = context.sceneGraph.getNode('inside')!.transform.position;
+    tool.onKeyDown(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    expect(context.sceneGraph.getNode('inside')!.transform.position).toEqual(before);
+    expect(context.sceneGraph.getNode('below')!.transform.position.x).toBe(1);
+  });
+});

@@ -21,6 +21,7 @@ import { getPolygonBounds, getPathBounds } from '../path/pathUtils';
 import { getTextLocalBounds } from '../font/textPlacement';
 import { getTextNodeBounds } from '../font/textMetrics';
 import { getSymbolBounds } from '../symbols/symbolResolver';
+import { isEffectivelyLocked } from '../SceneGraph';
 import { calculateSmartGuideSnap, type SmartGuide, type SmartGuideTarget } from './smartGuides';
 
 /**
@@ -693,7 +694,8 @@ export class SelectionTool extends BaseTool {
 
   /** True if the node exists and is locked (protected from canvas edits). */
   private isLocked(id: string): boolean {
-    return this.context.sceneGraph.getNode(id)?.locked === true;
+    const node = this.context.sceneGraph.getNode(id);
+    return node !== undefined && isEffectivelyLocked(this.context.sceneGraph, node);
   }
 
   /**
@@ -706,7 +708,7 @@ export class SelectionTool extends BaseTool {
     const result: string[] = [];
     for (const id of ids) {
       const node = sg.getNode(id);
-      if (!node || node.locked) continue;
+      if (!node || isEffectivelyLocked(sg, node)) continue;
       let parentId = node.parent;
       let ancestorSelected = false;
       while (parentId) {
@@ -757,7 +759,8 @@ export class SelectionTool extends BaseTool {
     this.context.sceneGraph.traverseVisible((node) => {
       // Artboard backgrounds should not intercept clicks on their contents.
       // The frame itself is hit-tested separately at its top-left corner.
-      if (node.locked || node.type === 'artboard') return; // clicks pass through locked nodes (F053)
+      // Clicks pass through locked layers, and what's in a locked group (F053)
+      if (node.type === 'artboard' || isEffectivelyLocked(this.context.sceneGraph, node)) return;
       // Nor can hidden bones be picked off the canvas
       if (this.context.isHiddenOnCanvas?.(node.id)) return;
       if (this.isPointInNode(worldPoint, node)) {
@@ -1016,7 +1019,8 @@ export class SelectionTool extends BaseTool {
     const scopedNodes: Node[] = [];
 
     this.context.sceneGraph.traverseVisible((node) => {
-      if (node.locked || node.type === 'artboard') return; // marquee ignores locked nodes and frames
+      // The box ignores frames, locked layers and what's in a locked group
+      if (node.type === 'artboard' || isEffectivelyLocked(this.context.sceneGraph, node)) return;
       if (this.context.isHiddenOnCanvas?.(node.id)) return;
       let bounds = this.getNodeBounds(node);
       if (!bounds) return;

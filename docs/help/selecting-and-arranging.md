@@ -185,7 +185,8 @@ show them again.
   layer isn't drawn on the canvas.
 - **Lock or unlock** it: click the lock (2). A locked layer stays put: it
   can't be selected, moved or [erased](brush-and-eraser.md#eraser) on the
-  canvas, and clicks go through it to what's behind.
+  canvas, and clicks go through it to what's behind. Locking a group or an
+  artboard locks everything in it.
 - **Rename** it: double-click its row, type the name and press [[Enter]].
   [[Esc]] keeps the old name.
 - **Reorder:** drag a row up or down and let go between two rows.
