@@ -1369,4 +1369,68 @@ describe('useCanvasTools', () => {
       expect(track?.keyframes[0]?.value).toBeCloseTo(-40, 5);
     });
   });
+  describe('the Pen closing a keyed path it draws on (T1.15)', () => {
+    beforeEach(() => {
+      useEditorStore.getState().resetProject();
+      useEditorStore.getState().clearHistory();
+    });
+
+    it('closes its Shape keyframes too', () => {
+      const corner = (x: number, y: number) => ({
+        position: { x, y },
+        handleIn: null,
+        handleOut: null,
+        type: 'corner' as const,
+      });
+      const points = [corner(0, 0), corner(100, 0), corner(50, 80)];
+      sceneGraph.addNode({
+        id: 'line',
+        name: 'line',
+        type: 'path',
+        parent: null,
+        children: [],
+        transform: {
+          position: { x: 0, y: 0 },
+          rotation: 0,
+          scale: { x: 1, y: 1 },
+          anchor: { x: 0, y: 0 },
+          skew: { x: 0, y: 0 },
+        },
+        visible: true,
+        locked: false,
+        opacity: 1,
+        blendMode: 'normal',
+        points,
+        closed: false,
+        fills: [],
+        strokes: [],
+      } as never);
+      useEditorStore.getState().addKeyframeAtFrame('line', 'points', 0, structuredClone(points));
+      useEditorStore.getState().setSelection(['line']);
+
+      const { result } = renderHook(() => useCanvasTools({ camera, sceneGraph }));
+      act(() => useEditorStore.getState().setActiveTool('pen'));
+      // From its end (50, 80) back to its start: closed
+      for (const at of [
+        { x: 50, y: 80 },
+        { x: 0, y: 0 },
+      ]) {
+        act(() => {
+          result.current.handlePointerDown(camera.worldToScreen(at), at, createMockPointerEvent());
+          result.current.handlePointerUp(
+            camera.worldToScreen(at),
+            at,
+            createMockPointerEvent({ buttons: 0 })
+          );
+        });
+      }
+
+      expect((sceneGraph.getNode('line') as { closed: boolean }).closed).toBe(true);
+      const shape = useEditorStore
+        .getState()
+        .timeline?.tracks.find((t) => t.nodeId === 'line' && t.property === 'points')?.keyframes[0]
+        ?.value as { closed?: boolean } | undefined;
+      expect(shape?.closed).toBe(true);
+    });
+  });
 });

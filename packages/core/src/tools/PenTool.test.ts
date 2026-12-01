@@ -967,6 +967,49 @@ describe('PenTool', () => {
       expect(tool.isCurrentlyDrawing()).toBe(false);
     });
 
+    it('reports a close with the points it drew on, so Shape keyframes close too (P8)', () => {
+      const onPathPointsChange = vi.fn();
+      context.onPathPointsChange = onPathPointsChange;
+      const path = addPath(
+        [
+          [0, 0],
+          [100, 0],
+        ],
+        false
+      );
+      click(100, 0);
+      click(50, 80);
+      click(0, 0);
+      expect(onPathPointsChange).toHaveBeenCalledWith(path.id, expect.anything(), {
+        kind: 'extend',
+        at: 'end',
+        points: [expect.objectContaining({ position: { x: 50, y: 80 } })],
+        closed: true,
+      });
+    });
+
+    it('reports a close that adds no point (P8)', () => {
+      const onPathPointsChange = vi.fn();
+      context.onPathPointsChange = onPathPointsChange;
+      const path = addPath(
+        [
+          [0, 0],
+          [100, 0],
+          [50, 80],
+        ],
+        false
+      );
+      click(50, 80);
+      click(0, 0);
+      expect((context.sceneGraph.getNode(path.id) as PathNode).closed).toBe(true);
+      expect(onPathPointsChange).toHaveBeenCalledWith(path.id, expect.anything(), {
+        kind: 'extend',
+        at: 'end',
+        points: [],
+        closed: true,
+      });
+    });
+
     it('leaves the path as it was on Escape', () => {
       const path = addPath(
         [

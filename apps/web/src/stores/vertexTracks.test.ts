@@ -291,6 +291,41 @@ describe('remapVertexTracks', () => {
   });
 });
 
+describe('a path drawn on and closed (the Pen, P8)', () => {
+  it('closes its Shape keyframes, older ones made Shapes', () => {
+    const before = path([point(0, 0), point(100, 0)]);
+    const timeline = timelineWith(
+      track('points', [
+        [0, [point(0, 0), point(100, 0)]],
+        [10, { points: [point(0, 0), point(100, 20)], closed: false }],
+      ])
+    );
+    const next = remapVertexTracks(timeline, 'p', before, {
+      kind: 'extend',
+      at: 'end',
+      points: [point(50, 80)],
+      closed: true,
+    });
+    const shapes = find(next, 'points').keyframes.map((k) => k.value as PathShape);
+    expect(shapes.map((shape) => shape.closed)).toEqual([true, true]);
+    expect(shapes.map((shape) => shape.points.length)).toEqual([3, 3]);
+  });
+
+  it('closes them when it adds no point', () => {
+    const before = path([point(0, 0), point(100, 0), point(50, 80)]);
+    const timeline = timelineWith(
+      track('points', [[0, [point(0, 0), point(100, 0), point(50, 80)]]])
+    );
+    const next = remapVertexTracks(timeline, 'p', before, {
+      kind: 'extend',
+      at: 'end',
+      points: [],
+      closed: true,
+    });
+    expect((find(next, 'points').keyframes[0]!.value as PathShape).closed).toBe(true);
+  });
+});
+
 describe('a closed path opened at a point (the Eraser)', () => {
   // A closed path whose third point is to come first
   const before = { ...path([point(0, 0), point(100, 0), point(0, 100)]), closed: true };

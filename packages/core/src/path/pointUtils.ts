@@ -26,7 +26,8 @@ const DEFAULT_HANDLE_LENGTH = 30;
  * @param point         The source point to convert.
  * @param prevPosition  Position of the previous neighbor (or null).
  * @param nextPosition  Position of the next neighbor (or null).
- * @param defaultHandleLength  Handle length when creating smooth handles (default 30).
+ * @param defaultHandleLength  Handle length when the point has no neighbours (default 30);
+ *   otherwise each handle reaches a third of the way to its neighbour.
  */
 export function convertPointType(
   point: PathPoint,
@@ -61,15 +62,25 @@ export function convertPointType(
       }
     }
 
+    // Each handle a third of the way to its neighbour, as a curve fit through
+    // the points would have it (a fixed length loops on a small path). With
+    // one neighbour both use it; with none, the default length.
+    const third = (other: Vector2 | null): number | null => {
+      const length = other ? vec2.length(vec2.subtract(other, point.position)) / 3 : 0;
+      return length > 1e-9 ? length : null;
+    };
+    const inLength = third(prevPosition) ?? third(nextPosition) ?? defaultHandleLength;
+    const outLength = third(nextPosition) ?? third(prevPosition) ?? defaultHandleLength;
+
     return {
       ...point,
       handleOut: {
-        x: direction.x * defaultHandleLength,
-        y: direction.y * defaultHandleLength,
+        x: direction.x * outLength,
+        y: direction.y * outLength,
       },
       handleIn: {
-        x: -direction.x * defaultHandleLength,
-        y: -direction.y * defaultHandleLength,
+        x: -direction.x * inLength,
+        y: -direction.y * inLength,
       },
       type: 'smooth',
     };

@@ -43,8 +43,11 @@ export type PathPointsChange =
   | { kind: 'insert'; segmentIndex: number; t: number }
   /** These points deleted (contours left empty go too) */
   | { kind: 'delete'; indices: number[] }
-  /** An open path continued from one end (its main contour): these points added there */
-  | { kind: 'extend'; at: 'start' | 'end'; points: PathPoint[] }
+  /**
+   * An open path continued from one end (its main contour): these points
+   * added there (none, when it was only closed), and `closed` when it closed
+   */
+  | { kind: 'extend'; at: 'start' | 'end'; points: PathPoint[]; closed?: boolean }
   /**
    * A closed path opened before this point of its main contour, which starts
    * there now: its points turned round so point `at` is the first.

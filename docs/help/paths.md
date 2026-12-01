@@ -40,7 +40,8 @@ While you draw:
 - Hold [[Alt]] while you drag out handles to move only the one going forward.
   The point becomes a corner, so the path can leave it in a new direction.
 - [[Alt]]-click a point of the path you're drawing to switch it between corner
-  and smooth.
+  and smooth. A corner made smooth gets handles a third of the way to the
+  points beside it.
 - Press [[Backspace]] or [[Delete]] to take away the last point.
 - Press [[Esc]] to throw away the path you're drawing.
 

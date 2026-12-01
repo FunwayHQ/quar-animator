@@ -478,11 +478,13 @@ export class PenTool extends BaseTool {
       // Closed, it can take a fill: the Pen's own, if it had none
       ...(closed && node.fills.length === 0 ? { fills: [this.context.defaultFill] } : {}),
     });
-    if (added > 0) {
+    if (added > 0 || closed) {
+      // A close too, so the path's Shape keyframes close with it (P8)
       this.context.onPathPointsChange?.(node.id, node, {
         kind: 'extend',
         at: fromStart ? 'start' : 'end',
-        points: newPoints,
+        points: added > 0 ? newPoints : [],
+        ...(closed ? { closed: true } : {}),
       });
     }
     this.resetPenState();

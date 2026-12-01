@@ -4,11 +4,10 @@
  * and cutting them, and the keyframes that have to follow.
  */
 
-import type { Matrix3, PathNode, PathPoint, PathShape, PropertyTrack, Timeline } from '@quar/types';
+import type { Matrix3, PathNode, PathPoint, PropertyTrack, Timeline } from '@quar/types';
 import {
   getAllPoints,
   getPathBounds,
-  isPathShape,
   joinContours,
   reversePath,
   simplifyContour,
@@ -16,7 +15,7 @@ import {
   vec2,
 } from '@quar/core';
 import { generateId } from '@quar/animation';
-import { pointPrefix, rewritePointTracks } from './vertexTracks';
+import { pointPrefix, rewritePointTracks, shapesClosed } from './vertexTracks';
 
 /** Each of the path's contours the other way round (its handles swapped). */
 export function reversedContours(node: PathNode): Pick<PathNode, 'points' | 'subpaths'> {
@@ -60,18 +59,7 @@ export function closedShapeTracks(timeline: Timeline, node: PathNode, closed: bo
   const tracks = timeline.tracks.map((track) => {
     if (track.nodeId !== node.id || track.property !== 'points') return track;
     changed = true;
-    return {
-      ...track,
-      keyframes: track.keyframes.map((keyframe) => {
-        if (isPathShape(keyframe.value))
-          return { ...keyframe, value: { ...keyframe.value, closed } };
-        if (!Array.isArray(keyframe.value)) return keyframe;
-        const shape: PathShape = { points: keyframe.value as PathPoint[], closed };
-        if (node.subpaths && node.subpaths.length > 0)
-          shape.subpaths = structuredClone(node.subpaths);
-        return { ...keyframe, value: shape };
-      }),
-    };
+    return shapesClosed(track, node, closed);
   });
   return changed ? { ...timeline, tracks } : timeline;
 }

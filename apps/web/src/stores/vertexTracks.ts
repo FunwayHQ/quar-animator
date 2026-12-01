@@ -140,7 +140,10 @@ export function remapVertexTracks(
     }
     if (track.property === 'points') {
       let reshaped = reshapeShapeKeyframes(track, lengths, change);
-      if (change.kind === 'open') reshaped = openedShapes(reshaped, before);
+      if (change.kind === 'open') reshaped = shapesClosed(reshaped, before, false);
+      // The Pen closed it as it drew on
+      if (change.kind === 'extend' && change.closed)
+        reshaped = shapesClosed(reshaped, before, true);
       if (reshaped !== track) changed = true;
       tracks.push(reshaped);
       continue;
@@ -238,17 +241,16 @@ function reshapedContours(
 }
 
 /**
- * Shape keyframes of a path that opened: open too. An older keyframe (the
- * main contour alone) becomes a Shape, with the path's other contours.
+ * Shape keyframes of a path that opened or closed: so too. An older keyframe
+ * (the main contour alone) becomes a Shape, with the path's other contours.
  */
-function openedShapes(track: PropertyTrack, node: PathNode): PropertyTrack {
+export function shapesClosed(track: PropertyTrack, node: PathNode, closed: boolean): PropertyTrack {
   return {
     ...track,
     keyframes: track.keyframes.map((keyframe) => {
-      if (isPathShape(keyframe.value))
-        return { ...keyframe, value: { ...keyframe.value, closed: false } };
+      if (isPathShape(keyframe.value)) return { ...keyframe, value: { ...keyframe.value, closed } };
       if (!Array.isArray(keyframe.value)) return keyframe;
-      const shape: PathShape = { points: keyframe.value as PathPoint[], closed: false };
+      const shape: PathShape = { points: keyframe.value as PathPoint[], closed };
       if (node.subpaths && node.subpaths.length > 0)
         shape.subpaths = structuredClone(node.subpaths);
       return { ...keyframe, value: shape };
