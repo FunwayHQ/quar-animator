@@ -91,6 +91,7 @@ import { withNewIds } from './duplicatePage';
 import {
   applyPlacement,
   mapPlacement,
+  groupOriginFor,
   multiply6,
   placementOf,
   remapPlacementTimeline,
@@ -2707,9 +2708,14 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     // Create and add the group node
     const groupId = `group_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const group = createGroupNode(groupId, 'Group');
-    // An identity transform: children keep their numbers (a 0.5 anchor offsets
-    // the group's space by half a unit)
+    // Its origin at the middle of its layers, so it turns about their middle
     group.transform.anchor = { x: 0, y: 0 };
+    group.transform.position = groupOriginFor(
+      sceneGraph as unknown as SceneGraph,
+      orderedSelected,
+      commonParent,
+      get().symbols
+    );
     sceneGraph.addNode(group, commonParent ?? undefined);
 
     // Move group to the correct insertion index
@@ -2739,6 +2745,12 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     const groupId = `mask_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const group = createGroupNode(groupId, 'Mask');
     group.transform.anchor = { x: 0, y: 0 };
+    group.transform.position = groupOriginFor(
+      sceneGraph as unknown as SceneGraph,
+      orderedSelected.map((node) => node.id),
+      parentId,
+      get().symbols
+    );
     group.maskNodeId = maskNode.id;
     group.maskMode = mode;
     sceneGraph.addNode(group, parentId ?? undefined);
@@ -3889,8 +3901,14 @@ function createBooleanActions(
     // Create group node with booleanOp
     const groupId = `boolgrp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const group = createGroupNode(groupId, `Boolean ${op.charAt(0).toUpperCase() + op.slice(1)}`);
-    // Boolean groups use identity transform — anchor (0,0) avoids any offset
+    // Its origin at the middle of its shapes, so it turns about their middle
     group.transform.anchor = { x: 0, y: 0 };
+    group.transform.position = groupOriginFor(
+      sceneGraph as unknown as SceneGraph,
+      orderedNodes.map((node) => node.id),
+      commonParent,
+      get().symbols
+    );
     group.booleanOp = op;
     group.fills =
       fills.length > 0

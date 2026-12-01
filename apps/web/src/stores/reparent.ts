@@ -8,9 +8,19 @@
  * so the node stays where it is at the current frame.
  */
 
-import { mat3 } from '@quar/core';
+import { SelectionManager, mat3 } from '@quar/core';
+import type { SceneGraph } from '@quar/core';
 import { createKeyframe, createTrack, evaluateTrack } from '@quar/animation';
-import type { Keyframe, Matrix3, Node, PropertyTrack, Timeline, Transform } from '@quar/types';
+import type {
+  Keyframe,
+  Matrix3,
+  Node,
+  PropertyTrack,
+  SymbolDefinition,
+  Timeline,
+  Transform,
+  Vector2,
+} from '@quar/types';
 
 /** Track properties that make up a node's placement. */
 export const PLACEMENT_PROPERTIES = [
@@ -33,6 +43,28 @@ const POSITION: readonly string[] = ['transform.position.x', 'transform.position
 interface ParentLike {
   getNode(id: string): Node | undefined;
   getWorldTransform(id: string): Matrix3;
+}
+
+/**
+ * Where a new group made of `ids` (Ctrl+G, a mask, a boolean) puts its
+ * origin: the middle of what they draw, in the space of the parent it goes
+ * into. So it turns, scales and animates about its middle, as a drawn shape
+ * does, and its layers, moved in keeping their place, count from there.
+ */
+export function groupOriginFor(
+  sceneGraph: SceneGraph,
+  ids: Iterable<string>,
+  parentId: string | null,
+  symbols: SymbolDefinition[] = []
+): Vector2 {
+  const selection = new SelectionManager();
+  selection.setSymbolDefinitions(symbols);
+  const box = selection.getSelectionBounds(new Set(ids), sceneGraph)?.rect;
+  if (!box) return { x: 0, y: 0 };
+  const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  if (!parentId) return middle;
+  const toParent = mat3.invert(sceneGraph.getWorldTransform(parentId));
+  return toParent ? mat3.transformPoint(toParent, middle) : middle;
 }
 
 /**

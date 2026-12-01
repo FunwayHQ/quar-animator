@@ -267,7 +267,7 @@ describe('editor actions keep layers in place', () => {
     expectSameMatrix(sg.getWorldTransform('r'), before);
   });
 
-  it('groups objects from different groups without moving them, keeping numbers in place', () => {
+  it('groups objects from different groups without moving them', () => {
     sg.addNode(group('g', { position: { x: 100, y: 100 } }));
     sg.addNode(rect('inside', { position: { x: 10, y: 10 } }), 'g');
     sg.addNode(rect('outside', { position: { x: 50, y: 50 } }));
@@ -279,8 +279,81 @@ describe('editor actions keep layers in place', () => {
 
     expectSameMatrix(sg.getWorldTransform('inside'), inside);
     expectSameMatrix(sg.getWorldTransform('outside'), outside);
-    // A new group adds no offset, so a root object keeps its exact position
-    expect(sg.getNode('outside')!.transform.position).toEqual({ x: 50, y: 50 });
+    // The group's origin is the middle of the two (30..130 × 40..120), and
+    // the root object's position counts from there, exactly
+    const [groupId] = [...store().selectedNodeIds];
+    expect(sg.getNode(groupId!)!.transform.position).toEqual({ x: 80, y: 80 });
+    expect(sg.getNode('outside')!.transform.position).toEqual({ x: -30, y: -30 });
+  });
+
+  describe('a new group’s origin is the middle of its layers (T1.1c)', () => {
+    const newGroup = () => sg.getNode([...store().selectedNodeIds][0]!)!;
+
+    it('so it turns about their middle, as a drawn shape does', () => {
+      sg.addNode(rect('a', { position: { x: 200, y: 100 } }));
+      sg.addNode(rect('b', { position: { x: 300, y: 100 } }));
+      store().setSelection(['a', 'b']);
+      store().groupSelection(sg);
+
+      const g = newGroup();
+      expect(g.transform.position).toEqual({ x: 250, y: 100 });
+      expect(sg.getNode('a')!.transform.position).toEqual({ x: -50, y: 0 });
+      // A quarter turn of the group (a keyframe, a preset, the Rotation field)
+      sg.updateNode(g.id, { transform: { ...g.transform, rotation: 90 } });
+      const a = sg.getWorldTransform('a');
+      expect(a.tx).toBeCloseTo(250, 6);
+      expect(a.ty).toBeCloseTo(50, 6);
+    });
+
+    it('keeps a grouped layer’s animation where it plays', () => {
+      sg.addNode(rect('a', { position: { x: 200, y: 100 } }));
+      sg.addNode(rect('b', { position: { x: 300, y: 100 } }));
+      const x = getOrCreateTrack<number>(store().timeline, 'a', 'transform.position.x');
+      addKeyframe(x, 0, 200);
+      addKeyframe(x, 10, 260);
+
+      store().setSelection(['a', 'b']);
+      store().groupSelection(sg);
+
+      const keyframes = store().timeline.tracks.find(
+        (t) => t.nodeId === 'a' && t.property === 'transform.position.x'
+      )!.keyframes;
+      expect(keyframes.map((kf) => kf.value)).toEqual([-50, 10]);
+    });
+
+    it('in a turned group, sits at their middle on the page', () => {
+      sg.addNode(group('p', { position: { x: 500, y: 0 }, rotation: 90 }));
+      sg.addNode(rect('a', { position: { x: 0, y: 0 } }), 'p');
+      sg.addNode(rect('b', { position: { x: 100, y: 0 } }), 'p');
+      const a = sg.getWorldTransform('a');
+      const b = sg.getWorldTransform('b');
+
+      store().setSelection(['a', 'b']);
+      store().groupSelection(sg);
+
+      const g = newGroup();
+      expect(g.parent).toBe('p');
+      expectSameMatrix(sg.getWorldTransform('a'), a);
+      expectSameMatrix(sg.getWorldTransform('b'), b);
+      const origin = sg.getWorldTransform(g.id);
+      expect(origin.tx).toBeCloseTo(500, 6);
+      expect(origin.ty).toBeCloseTo(50, 6);
+    });
+
+    it('for mask groups and boolean groups too', () => {
+      sg.addNode(rect('a', { position: { x: 200, y: 100 } }));
+      sg.addNode(rect('b', { position: { x: 300, y: 100 } }));
+      store().setSelection(['a', 'b']);
+      store().createMask(sg, 'clip');
+      expect(newGroup().transform.position).toEqual({ x: 250, y: 100 });
+
+      sg.addNode(rect('c', { position: { x: 0, y: 0 } }));
+      sg.addNode(rect('d', { position: { x: 20, y: 40 } }));
+      store().setSelection(['c', 'd']);
+      store().booleanUnion(sg);
+      expect(newGroup().transform.position).toEqual({ x: 10, y: 20 });
+      expect(sg.getNode('c')!.transform.position).toEqual({ x: -10, y: -20 });
+    });
   });
 
   it('keeps a bound mesh where it is drawn when it changes parent', () => {

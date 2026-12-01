@@ -52,7 +52,7 @@ Left out on purpose: the bone rotate zone (rigging, not a basic tool); artboards
 
 _Small, independent fixes for bugs users hit with the basics. Each lands with a regression test, so the later refactors have a safety net._
 
-- [ ] **T1.1 — Rotation turns the selection around one pivot** [S1, S12, S13] · M · risk medium
+- [x] **T1.1 — Rotation turns the selection around one pivot** [S1, S12, S13] · M · risk medium
   - **Approach:** in `performRotation`, rotate every moving node about the gesture pivot (the selection frame's center).
     - New world position = `R(Δ)·(p₀ − c) + c`, converted to local through the parent's inverse world matrix. Rotation += Δ, with Δ's sign flipped when the parent's world determinant is negative (S12).
     - Shift snaps the absolute angle for a single object and the turn for several (Q4).
@@ -412,4 +412,4 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
 _Update as items land: commit hashes, deviations, follow-ups found on the way._
 
 - 2026-12-01: plan written (c8909e8; its commit message says 117 findings — there are 102). Q1–Q4 answered as recommended; Q5–Q8 follow the recommendation unless the owner says otherwise.
-- 2026-12-01: T1.1 split in three, after the owner chose the pivot: one layer turns about its own origin when that lies inside it (a shape's center, a rigged part's joint), else about its middle; several layers about their shared middle. **a** — rotation about that pivot (`SelectionManager.getRotationPivot`; positions keyed as a move when they change; Escape restores position too). **b** — a circle on the canvas shows the pivot. **c** — new Pen paths, Brush strokes and Ctrl+G groups get their origin at their middle. Found on the way: an artboard in a mixed selection still turns with it (and now swings round the shared middle too) — left as the known open item it was.
+- 2026-12-01: T1.1 split in three, after the owner chose the pivot: one layer turns about its own origin when that lies inside it (a shape's center, a rigged part's joint), else about its middle; several layers about their shared middle. **a** — rotation about that pivot (`SelectionManager.getRotationPivot`; positions keyed as a move when they change; Escape restores position too). **b** — a circle on the canvas shows the pivot. **c** — new Ctrl+G, mask and boolean groups get their origin at their middle (`groupOriginFor` in `stores/reparent.ts`), so a group's own rotation and scale keys turn it about its middle; Pen paths and Brush strokes already had theirs there (`centerPathNodeGeometry`), the review read only `createPathNode`. Commits b3abf1d (a), afd4a17 (b), c (this one). Found on the way: an artboard in a mixed selection still turns with it (and now swings round the shared middle too) — left as the known open item it was.

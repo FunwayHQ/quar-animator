@@ -141,6 +141,8 @@ A group holds layers together, so they move, resize, turn and animate as one.
 
 - **Group:** select two or more layers and choose **Edit › Group**
   ([[Mod+G]]). They go into a new group, called Group, which is selected.
+  The group turns and scales about its middle, and the **Position** of a
+  layer in it counts from there.
 - **Ungroup:** select the group and choose **Edit › Ungroup**
   ([[Mod+Shift+G]]). Its layers stay where they are on the canvas.
 
