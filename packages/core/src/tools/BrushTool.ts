@@ -11,7 +11,7 @@ import { createDefaultTransform } from '../SceneGraph';
 import { vec2 } from '../math';
 import { schneiderFitCurve, curvesToPathPoints, type CubicSegment } from '../path/schneider';
 import { KalmanFilter2D, smoothingToKalmanParams } from '../path/kalmanFilter';
-import { generateBrushOutline } from '../path/brushOutline';
+import { generateBrushOutline, widthsAlongStroke } from '../path/brushOutline';
 import { centerPathNodeGeometry } from '../path/pathUtils';
 
 // ============================================================================
@@ -242,7 +242,7 @@ export class BrushTool extends BaseTool {
     // (before the first commit that is every point). Refitting the whole
     // stroke on every move made long strokes slow down as they grew.
     const pending = this.committedCurves.length > 0 ? this.floatingPoints : this.allPoints;
-    const widths = this.allPoints.map((p) => p.width);
+    const widths = this.strokeWidths();
     const curves = [
       ...this.committedCurves,
       ...schneiderFitCurve(
@@ -268,7 +268,7 @@ export class BrushTool extends BaseTool {
 
     // Final Schneider fit on all points
     const positions = this.allPoints.map((p) => p.position);
-    const widths = this.allPoints.map((p) => p.width);
+    const widths = this.strokeWidths();
     const curves = schneiderFitCurve(positions, SCHNEIDER_ERROR);
     const pathPoints = curvesToPathPoints(curves);
 
@@ -301,6 +301,14 @@ export class BrushTool extends BaseTool {
     this.context.setActiveTool('selection');
 
     this.resetBrushState();
+  }
+
+  /** The points' widths, spread by distance along the stroke (D5). */
+  private strokeWidths(): number[] {
+    return widthsAlongStroke(
+      this.allPoints.map((p) => p.position),
+      this.allPoints.map((p) => p.width)
+    );
   }
 
   private cancelStroke(): void {

@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { BrushTool } from './BrushTool';
 import type { ToolContext } from './BaseTool';
+import type { PathNode } from '@quar/types';
 import { createMockToolContext, createMockPointerEvent } from '../test/setup';
 import { schneiderFitCurve } from '../path/schneider';
 
@@ -296,6 +297,36 @@ describe('BrushTool', () => {
       expect(path.closed).toBe(true);
       expect(path.fills.length).toBeGreaterThan(0);
       expect(path.strokes).toHaveLength(0);
+    });
+
+    it('puts pressure where it was pressed along the stroke (D5)', () => {
+      tool.setSize(20);
+      tool.setOptions({ pressureEnabled: true, pressureMin: 0, pressureMax: 1 });
+      let time = 0;
+      const press = (x: number, pressure: number, kind: 'down' | 'move' | 'up') => {
+        time += 16;
+        const event = createMockPointerEvent({
+          worldPosition: { x, y: 0 },
+          button: 0,
+          pressure,
+          timestamp: time,
+        });
+        if (kind === 'down') tool.onPointerDown(event);
+        else if (kind === 'move') tool.onPointerMove(event);
+        else tool.onPointerUp(event);
+      };
+      // Slow and heavy for 50 units, then fast and light for 450
+      press(0, 1, 'down');
+      for (let i = 1; i <= 20; i++) press(i * 2.5, 1, 'move');
+      for (let i = 1; i <= 10; i++) press(50 + i * 45, 0.1, 'move');
+      press(500, 0.1, 'up');
+
+      const stroke = context.sceneGraph.getRootNodes()[0] as PathNode;
+      const widths = stroke.brushData!.widths;
+      // Halfway along, it's the light part: about 2 wide (20 × 0.1)
+      const middle = widths[Math.round((widths.length - 1) / 2)]!;
+      expect(middle).toBeGreaterThan(1.8);
+      expect(middle).toBeLessThan(2.2);
     });
 
     it('should ignore pressure when disabled', () => {

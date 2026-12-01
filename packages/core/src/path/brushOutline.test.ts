@@ -8,6 +8,7 @@ import {
   computePolylineLength,
   generateRoundCap,
   cornerPoint,
+  widthsAlongStroke,
 } from './brushOutline';
 import type { PathPoint, BrushProfile } from '@quar/types';
 
@@ -221,5 +222,39 @@ describe('cornerPoint', () => {
     expect(p.type).toBe('corner');
     expect(p.handleIn).toBeNull();
     expect(p.handleOut).toBeNull();
+  });
+});
+
+describe('widthsAlongStroke (D5)', () => {
+  it('spreads the widths by distance along the points drawn, not by their count', () => {
+    // 20 heavy points over the first 50 units, then 10 light ones over 450
+    const positions = [
+      ...Array.from({ length: 20 }, (_, i) => ({ x: i * 2.5, y: 0 })),
+      ...Array.from({ length: 10 }, (_, i) => ({ x: 50 + (i + 1) * 45, y: 0 })),
+    ];
+    const widths = [
+      ...Array.from({ length: 20 }, () => 20),
+      ...Array.from({ length: 10 }, () => 2),
+    ];
+    const even = widthsAlongStroke(positions, widths);
+    expect(even).toHaveLength(widths.length);
+    // Halfway along (250 units) is in the light run
+    const middle = even[Math.round((even.length - 1) / 2)]!;
+    expect(middle).toBeGreaterThan(1.8);
+    expect(middle).toBeLessThan(2.2);
+    expect(even[0]).toBe(20);
+    expect(even[even.length - 1]).toBe(2);
+  });
+
+  it('leaves widths alone when the points have no length between them', () => {
+    expect(
+      widthsAlongStroke(
+        [
+          { x: 1, y: 1 },
+          { x: 1, y: 1 },
+        ],
+        [3, 4]
+      )
+    ).toEqual([3, 4]);
   });
 });

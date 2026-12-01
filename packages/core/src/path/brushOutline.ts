@@ -10,6 +10,35 @@ import { vec2 } from '../math';
 import { tessellatePathToPoints } from './pathUtils';
 
 /**
+ * The widths of a stroke's points spread evenly by distance along it, as
+ * many as there are: `generateBrushOutline` lays widths out evenly along the
+ * stroke, so a slow, heavy start (many points close together) would
+ * otherwise reach far into a fast, light run after it.
+ */
+export function widthsAlongStroke(positions: Vector2[], widths: number[]): number[] {
+  const count = Math.min(positions.length, widths.length);
+  if (count < 2) return widths;
+  const along = [0];
+  for (let i = 1; i < count; i++) {
+    along.push(along[i - 1]! + vec2.distance(positions[i - 1]!, positions[i]!));
+  }
+  const total = along[count - 1]!;
+  if (total < 1e-6) return widths;
+  const even: number[] = [];
+  let segment = 0;
+  for (let s = 0; s < count; s++) {
+    const target = (s / (count - 1)) * total;
+    while (segment < count - 2 && along[segment + 1]! < target) segment++;
+    const length = along[segment + 1]! - along[segment]!;
+    const t = length > 1e-9 ? (target - along[segment]!) / length : 0;
+    even.push(
+      widths[segment]! + Math.min(1, Math.max(0, t)) * (widths[segment + 1]! - widths[segment]!)
+    );
+  }
+  return even;
+}
+
+/**
  * Generate a closed outline from spine points with variable width.
  * Tessellates the spine, computes perpendicular offsets per sample,
  * and returns the outline as corner PathPoints.
