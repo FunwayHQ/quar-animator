@@ -251,29 +251,19 @@ export class SelectionTool extends BaseTool {
         );
 
         if (hitHandle?.startsWith('rotate-')) {
-          // Prevent rotation on artboard nodes
-          const allArtboards = [...selectedIds].every((id) => {
-            const n = this.context.sceneGraph.getNode(id);
-            return n?.type === 'artboard';
-          });
-          if (allArtboards) {
-            // Skip rotation — artboards cannot be rotated
-            return;
-          }
+          // Artboards don't turn, alone or with other layers (T1.21): the
+          // rest turn about their own pivot, as if selected without them
+          const ids = this.turningIds(selectedIds);
+          if (ids.length === 0) return;
           // Start rotation operation
           this.context.onTransformStart?.();
           this.mode = 'rotating';
           this.state.isDragging = true;
           this.dragMoved = false;
 
-          // The movable selected nodes turn about one point, and the angle
-          // is measured round it
-          const ids = this.movableSelectionIds(selectedIds);
-          const pivot = this.selectionManager.getRotationPivot(
-            ids,
-            this.context.sceneGraph,
-            displayResult
-          );
+          // The turning nodes turn about one point, and the angle is
+          // measured round it
+          const pivot = this.rotationPivotOf(ids) ?? displayResult.bounds.center;
           const initialAngle = Math.atan2(worldPos.y - pivot.y, worldPos.x - pivot.x);
           this.rotationState = {
             pivot,
@@ -1669,12 +1659,24 @@ export class SelectionTool extends BaseTool {
     if (this.mode === 'rotating' && this.rotationState) return { ...this.rotationState.pivot };
     const selectedIds = this.context.getSelectedIds();
     if (selectedIds.size === 0) return null;
-    const sg = this.context.sceneGraph;
-    if ([...selectedIds].every((id) => sg.getNode(id)?.type === 'artboard')) return null;
     this.selectionManager.setSymbolDefinitions(this.context.getSymbolDefinitions?.() ?? []);
-    const frame = this.selectionManager.getSelectionBoundsForDisplay(selectedIds, sg);
-    if (!frame) return null;
-    return this.selectionManager.getRotationPivot(this.movableSelectionIds(selectedIds), sg, frame);
+    return this.rotationPivotOf(this.turningIds(selectedIds));
+  }
+
+  /** The selected layers the rotate handle turns: the movable ones, artboards left out. */
+  private turningIds(selectedIds: Set<string>): string[] {
+    const sg = this.context.sceneGraph;
+    return this.movableSelectionIds(selectedIds).filter(
+      (id) => sg.getNode(id)?.type !== 'artboard'
+    );
+  }
+
+  /** Where these layers turn round: one's own pivot, else their frame's center. */
+  private rotationPivotOf(ids: string[]): Vector2 | null {
+    if (ids.length === 0) return null;
+    const sg = this.context.sceneGraph;
+    const frame = this.selectionManager.getSelectionBoundsForDisplay(new Set(ids), sg);
+    return frame ? this.selectionManager.getRotationPivot(ids, sg, frame) : null;
   }
 
   /** The nodes a rotate drag turns, as they are when it begins. */

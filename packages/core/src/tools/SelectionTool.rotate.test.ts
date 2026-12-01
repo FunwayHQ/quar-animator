@@ -311,6 +311,36 @@ describe('SelectionTool rotation pivot', () => {
     expect(g.transform.position).toEqual({ x: 0, y: 0 });
     expectNear(worldPoint(context, 'a'), { x: 200, y: 100 });
   });
+  it('leaves an artboard in the selection unturned, as it does one alone (T1.21)', () => {
+    context.sceneGraph.addNode({
+      id: 'board',
+      name: 'board',
+      type: 'artboard',
+      parent: null,
+      children: [],
+      transform: { ...createDefaultTransform(), position: { x: -300, y: 0 } },
+      visible: true,
+      locked: false,
+      opacity: 1,
+      blendMode: 'normal',
+      width: 200,
+      height: 150,
+      fills: [],
+      clipContent: true,
+    } as Node);
+    context.sceneGraph.addNode(rectangle('r', 100, 50, 80, 40));
+    context.setSelectedIds(['board', 'r']);
+    // The ring shows where the rectangle turns round: its own middle
+    expect(tool.getRotationPivot()).toEqual({ x: 100, y: 50 });
+
+    rotate(90, { x: 100, y: 50 });
+
+    expect(context.sceneGraph.getNode('board')!.transform.rotation).toBe(0);
+    expect(context.sceneGraph.getNode('board')!.transform.position).toEqual({ x: -300, y: 0 });
+    expect(worldAngle(context, 'r')).toBeCloseTo(90, 4);
+    expect(completions.find((c) => c.type === 'rotate')?.ids).toEqual(['r']);
+  });
+
   describe('getRotationPivot', () => {
     it('says where the next turn goes round: a shape’s middle, a path’s middle, a joint', () => {
       context.sceneGraph.addNode(rectangle('r', 100, 50, 80, 40));

@@ -166,7 +166,7 @@ _Small, independent fixes for bugs users hit with the basics. Each lands with a 
   - **Test:** two objects 8 apart, moved 1 with the grid on → still 8 apart; a rectangle on a moved artboard snaps to the visible grid; a guide 2 px away is caught for a nested node.
   - **Files:** `SelectionTool.ts`, `packages/core/src/tools/smartGuides.ts`
 
-- [ ] **T1.21 — Artboards rotate the same way everywhere** · S · risk low
+- [x] **T1.21 — Artboards rotate the same way everywhere** · S · risk low
   - **Approach:** a mixed selection's rotate handle leaves artboards unturned, as it does for an artboard alone. The Rotation field stays.
   - **Test:** rotate a selection of an artboard and a rectangle → only the rectangle turns.
   - **Files:** `SelectionTool.ts:210-217`
@@ -439,3 +439,4 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
 - 2026-12-01: T1.18 — `useToolShortcuts` and Canvas's window listeners for group/ungroup/join and the Ctrl+Shift document keys (boolean ops, Convert to Path, Outline Stroke, Create Symbol) call `keyStaysThere`, which checks the event's target, open modals, menus, `data-own-keys` (the presentation) and `defaultPrevented`. The canvas's own key handler passes Ctrl+Shift letters to the tool without calling preventDefault, so they still work with the canvas focused.
 - 2026-12-01: T1.19 — `components/canvas/pixelRatio.ts` `watchPixelRatio(onChange)` watches `(resolution: Ndppx)` and, after each change, the new ratio's query. The canvas sets its viewport again at its last size, and `WebGLRenderer.setViewport` reads the new `devicePixelRatio`. The watch is stopped with the resize observer.
 - 2026-12-01: T1.20 — `snapMovedBox(box, smart)` takes the moved selection's world box. For each axis it uses a ruler guide (any edge or the middle) if one is near, else the grid (the top left corner), else, for drags, the smart guides. Only the smart guides that decided an axis are drawn. Drags and grid nudges add that one world delta and map it into each layer's parent (`worldDeltaToLocal`). `snapNodePosition`, `snapPosition` and `getNodeBoundsSize` are gone (part of T3.2's clean-up). The guide says how moved layers snap.
+- 2026-12-01: T1.21 — `turningIds` (the movable selection without artboards) and `rotationPivotOf(ids)` (their own frame) serve the rotate drag and the pivot ring alike. With an artboard selected, the other layers turn about the pivot they'd have selected alone, and a selection with nothing left to turn ignores the rotate zone. The artboards chapter says so. The Rotation field was already absent for artboards, so nothing changed there.

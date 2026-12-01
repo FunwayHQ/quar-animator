@@ -34,6 +34,7 @@ artboard, so you can work on them without moving the frame.
   the Properties panel's Transform section. Its layers stay where they are on
   the page, and so does their animation. Unlike a shape, it doesn't turn:
   dragging outside a corner does nothing, and it has no **Rotation** field.
+  Turn it with other layers selected and they turn without it.
 - **Rename it:** double-click its row in the Layers panel. The label shows the
   new name.
 - **Change its background:** its **Fill**, under Appearance in the Properties
