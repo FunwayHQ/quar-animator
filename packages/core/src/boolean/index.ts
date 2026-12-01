@@ -1,5 +1,8 @@
 export {
   nodeToPolygon,
+  nodeWorldRings,
+  fillRuleOf,
+  ringsToPolygon,
   performBoolean,
   polygonToContours,
   createBooleanResultNode,

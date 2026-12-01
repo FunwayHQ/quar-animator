@@ -49,28 +49,43 @@ export function nodeToPolygon(
   worldTransform: Matrix3,
   tolerance: number = 1.0
 ): MultiPolygon | null {
+  const rings = nodeWorldRings(node, worldTransform, tolerance);
+  return rings ? ringsToPolygon(rings, fillRuleOf(node)) : null;
+}
+
+/**
+ * A shape's contours on the page, tessellated (each ring closed, its first
+ * point repeated last), not yet resolved by its fill rule. Null for a node
+ * with no closed outline.
+ */
+export function nodeWorldRings(
+  node: Node,
+  worldTransform: Matrix3,
+  tolerance: number = 1.0
+): Ring[] | null {
   const contours = nodeToContours(node, tolerance);
   if (!contours || contours.length === 0) return null;
-
-  // Transform all points through world matrix
-  const transformedContours = contours.map((contour) =>
+  return contours.map((contour) =>
     contour.map((pt) => {
       const tp = mat3.transformPoint(worldTransform, pt);
       return [tp.x, tp.y] as [number, number];
     })
   );
+}
 
+/** The rule a node's contours fill by: a path's own (nonzero by default), else nonzero. */
+export function fillRuleOf(node: Node): 'nonzero' | 'evenodd' {
+  return node.type === 'path' ? (node.fillRule ?? 'nonzero') : 'nonzero';
+}
+
+/**
+ * The area rings fill by a fill rule, as the canvas draws it, as outer rings
+ * and holes. Contours that cross or touch go to the clipper, as the renderer
+ * does; cleanly nested or apart ones are classified by their winding numbers.
+ */
+export function ringsToPolygon(rings: Ring[], fillRule: 'nonzero' | 'evenodd'): MultiPolygon {
   // Single contour → one Polygon (fast path).
-  if (transformedContours.length === 1) {
-    return [transformedContours];
-  }
-
-  // Multiple contours: the area they fill by the node's fill rule, as the
-  // canvas draws it (paths default to nonzero; text fills nonzero too).
-  // Contours that cross or touch go to the clipper, as the renderer does;
-  // cleanly nested or apart ones are classified by their winding numbers.
-  const fillRule = node.type === 'path' ? (node.fillRule ?? 'nonzero') : 'nonzero';
-  const rings = transformedContours;
+  if (rings.length === 1) return [rings];
   if (contoursInteract(rings.map((ring) => new Float32Array(ring.flat())))) {
     const resolved = filledRegion(rings, fillRule);
     if (resolved) return resolved;

@@ -17,6 +17,7 @@ import type {
 import { createMockToolContext, createMockPointerEvent } from '../test/setup';
 import { createDefaultTransform } from '../SceneGraph';
 import { nodeToPolygon } from '../boolean/booleanOps';
+import * as booleanOps from '../boolean/booleanOps';
 import { mat3 } from '../math';
 
 describe('EraserTool', () => {
@@ -1443,6 +1444,76 @@ describe('EraserTool', () => {
         [100, 100],
         [0, 100],
       ]);
+    });
+  });
+  describe('strokes that miss (D26)', () => {
+    /** A ring of 1000 points round 1000 more: its hole is inside its bounds. */
+    const bigRing = (): PathNode => {
+      const circle = (radius: number, clockwise: boolean) =>
+        Array.from({ length: 1000 }, (_, i) => {
+          const a = ((clockwise ? -i : i) / 1000) * Math.PI * 2;
+          return {
+            position: { x: radius * Math.cos(a), y: radius * Math.sin(a) },
+            handleIn: null,
+            handleOut: null,
+            type: 'corner' as const,
+          };
+        });
+      return {
+        ...createTestPath(0, 0, [], true),
+        points: circle(500, false),
+        subpaths: [circle(400, true)],
+      };
+    };
+
+    it('leaves the shape as it is (not rewritten), without cutting, when the trail touches nothing', () => {
+      const ring = bigRing();
+      context.sceneGraph.addNode(ring);
+      const before = structuredClone(context.sceneGraph.getNode(ring.id));
+      tool.setMode('stroke');
+      tool.setSize(20);
+      const dabs = Array.from({ length: 20 }, (_, i) => ({ x: -200 + i * 20, y: (i % 5) * 30 }));
+      // One dab to learn its outline, then 20 more in its hole
+      performClickErase({ x: 0, y: 0 });
+      const cut = vi.spyOn(booleanOps, 'performBoolean');
+      const tessellate = vi.spyOn(booleanOps, 'nodeWorldRings');
+      for (const at of dabs) performClickErase(at);
+
+      expect(context.sceneGraph.getNode(ring.id)).toEqual(before);
+      expect(context.sceneGraph.getNodeCount()).toBe(1);
+      // No cut for a miss (each was a boolean subtract and a quadratic
+      // comparison: 963 ms for these 20), and the outline is kept
+      expect(cut).not.toHaveBeenCalled();
+      expect(tessellate).not.toHaveBeenCalled();
+      cut.mockRestore();
+      tessellate.mockRestore();
+    });
+
+    it('measures a shape again once it has changed', () => {
+      const square = createClosedRectPath(0, 0, 100, 100);
+      context.sceneGraph.addNode(square);
+      tool.setMode('stroke');
+      tool.setSize(10);
+      // Missed: the square is round (0, 0), the dab at x 300
+      performClickErase({ x: 300, y: 0 });
+      expect(context.sceneGraph.getNodeCount()).toBe(1);
+      // Made wider, in place: the same dab now reaches it
+      context.sceneGraph.updateNode(square.id, {
+        points: createClosedRectPath(0, 0, 800, 100).points,
+      } as Partial<PathNode>);
+      performClickErase({ x: 300, y: 0 });
+      // A hole in it where the dab was
+      expect((context.sceneGraph.getNode(square.id) as PathNode).subpaths).toHaveLength(1);
+    });
+
+    it('still cuts when the trail does touch it', () => {
+      const ring = bigRing();
+      context.sceneGraph.addNode(ring);
+      tool.setMode('stroke');
+      tool.setSize(20);
+      performClickErase({ x: 450, y: 0 });
+      const after = context.sceneGraph.getNode(ring.id) as PathNode;
+      expect(after.points).not.toEqual(ring.points);
     });
   });
 });

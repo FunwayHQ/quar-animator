@@ -10,6 +10,7 @@
 import type {
   CanvasPointerEvent,
   EllipseNode,
+  Matrix3,
   Node,
   PathNode,
   PathPoint,
@@ -23,7 +24,13 @@ import { tessellatePathToVertices, createPolygonPath } from '../path/pathUtils';
 import { generateBrushOutline, cornerPoint } from '../path/brushOutline';
 import { strokeForOpening, transformContour } from '../path/pathEditing';
 import { getNodeLocalBounds, transformBoundsToWorld } from '../selection/localBounds';
-import { nodeToPolygon, performBoolean, polygonToContours } from '../boolean/booleanOps';
+import {
+  fillRuleOf,
+  nodeWorldRings,
+  performBoolean,
+  polygonToContours,
+  ringsToPolygon,
+} from '../boolean/booleanOps';
 import type { MultiPolygon, Polygon, Ring } from 'polygon-clipping';
 
 // ============================================================================
@@ -268,20 +275,6 @@ export class EraserTool extends BaseTool {
   }
 
   /**
-   * The box a node covers on the page: its curves and every contour, as the
-   * selection measures it (not just its main contour's points).
-   */
-  private computeNodeWorldAABB(
-    node: Node,
-    worldMatrix: import('@quar/types').Matrix3
-  ): { minX: number; minY: number; maxX: number; maxY: number } | null {
-    const local = getNodeLocalBounds(node);
-    if (!local) return null;
-    const box = transformBoundsToWorld(local, worldMatrix);
-    return { minX: box.x, minY: box.y, maxX: box.x + box.width, maxY: box.y + box.height };
-  }
-
-  /**
    * Finalize the stroke-mode erase: generate outline, boolean-subtract from all overlapping shapes.
    */
   private finalizeStrokeErase(): void {
@@ -326,22 +319,16 @@ export class EraserTool extends BaseTool {
     for (const { node, parentId } of candidates) {
       const worldMatrix = this.context.sceneGraph.getWorldTransform(node.id);
 
-      // AABB quick rejection
-      const nodeAABB = this.computeNodeWorldAABB(node, worldMatrix);
-      if (nodeAABB) {
-        if (
-          eraserAABB.maxX < nodeAABB.minX ||
-          eraserAABB.minX > nodeAABB.maxX ||
-          eraserAABB.maxY < nodeAABB.minY ||
-          eraserAABB.minY > nodeAABB.maxY
-        ) {
-          continue; // No overlap
-        }
-      }
-
-      // Convert node to polygon
-      const shapePoly = nodeToPolygon(node, worldMatrix);
-      if (!shapePoly) continue;
+      // Quick rejection by its box, then by the trail touching its outline:
+      // a trail in its hole or past a curve inside its box leaves it alone,
+      // without the cost of a cut (both kept while the shape stays the same)
+      const outline = outlineOf(node, worldMatrix);
+      if (outline.box && !boxesMeet(outline.box, eraserAABB)) continue;
+      const rings = ringsOf(node, outline);
+      if (!rings) continue;
+      const fillRule = fillRuleOf(node);
+      if (!trailTouches(rings, fillRule, eraserPoly, eraserAABB)) continue;
+      const shapePoly = ringsToPolygon(rings, fillRule);
 
       // Boolean subtract
       let result: MultiPolygon;
@@ -366,46 +353,10 @@ export class EraserTool extends BaseTool {
         continue;
       }
 
-      // Check if the result is identical to the input (no actual subtraction happened)
-      // Compare vertex counts as a quick heuristic
+      // The result the same as the shape (a trail that only grazed it): no
+      // change. One pass over both, point by point
       const originalPoly = polygonToContours(shapePoly);
-      const origVertexCount = originalPoly.reduce((sum, c) => sum + c.length, 0);
-      const resultVertexCount = contours.reduce((sum, c) => sum + c.length, 0);
-      if (resultVertexCount === origVertexCount) {
-        // Check if vertices are actually the same
-        let same = true;
-        let oi = 0;
-        for (const contour of contours) {
-          for (const pt of contour) {
-            if (oi >= origVertexCount) {
-              same = false;
-              break;
-            }
-            const origContours = originalPoly;
-            let flatIdx = 0;
-            let found = false;
-            for (const oc of origContours) {
-              for (const op of oc) {
-                if (flatIdx === oi) {
-                  if (
-                    Math.abs(pt.position.x - op.position.x) > 0.01 ||
-                    Math.abs(pt.position.y - op.position.y) > 0.01
-                  ) {
-                    same = false;
-                  }
-                  found = true;
-                  break;
-                }
-                flatIdx++;
-              }
-              if (found) break;
-            }
-            oi++;
-          }
-          if (!same) break;
-        }
-        if (same) continue; // No change
-      }
+      if (sameContours(originalPoly, contours)) continue;
 
       // The result is in world space: back into the layer's own space, so it
       // stays itself (its id, transform, look and animation), only its
@@ -680,4 +631,219 @@ function firstAfterGap(kept: number[]): number {
     if (kept[i]! !== kept[i - 1]! + 1) return i;
   }
   return 0;
+}
+
+type Box = { minX: number; minY: number; maxX: number; maxY: number };
+
+/**
+ * What the Eraser works out about a shape (its box on the page, and its
+ * outline there), kept while its geometry and its place stay the same. The
+ * scene graph changes nodes in place, but an edit always hands a shape new
+ * point arrays or sizes, so those (by reference) and the world matrix tell
+ * whether the shape is as it was.
+ */
+interface ShapeOutline {
+  geometry: unknown[];
+  matrix: Matrix3;
+  box: Box | null;
+  rings?: Ring[] | null;
+}
+
+const outlines = new WeakMap<Node, ShapeOutline>();
+
+/** The fields a shape's outline is made from. */
+function geometryOf(node: Node): unknown[] {
+  switch (node.type) {
+    case 'path':
+      return [node.points, node.subpaths, node.closed, node.fillRule];
+    case 'rectangle':
+      return [
+        node.width,
+        node.height,
+        node.cornerRadius,
+        node.transform.anchor.x,
+        node.transform.anchor.y,
+      ];
+    case 'ellipse':
+      return [node.radiusX, node.radiusY];
+    case 'polygon':
+      return [node.radius, node.sides, node.innerRadius];
+    default:
+      return [node];
+  }
+}
+
+function outlineOf(node: Node, matrix: Matrix3): ShapeOutline {
+  const geometry = geometryOf(node);
+  const known = outlines.get(node);
+  if (
+    known &&
+    known.geometry.every((value, i) => value === geometry[i]) &&
+    known.matrix.a === matrix.a &&
+    known.matrix.b === matrix.b &&
+    known.matrix.c === matrix.c &&
+    known.matrix.d === matrix.d &&
+    known.matrix.tx === matrix.tx &&
+    known.matrix.ty === matrix.ty
+  ) {
+    return known;
+  }
+  // Its curves and every contour, as the selection measures it
+  const local = getNodeLocalBounds(node);
+  const world = local ? transformBoundsToWorld(local, matrix) : null;
+  const entry: ShapeOutline = {
+    geometry,
+    matrix: { ...matrix },
+    box: world
+      ? { minX: world.x, minY: world.y, maxX: world.x + world.width, maxY: world.y + world.height }
+      : null,
+  };
+  outlines.set(node, entry);
+  return entry;
+}
+
+function ringsOf(node: Node, outline: ShapeOutline): Ring[] | null {
+  if (outline.rings === undefined) outline.rings = nodeWorldRings(node, outline.matrix);
+  return outline.rings;
+}
+
+function boxesMeet(a: Box, b: Box): boolean {
+  return !(b.maxX < a.minX || b.minX > a.maxX || b.maxY < a.minY || b.minY > a.maxY);
+}
+
+/**
+ * Whether the eraser's trail reaches a shape (its contours, filled by its
+ * rule): an edge of one crosses or touches an edge of the other, or one lies
+ * inside the other. Edges outside the trail's box are passed over, so a big
+ * shape the trail misses costs a pass over its points rather than a cut.
+ */
+function trailTouches(
+  rings: Ring[],
+  fillRule: 'nonzero' | 'evenodd',
+  trail: MultiPolygon,
+  trailBox: Box
+): boolean {
+  const trailEdges: Array<[number, number, number, number]> = [];
+  for (const polygon of trail) {
+    for (const ring of polygon) {
+      for (let i = 0; i < ring.length; i++) {
+        const [ax, ay] = ring[i]!;
+        const [bx, by] = ring[(i + 1) % ring.length]!;
+        trailEdges.push([ax, ay, bx, by]);
+      }
+    }
+  }
+  for (const ring of rings) {
+    for (let i = 0; i < ring.length; i++) {
+      const [ax, ay] = ring[i]!;
+      const [bx, by] = ring[(i + 1) % ring.length]!;
+      if (
+        Math.max(ax, bx) < trailBox.minX ||
+        Math.min(ax, bx) > trailBox.maxX ||
+        Math.max(ay, by) < trailBox.minY ||
+        Math.min(ay, by) > trailBox.maxY
+      ) {
+        continue;
+      }
+      for (const [cx, cy, dx, dy] of trailEdges) {
+        if (segmentsMeet(ax, ay, bx, by, cx, cy, dx, dy)) return true;
+      }
+    }
+  }
+  // No edges meet: the trail lies wholly in the shape's fill or out of it,
+  // and each of the shape's contours wholly inside the trail or out of it
+  const trailPoint = trail[0]?.[0]?.[0];
+  if (trailPoint) {
+    const winding = windingNumber(trailPoint, rings);
+    if (fillRule === 'evenodd' ? winding % 2 !== 0 : winding !== 0) return true;
+  }
+  return rings.some((ring) => {
+    const point = ring[0];
+    return point !== undefined && insideMultiPolygon(point, trail);
+  });
+}
+
+/** How many times the rings wind round a point (counter-clockwise counting up). */
+function windingNumber(point: [number, number], rings: Ring[]): number {
+  const [x, y] = point;
+  let winding = 0;
+  for (const ring of rings) {
+    for (let i = 0; i < ring.length; i++) {
+      const [ax, ay] = ring[i]!;
+      const [bx, by] = ring[(i + 1) % ring.length]!;
+      const side = (bx - ax) * (y - ay) - (x - ax) * (by - ay);
+      if (ay <= y) {
+        if (by > y && side > 0) winding++;
+      } else if (by <= y && side < 0) {
+        winding--;
+      }
+    }
+  }
+  return winding;
+}
+
+function orientation(ax: number, ay: number, bx: number, by: number, cx: number, cy: number) {
+  return Math.sign((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
+}
+
+function onSegment(ax: number, ay: number, bx: number, by: number, px: number, py: number) {
+  return (
+    Math.min(ax, bx) <= px &&
+    px <= Math.max(ax, bx) &&
+    Math.min(ay, by) <= py &&
+    py <= Math.max(ay, by)
+  );
+}
+
+/** Whether segments AB and CD cross or touch. */
+function segmentsMeet(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  cx: number,
+  cy: number,
+  dx: number,
+  dy: number
+): boolean {
+  const o1 = orientation(ax, ay, bx, by, cx, cy);
+  const o2 = orientation(ax, ay, bx, by, dx, dy);
+  const o3 = orientation(cx, cy, dx, dy, ax, ay);
+  const o4 = orientation(cx, cy, dx, dy, bx, by);
+  if (o1 !== o2 && o3 !== o4) return true;
+  return (
+    (o1 === 0 && onSegment(ax, ay, bx, by, cx, cy)) ||
+    (o2 === 0 && onSegment(ax, ay, bx, by, dx, dy)) ||
+    (o3 === 0 && onSegment(cx, cy, dx, dy, ax, ay)) ||
+    (o4 === 0 && onSegment(cx, cy, dx, dy, bx, by))
+  );
+}
+
+/** Even-odd over every ring: holes are rings inside their polygon's outer one. */
+function insideMultiPolygon(point: [number, number], polygons: MultiPolygon): boolean {
+  const [x, y] = point;
+  let inside = false;
+  for (const polygon of polygons) {
+    for (const ring of polygon) {
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [xi, yi] = ring[i]!;
+        const [xj, yj] = ring[j]!;
+        if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+      }
+    }
+  }
+  return inside;
+}
+
+/** Whether two sets of contours have the same points, in order, within 0.01. */
+function sameContours(a: PathPoint[][], b: PathPoint[][]): boolean {
+  const flatA = a.flat();
+  const flatB = b.flat();
+  if (flatA.length !== flatB.length) return false;
+  for (let i = 0; i < flatA.length; i++) {
+    const p = flatA[i]!.position;
+    const q = flatB[i]!.position;
+    if (Math.abs(p.x - q.x) > 0.01 || Math.abs(p.y - q.y) > 0.01) return false;
+  }
+  return true;
 }
