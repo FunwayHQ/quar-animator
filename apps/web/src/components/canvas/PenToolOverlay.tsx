@@ -25,7 +25,7 @@ export interface PenToolOverlayProps {
    * Pointer moves over the points and handles: the canvas below doesn't get
    * them, and the Pen needs them (its line to the pointer, closing on the first point)
    */
-  onPointerMove?: (e: React.MouseEvent) => void;
+  onPointerMove?: (e: React.PointerEvent) => void;
 }
 
 // ============================================================================
@@ -107,7 +107,7 @@ export function PenToolOverlay({
                   cx={screenPos.x + point.handleIn.x * camera.zoom}
                   cy={screenPos.y - point.handleIn.y * camera.zoom}
                   r={5}
-                  onMouseMove={onPointerMove}
+                  onPointerMove={onPointerMove}
                   onPointerDown={(e) => {
                     e.stopPropagation();
                     onHandlePointerDown?.(index, 'in', e);
@@ -131,7 +131,7 @@ export function PenToolOverlay({
                   cx={screenPos.x + point.handleOut.x * camera.zoom}
                   cy={screenPos.y - point.handleOut.y * camera.zoom}
                   r={5}
-                  onMouseMove={onPointerMove}
+                  onPointerMove={onPointerMove}
                   onPointerDown={(e) => {
                     e.stopPropagation();
                     onHandlePointerDown?.(index, 'out', e);
@@ -146,7 +146,7 @@ export function PenToolOverlay({
                 index === 0 && closing ? `${styles.point} ${styles.pointClosing}` : styles.point
               }
               data-testid={index === 0 ? 'pen-first-point' : undefined}
-              onMouseMove={onPointerMove}
+              onPointerMove={onPointerMove}
               x={screenPos.x - 4}
               y={screenPos.y - 4}
               width={8}

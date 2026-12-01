@@ -3,8 +3,8 @@
  * starts and ends, and what keys do while it lasts.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
-import { createDefaultTransform } from '@quar/core';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { createDefaultTransform, ToolManager } from '@quar/core';
 import type { Node } from '@quar/types';
 import { renderCanvasHarness } from '../../test/canvasHarness';
 import { useEditorStore } from '../../stores/editorStore';
@@ -108,5 +108,158 @@ describe('the undo step comes with the first change (T2.2)', () => {
     expect(square.width).toBe(100);
     useEditorStore.getState().redo(h.sceneGraph);
     expect(h.sceneGraph.getNode('r')?.opacity).toBe(0.5);
+  });
+});
+
+describe('the canvas gesture (T2.3)', () => {
+  const xOf = (h: ReturnType<typeof renderCanvasHarness>) =>
+    h.sceneGraph.getNode('r')?.transform.position.x;
+
+  /** The square, selected, on the Selection tool. */
+  function square() {
+    const h = renderCanvasHarness();
+    h.sceneGraph.addNode(rectangle('r'));
+    h.click({ x: 0, y: 0 });
+    useEditorStore.getState().clearHistory();
+    return h;
+  }
+
+  it('ignores undo mid-drag: the release makes one step, which puts the start back', () => {
+    const h = square();
+    h.press({ x: 0, y: 0 });
+    h.move({ x: 30, y: 0 });
+    h.move({ x: 50, y: 0 });
+    h.key('z', { ctrlKey: true });
+    h.move({ x: 100, y: 0 });
+    h.release();
+
+    expect(xOf(h)).toBeCloseTo(100);
+    expect(useEditorStore.getState().undoStack).toHaveLength(1);
+    useEditorStore.getState().undo(h.sceneGraph);
+    expect(xOf(h)).toBeCloseTo(0);
+  });
+
+  it('ends the drag when the window loses focus, as a release; the next move drags nothing', () => {
+    const h = square();
+    h.press({ x: 0, y: 0 });
+    h.move({ x: 30, y: 0 });
+
+    h.blur();
+    expect(useEditorStore.getState().gestureActive).toBe(false);
+    h.letGoUnseen();
+    h.move({ x: 80, y: 0 });
+
+    expect(xOf(h)).toBeCloseTo(30);
+    expect(useEditorStore.getState().undoStack).toHaveLength(1);
+  });
+
+  it('ends the drag on pointercancel, as a release', () => {
+    const h = square();
+    h.press({ x: 0, y: 0 });
+    h.move({ x: 30, y: 0 });
+    h.cancelPointer();
+    h.move({ x: 80, y: 0 });
+    expect(xOf(h)).toBeCloseTo(30);
+    expect(useEditorStore.getState().gestureActive).toBe(false);
+  });
+
+  it('ends the drag at a move with the button up, its release unheard', () => {
+    const h = square();
+    h.press({ x: 0, y: 0 });
+    h.move({ x: 30, y: 0 });
+    h.letGoUnseen();
+    h.move({ x: 80, y: 0 });
+    h.move({ x: 120, y: 0 });
+    expect(xOf(h)).toBeLessThan(81);
+    expect(useEditorStore.getState().gestureActive).toBe(false);
+  });
+
+  it('stops a drag whose scene is replaced, putting nothing back', () => {
+    const h = square();
+    h.press({ x: 0, y: 0 });
+    h.move({ x: 30, y: 0 });
+
+    // An update from elsewhere: the square is at 200 now
+    const json = h.sceneGraph.toJSON();
+    h.sceneGraph.fromJSON(json);
+    h.sceneGraph.updateNode('r', {
+      transform: { ...h.sceneGraph.getNode('r')!.transform, position: { x: 200, y: 0 } },
+    });
+    h.move({ x: 60, y: 0 });
+    h.release();
+
+    expect(xOf(h)).toBeCloseTo(200);
+    expect(useEditorStore.getState().gestureActive).toBe(false);
+  });
+
+  it('records the move’s keyframes though a tool key came mid-drag', () => {
+    const h = square();
+    useEditorStore.setState({ autoKeyframe: true });
+    h.press({ x: 0, y: 0 });
+    h.move({ x: 30, y: 0 });
+    h.key('r');
+    h.move({ x: 60, y: 0 });
+    h.release();
+
+    expect(useEditorStore.getState().activeTool).toBe('selection');
+    const track = useEditorStore
+      .getState()
+      .timeline.tracks.find((t) => t.nodeId === 'r' && t.property === 'transform.position.x');
+    expect(track?.keyframes.length).toBeGreaterThan(0);
+  });
+
+  it('tells the tool of each press once, released once', () => {
+    const downs = vi.spyOn(ToolManager.prototype, 'handlePointerDown');
+    const ups = vi.spyOn(ToolManager.prototype, 'handlePointerUp');
+    const h = square();
+    downs.mockClear();
+    ups.mockClear();
+
+    h.click({ x: 300, y: 300 });
+
+    expect(downs).toHaveBeenCalledTimes(1);
+    expect(ups).toHaveBeenCalledTimes(1);
+    downs.mockRestore();
+    ups.mockRestore();
+  });
+
+  it('gives a pen’s first sample its pressure, and counts a double-click', () => {
+    const downs = vi.spyOn(ToolManager.prototype, 'handlePointerDown');
+    const h = renderCanvasHarness({ tool: 'brush' });
+    h.press({ x: 0, y: 0 }, { pointerType: 'pen', pressure: 0.8 });
+    expect(downs.mock.calls[0]?.[0].pressure).toBeCloseTo(0.8);
+    h.release();
+
+    useEditorStore.setState({ activeTool: 'selection' });
+    downs.mockClear();
+    h.doubleClick({ x: 300, y: 300 });
+    expect(downs.mock.calls.map(([e]) => e.clickCount)).toEqual([1, 2]);
+    downs.mockRestore();
+  });
+
+  it('is active while a press is held', () => {
+    const h = square();
+    h.press({ x: 0, y: 0 });
+    expect(useEditorStore.getState().gestureActive).toBe(true);
+    h.release();
+    expect(useEditorStore.getState().gestureActive).toBe(false);
+  });
+
+  it('in a symbol, Escape gives up the Pen’s path and stays in the symbol', () => {
+    const h = square();
+    const symbolId = useEditorStore.getState().createSymbol(h.sceneGraph)!;
+    useEditorStore.getState().enterSymbolEdit(symbolId, h.sceneGraph);
+    const inside = h.sceneGraph.getRootNodes().length;
+    useEditorStore.setState({ activeTool: 'pen' });
+
+    h.click({ x: 200, y: 200 });
+    h.click({ x: 260, y: 200 });
+    h.key('Escape');
+
+    expect(useEditorStore.getState().editingSymbolId).toBe(symbolId);
+    expect(h.sceneGraph.getRootNodes()).toHaveLength(inside);
+    // A second Escape, with nothing drawn, leaves the symbol
+    h.key('Escape');
+    expect(useEditorStore.getState().editingSymbolId).toBeNull();
   });
 });

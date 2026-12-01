@@ -228,6 +228,11 @@ export class ToolManager {
     return this.activeTool?.cancel() ?? false;
   }
 
+  /** The scene under the gesture was replaced: the active tool forgets it, writing nothing (T2.3). */
+  abandon(): void {
+    this.activeTool?.abandon();
+  }
+
   /** Undo while drawing: the active tool takes back its own last step; true if it had one (T2.1). */
   undoStep(): boolean {
     return this.activeTool?.undoStep() ?? false;

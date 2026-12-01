@@ -68,7 +68,7 @@ describe('PenToolOverlay', () => {
         onPointerMove={onPointerMove}
       />
     );
-    fireEvent.mouseMove(screen.getByTestId('pen-first-point'), { clientX: 5, clientY: 6 });
+    fireEvent.pointerMove(screen.getByTestId('pen-first-point'), { clientX: 5, clientY: 6 });
     expect(onPointerMove).toHaveBeenCalledTimes(1);
   });
 

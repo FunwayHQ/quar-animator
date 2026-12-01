@@ -25,9 +25,9 @@ export function setCanvasTool(next: CanvasTool | null): void {
   tool = next;
 }
 
-/** Whether the canvas's tool is in the middle of a gesture. */
+/** Whether the canvas's tool is in the middle of a gesture, or a press is held on it (T2.3). */
 export function canvasToolBusy(): boolean {
-  return tool?.isBusy() ?? false;
+  return (tool?.isBusy() ?? false) || useEditorStore.getState().gestureActive;
 }
 
 /** Undo as the editor does it: the tool's last step, nothing mid-gesture, else the last edit. */

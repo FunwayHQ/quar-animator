@@ -87,7 +87,7 @@ More in [Save your work](getting-started.md#saving) and
 | [[Mod+A]]                       | Select All (with Direct Selection on a path: all its points) |
 | [[Esc]]                         | select nothing; inside a group, go up one level              |
 | [[Mod+Shift+K]]                 | **Edit › Create Symbol**                                     |
-| [[Esc]], while editing a symbol | back to the page                                             |
+| [[Esc]], while editing a symbol | back to the page (first giving up a drag or a Pen path)      |
 
 More in [Undo and redo](getting-started.md#undo),
 [Copy, paste and duplicate](selecting-and-arranging.md#clipboard) and

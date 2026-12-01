@@ -899,8 +899,9 @@ export interface EditorStore
   setDefaultStroke: (stroke: Stroke) => void;
 
   // Canvas state
-  isDrawing: boolean;
-  setIsDrawing: (isDrawing: boolean) => void;
+  /** A press is held on the canvas (its gesture, T2.3): tool keys and undo wait. */
+  gestureActive: boolean;
+  setGestureActive: (gestureActive: boolean) => void;
 
   // Brush tool settings
   brushSize: number;
@@ -1594,8 +1595,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   setDefaultStroke: (stroke: Stroke) => set({ defaultStroke: stroke }),
 
   // Canvas state
-  isDrawing: false,
-  setIsDrawing: (isDrawing: boolean) => set({ isDrawing }),
+  gestureActive: false,
+  setGestureActive: (gestureActive: boolean) => set({ gestureActive }),
 
   // Brush tool settings
   brushSize: 5,
@@ -5399,7 +5400,8 @@ export const useSelectedNodeIds = (): Set<string> =>
 export const useDefaultFill = (): Fill => useEditorStore((state: EditorStore) => state.defaultFill);
 export const useDefaultStroke = (): Stroke =>
   useEditorStore((state: EditorStore) => state.defaultStroke);
-export const useIsDrawing = (): boolean => useEditorStore((state: EditorStore) => state.isDrawing);
+export const useGestureActive = (): boolean =>
+  useEditorStore((state: EditorStore) => state.gestureActive);
 
 // Brush tool selectors
 export const useBrushSize = (): number => useEditorStore((state: EditorStore) => state.brushSize);

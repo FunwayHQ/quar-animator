@@ -113,6 +113,8 @@ export interface CanvasHarness {
   key(key: string, options?: KeyOptions): void;
   /** The window loses focus (another app, another window). */
   blur(): void;
+  /** The button comes up where the page can't hear it (in another window). */
+  letGoUnseen(): void;
 
   /** A transform handle of the selection frame, by its position ('bottom-right', 'rotate-top-left'…). */
   handle(position: string): Element;
@@ -436,6 +438,14 @@ export function renderCanvasHarness(options: CanvasHarnessOptions = {}): CanvasH
       window.dispatchEvent(new FocusEvent('blur'));
     });
 
+  const letGoUnseen = () => {
+    if (!pressed) throw new Error('not pressed');
+    buttons = 0;
+    pressed = false;
+    mouseSuppressed = false;
+    downTarget = null;
+  };
+
   const harness: CanvasHarness = {
     sceneGraph,
     canvas,
@@ -459,6 +469,7 @@ export function renderCanvasHarness(options: CanvasHarnessOptions = {}): CanvasH
       fireKey('keyup', key, o);
     },
     blur,
+    letGoUnseen,
     handle: (position) => screen.getByTestId(`handle-${position}`),
     get pressed() {
       return pressed;

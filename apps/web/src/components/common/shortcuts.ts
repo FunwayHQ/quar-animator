@@ -153,7 +153,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       key(KEYS.selectAll, 'Select All'),
       key('Esc', 'Select nothing; in a group, go up one level'),
       key(KEYS.createSymbol, 'Create Symbol'),
-      key('Esc', 'Editing a symbol: back to the page'),
+      key('Esc', 'Editing a symbol: back to the page (after giving up a drag or path)'),
     ],
   },
   {

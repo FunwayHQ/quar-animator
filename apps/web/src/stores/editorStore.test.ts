@@ -20,7 +20,7 @@ describe('EditorStore', () => {
       selectedNodeIds: new Set<string>(),
       defaultFill: DEFAULT_FILL,
       defaultStroke: DEFAULT_STROKE,
-      isDrawing: false,
+      gestureActive: false,
       brushSize: 5,
       brushSmoothing: 50,
       eraserSize: 10,
@@ -113,7 +113,7 @@ describe('EditorStore', () => {
 
     it('should not be in drawing mode initially', () => {
       const state = useEditorStore.getState();
-      expect(state.isDrawing).toBe(false);
+      expect(state.gestureActive).toBe(false);
     });
 
     it('should have default brush settings', () => {
@@ -384,16 +384,16 @@ describe('EditorStore', () => {
 
   describe('drawing state', () => {
     it('should set drawing state to true', () => {
-      const { setIsDrawing } = useEditorStore.getState();
-      setIsDrawing(true);
-      expect(useEditorStore.getState().isDrawing).toBe(true);
+      const { setGestureActive } = useEditorStore.getState();
+      setGestureActive(true);
+      expect(useEditorStore.getState().gestureActive).toBe(true);
     });
 
     it('should set drawing state to false', () => {
-      const { setIsDrawing } = useEditorStore.getState();
-      setIsDrawing(true);
-      setIsDrawing(false);
-      expect(useEditorStore.getState().isDrawing).toBe(false);
+      const { setGestureActive } = useEditorStore.getState();
+      setGestureActive(true);
+      setGestureActive(false);
+      expect(useEditorStore.getState().gestureActive).toBe(false);
     });
   });
 

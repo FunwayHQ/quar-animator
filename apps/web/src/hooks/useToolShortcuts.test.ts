@@ -41,7 +41,7 @@ function resetStore() {
     selectedNodeIds: new Set<string>(),
     defaultFill: DEFAULT_FILL,
     defaultStroke: DEFAULT_STROKE,
-    isDrawing: false,
+    gestureActive: false,
   });
 }
 

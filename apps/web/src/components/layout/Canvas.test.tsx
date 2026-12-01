@@ -226,7 +226,7 @@ describe('Canvas', () => {
         toJSON: () => ({}),
       });
 
-      fireEvent.mouseMove(canvas, { clientX: 100, clientY: 50 });
+      fireEvent.pointerMove(canvas, { clientX: 100, clientY: 50 });
 
       // Coordinates display exists (values depend on camera initialization which may fail in test env)
       // Just verify the display updates without WebGL errors
@@ -244,9 +244,9 @@ describe('Canvas', () => {
 
     const rendersBefore = smartGuides.renders;
     const pointsBefore = useEditorStore.getState().directSelectionPoints;
-    fireEvent.mouseMove(canvas, { clientX: 100, clientY: 50 });
+    fireEvent.pointerMove(canvas, { clientX: 100, clientY: 50 });
     const first = readout();
-    fireEvent.mouseMove(canvas, { clientX: 300, clientY: 250 });
+    fireEvent.pointerMove(canvas, { clientX: 300, clientY: 250 });
     const second = readout();
 
     expect(first).not.toBe(before);

@@ -57,4 +57,9 @@ export class HandTool extends BaseTool {
     this.onDeactivate();
     return true;
   }
+
+  /** The view stays where the drag took it. */
+  abandon(): void {
+    this.onDeactivate();
+  }
 }

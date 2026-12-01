@@ -24,7 +24,7 @@ function resetStore() {
     selectedNodeIds: new Set<string>(),
     defaultFill: DEFAULT_FILL,
     defaultStroke: DEFAULT_STROKE,
-    isDrawing: false,
+    gestureActive: false,
   });
 }
 
@@ -161,7 +161,9 @@ describe('useCanvasTools', () => {
         );
       });
 
-      expect(useEditorStore.getState().isDrawing).toBe(true);
+      // The tool has the press (a box select begins); the canvas's gesture,
+      // not this hook, says a press is held (gestureActive, T2.3)
+      expect(result.current.toolManagerRef.current?.isBusy()).toBe(true);
     });
 
     it('should handle pointer up', () => {
@@ -183,7 +185,7 @@ describe('useCanvasTools', () => {
         );
       });
 
-      expect(useEditorStore.getState().isDrawing).toBe(false);
+      expect(result.current.toolManagerRef.current?.isBusy()).toBe(false);
     });
 
     it('should handle pointer move without error', () => {

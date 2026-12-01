@@ -79,6 +79,7 @@ import { promptDialog } from '../common/PromptDialog';
 import { toast } from '../common/Toast';
 import styles from './Canvas.module.css';
 import { releaseVideoFrames } from '../../services/videoFrames';
+import { CanvasGesture, ClickCounter, type GesturePointer } from '../canvas/canvasGesture';
 
 // ============================================================================
 // Constants
@@ -201,11 +202,10 @@ export function Canvas({
   const isSpaceHeldRef = useRef(false);
   const lastMousePosRef = useRef<Vector2>({ x: 0, y: 0 });
 
-  // Track active drag listener cleanup to prevent leaks on unmount
-  const activeDragCleanupRef = useRef<(() => void) | null>(null);
-  // Holds setupGlobalDragListeners (defined later) so the canvas mouse-down
-  // handler can arm document-level move/up for tool drags without a TDZ ref (F011).
-  const setupGlobalDragListenersRef = useRef<(() => void) | null>(null);
+  // The press held on the canvas, followed to one end (T2.3), and the clicks
+  // counted as mousedown's detail would (a pointerdown's is 0)
+  const gestureRef = useRef<CanvasGesture | null>(null);
+  const clickCounterRef = useRef(new ClickCounter());
 
   // Dynamic chain physics state (transient, not persisted)
   const dynamicChainStatesRef = useRef<Map<string, DynamicChainState>>(new Map());
@@ -296,6 +296,7 @@ export function Canvas({
     handlePointerDown: toolPointerDown,
     handlePointerMove: toolPointerMove,
     handlePointerUp: toolPointerUp,
+    cancelTool,
     handleKeyDown: toolKeyDown,
     handleKeyUp: toolKeyUp,
     previewNode,
@@ -373,6 +374,9 @@ export function Canvas({
     // No per-node nodeRemoved events fire, so purge the renderer's caches wholesale
     // to release every prior scene's geometry and textures.
     const handleGraphReplaced = () => {
+      // A press on the old scene isn't followed on the new one (T2.3): the
+      // tool forgets it (useCanvasTools) and hears no release
+      gestureRef.current?.abort();
       incrementVersion();
       const renderer = shapeRendererRef.current;
       if (!renderer) return;
@@ -643,14 +647,14 @@ export function Canvas({
 
   // Where the rotate handle turns the selection, on screen: the Selection
   // tool's own answer, so the ring shows the point a drag really turns about.
-  // A drag's end (isDrawing) moves it to the selection's new middle
-  const isDrawing = useEditorStore((state) => state.isDrawing);
+  // A drag's end (gestureActive) moves it to the selection's new middle
+  const gestureActive = useEditorStore((state) => state.gestureActive);
   const screenRotationPivot = useMemo(() => {
     if (activeTool !== 'selection' || !selectionBounds || !cameraRef.current) return null;
     const pivot = _toolManagerRef.current?.getTool<SelectionTool>('selection')?.getRotationPivot();
     return pivot ? cameraRef.current.worldToScreen(pivot) : null;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the camera pans and zooms in place, the tool's drag state lives in the tool
-  }, [activeTool, selectionBounds, cameraVersion, isDrawing]);
+  }, [activeTool, selectionBounds, cameraVersion, gestureActive]);
 
   // Convert marquee rect (world coords) to screen coords for overlay
   const screenMarqueeRect = useMemo(() => {
@@ -1072,9 +1076,8 @@ export function Canvas({
 
       // Cleanup
       return () => {
-        // Clean up any active drag listeners
-        activeDragCleanupRef.current?.();
-        activeDragCleanupRef.current = null;
+        // Let go of a press still followed
+        gestureRef.current?.dispose();
 
         cancelAnimationFrame(animationFrameRef.current);
         clearTimeout(lostTimer);
@@ -1216,7 +1219,7 @@ export function Canvas({
   // --------------------------------------------------------------------------
 
   const getCanvasPositions = useCallback(
-    (e: React.MouseEvent): { screenPos: Vector2; worldPos: Vector2 } | null => {
+    (e: { clientX: number; clientY: number }): { screenPos: Vector2; worldPos: Vector2 } | null => {
       const camera = cameraRef.current;
       const canvas = canvasRef.current;
       if (!camera || !canvas) return null;
@@ -1233,14 +1236,44 @@ export function Canvas({
     []
   );
 
-  const handleMouseDown = useCallback(
-    (e: React.MouseEvent) => {
+  // The gesture tells the tool of the press's moves and its one release,
+  // wherever the pointer goes (it holds it on the canvas)
+  const toolPointerMoveRef = useRef(toolPointerMove);
+  toolPointerMoveRef.current = toolPointerMove;
+  const toolPointerUpRef = useRef(toolPointerUp);
+  toolPointerUpRef.current = toolPointerUp;
+  if (!gestureRef.current) {
+    gestureRef.current = new CanvasGesture({
+      move: (e: PointerEvent) => {
+        const positions = getCanvasPositions(e);
+        if (positions) toolPointerMoveRef.current(positions.screenPos, positions.worldPos, e);
+      },
+      up: (e: GesturePointer) => {
+        const positions = getCanvasPositions(e);
+        if (positions) toolPointerUpRef.current(positions.screenPos, positions.worldPos, e);
+      },
+      activeChange: (active) => useEditorStore.getState().setGestureActive(active),
+    });
+  }
+
+  /**
+   * Follow a press the tool has had to its end: from the canvas, or from a
+   * handle or point drawn over it. A press still held (another pointer) is
+   * released first.
+   */
+  const followPress = useCallback((e: PointerEvent) => {
+    const canvas = canvasRef.current;
+    if (canvas) gestureRef.current?.begin(e, canvas);
+  }, []);
+
+  const handlePointerDown = useCallback(
+    (e: React.PointerEvent) => {
       const canvas = canvasRef.current;
       if (!canvas) return;
+      const clickCount = clickCounterRef.current.press(e);
 
       // Middle mouse or Space+Left mouse for panning
       if (e.button === 1 || (e.button === 0 && isSpaceHeldRef.current)) {
-        e.preventDefault();
         isPanningRef.current = true;
         lastMousePosRef.current = { x: e.clientX, y: e.clientY };
         canvas.style.cursor = 'grabbing';
@@ -1250,28 +1283,26 @@ export function Canvas({
       // Don't pass clicks to tool system while text editing overlay is active
       if (useEditorStore.getState().editingTextNodeId) return;
 
-      // Pass to tool system
+      // Pass to tool system, with the pen's pressure from the first sample (C13)
       if (e.button === 0) {
         const positions = getCanvasPositions(e);
         if (positions) {
-          toolPointerDown(
-            positions.screenPos,
-            positions.worldPos,
-            e as unknown as React.PointerEvent,
-            e.detail
-          );
-          // Arm document-level move/up so a tool drag (marquee, move, resize)
-          // still receives its pointer-up when released outside the canvas —
-          // otherwise the drag got stuck (F011).
-          setupGlobalDragListenersRef.current?.();
+          gestureRef.current?.finish();
+          toolPointerDown(positions.screenPos, positions.worldPos, e.nativeEvent, clickCount);
+          followPress(e.nativeEvent);
         }
       }
     },
-    [getCanvasPositions, toolPointerDown]
+    [getCanvasPositions, toolPointerDown, followPress]
   );
 
-  const handleMouseMove = useCallback(
-    (e: React.MouseEvent) => {
+  // A middle press doesn't start the browser's autoscroll
+  const handleMouseDown = useCallback((e: React.MouseEvent) => {
+    if (e.button === 1) e.preventDefault();
+  }, []);
+
+  const handlePointerMove = useCallback(
+    (e: React.PointerEvent) => {
       const camera = cameraRef.current;
       const canvas = canvasRef.current;
       if (!camera || !canvas) return;
@@ -1293,14 +1324,9 @@ export function Canvas({
         return;
       }
 
-      // Pass to tool system — unless a global drag is active, in which case the
-      // document pointermove handles it (avoids double-dispatch over the canvas).
-      if (!activeDragCleanupRef.current) {
-        toolPointerMove(
-          positions.screenPos,
-          positions.worldPos,
-          e as unknown as React.PointerEvent
-        );
+      // Hovering: a held press's moves go to the tool through its gesture
+      if (!gestureRef.current?.active) {
+        toolPointerMove(positions.screenPos, positions.worldPos, e.nativeEvent);
       }
 
       // Update cursor based on state
@@ -1311,34 +1337,15 @@ export function Canvas({
     [getCanvasPositions, toolPointerMove, toolCursor]
   );
 
-  const handleMouseUp = useCallback(
-    (e: React.MouseEvent) => {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
+  // The release of a pan (a tool's release comes through its gesture, once: C12)
+  const handlePointerUp = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !isPanningRef.current) return;
+    isPanningRef.current = false;
+    canvas.style.cursor = isSpaceHeldRef.current ? 'grab' : toolCursor;
+  }, [toolCursor]);
 
-      if (isPanningRef.current) {
-        isPanningRef.current = false;
-        canvas.style.cursor = isSpaceHeldRef.current ? 'grab' : toolCursor;
-        return;
-      }
-
-      // Don't pass events to tool system while text editing overlay is active
-      if (useEditorStore.getState().editingTextNodeId) return;
-
-      // A global drag is active — its document pointerup delivers the release
-      // (and cleans up), so skip the local dispatch to avoid a double up (F011).
-      if (activeDragCleanupRef.current) return;
-
-      // Pass to tool system
-      const positions = getCanvasPositions(e);
-      if (positions) {
-        toolPointerUp(positions.screenPos, positions.worldPos, e as unknown as React.PointerEvent);
-      }
-    },
-    [getCanvasPositions, toolPointerUp, toolCursor]
-  );
-
-  const handleMouseLeave = useCallback(() => {
+  const handlePointerLeave = useCallback(() => {
     isPanningRef.current = false;
     const canvas = canvasRef.current;
     if (canvas) {
@@ -1729,9 +1736,11 @@ export function Canvas({
         return;
       }
 
-      // Escape exits symbol editing mode
+      // Escape gives up the tool's drag or half-drawn path first (C4); with
+      // nothing to give up, it leaves the symbol being edited
       if (e.key === 'Escape' && useEditorStore.getState().editingSymbolId) {
         e.preventDefault();
+        if (cancelTool()) return;
         useEditorStore.getState().exitSymbolEdit(sceneGraph);
         return;
       }
@@ -1844,6 +1853,7 @@ export function Canvas({
     },
     [
       toolKeyDown,
+      cancelTool,
       sceneGraph,
       duplicateSelection,
       deleteSelection,
@@ -1894,7 +1904,7 @@ export function Canvas({
       const canvas = canvasRef.current;
       const camera = cameraRef.current;
       const pickedPoints = isDirectSelectionActive && state.directSelectionPoints.length > 0;
-      if (canvas && camera && !state.isDrawing && !pickedPoints) {
+      if (canvas && camera && !state.gestureActive && !pickedPoints) {
         const box = canvas.getBoundingClientRect();
         const screen = { x: e.clientX - box.left, y: e.clientY - box.top };
         const selection = _toolManagerRef.current?.getTool<SelectionTool>('selection');
@@ -2362,62 +2372,6 @@ export function Canvas({
   ]);
 
   // --------------------------------------------------------------------------
-  // Global Drag Listener Helper
-  // --------------------------------------------------------------------------
-
-  /**
-   * Sets up global pointermove/pointerup listeners for drag operations that
-   * start on SVG overlay elements (selection handles, pen tool points/handles).
-   * Returns a cleanup function; also stores it in activeDragCleanupRef so
-   * unmount cleanup can remove stale listeners.
-   */
-  const setupGlobalDragListeners = useCallback(() => {
-    const camera = cameraRef.current;
-    const canvas = canvasRef.current;
-    if (!camera || !canvas) return;
-
-    const handleGlobalMove = (moveEvent: PointerEvent) => {
-      const rect = canvas.getBoundingClientRect();
-      const moveScreenPos: Vector2 = {
-        x: moveEvent.clientX - rect.left,
-        y: moveEvent.clientY - rect.top,
-      };
-      const moveWorldPos = camera.screenToWorld(moveScreenPos);
-      toolPointerMove(moveScreenPos, moveWorldPos, moveEvent as unknown as React.PointerEvent);
-    };
-
-    const handleGlobalUp = (upEvent: PointerEvent) => {
-      const rect = canvas.getBoundingClientRect();
-      const upScreenPos: Vector2 = {
-        x: upEvent.clientX - rect.left,
-        y: upEvent.clientY - rect.top,
-      };
-      const upWorldPos = camera.screenToWorld(upScreenPos);
-      toolPointerUp(upScreenPos, upWorldPos, upEvent as unknown as React.PointerEvent);
-
-      cleanup();
-    };
-
-    const cleanup = () => {
-      document.removeEventListener('pointermove', handleGlobalMove);
-      document.removeEventListener('pointerup', handleGlobalUp);
-      if (activeDragCleanupRef.current === cleanup) {
-        activeDragCleanupRef.current = null;
-      }
-    };
-
-    // Remove any previous drag listeners before adding new ones
-    activeDragCleanupRef.current?.();
-    activeDragCleanupRef.current = cleanup;
-
-    document.addEventListener('pointermove', handleGlobalMove);
-    document.addEventListener('pointerup', handleGlobalUp);
-  }, [toolPointerMove, toolPointerUp]);
-
-  // Expose to the canvas mouse-down handler (defined earlier) via a ref (F011).
-  setupGlobalDragListenersRef.current = setupGlobalDragListeners;
-
-  // --------------------------------------------------------------------------
   // Handle Overlay Interactions
   // --------------------------------------------------------------------------
 
@@ -2441,13 +2395,12 @@ export function Canvas({
       };
       const worldPos = camera.screenToWorld(screenPos);
 
-      // Pass to tool system
-      toolPointerDown(screenPos, worldPos, e);
-
-      // Set up global event handlers for drag operation
-      setupGlobalDragListeners();
+      // Pass to tool system, and follow the press to its end
+      gestureRef.current?.finish();
+      toolPointerDown(screenPos, worldPos, e.nativeEvent, clickCounterRef.current.press(e));
+      followPress(e.nativeEvent);
     },
-    [toolPointerDown, setupGlobalDragListeners]
+    [toolPointerDown, followPress]
   );
 
   // --------------------------------------------------------------------------
@@ -2459,13 +2412,12 @@ export function Canvas({
       e.stopPropagation();
       e.preventDefault();
 
-      // Start dragging the handle
+      // Start dragging the handle, followed to its release
+      gestureRef.current?.finish();
       startPenHandleDrag(pointIndex, handleType);
-
-      // Set up global event handlers for drag operation
-      setupGlobalDragListeners();
+      followPress(e.nativeEvent);
     },
-    [startPenHandleDrag, setupGlobalDragListeners]
+    [startPenHandleDrag, followPress]
   );
 
   const handlePenPointPointerDown = useCallback(
@@ -2474,16 +2426,16 @@ export function Canvas({
       e.preventDefault();
 
       // Start dragging the point - returns true if path was closed
+      gestureRef.current?.finish();
       const pathClosed = startPenPointDrag(pointIndex);
       if (pathClosed) {
-        // Path was closed, no need for drag handlers
+        // Path was closed: nothing to drag
         return;
       }
 
-      // Set up global event handlers for drag operation
-      setupGlobalDragListeners();
+      followPress(e.nativeEvent);
     },
-    [startPenPointDrag, setupGlobalDragListeners]
+    [startPenPointDrag, followPress]
   );
 
   // --------------------------------------------------------------------------
@@ -2692,10 +2644,11 @@ export function Canvas({
         className={styles.canvas}
         tabIndex={editingTextNodeId ? -1 : 0}
         aria-label="Drawing canvas"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerLeave={handlePointerLeave}
         onMouseDown={handleMouseDown}
-        onMouseMove={handleMouseMove}
-        onMouseUp={handleMouseUp}
-        onMouseLeave={handleMouseLeave}
         onKeyDown={handleKeyDown}
         onKeyUp={handleKeyUp}
         onContextMenu={handleContextMenu}
@@ -2826,7 +2779,7 @@ export function Canvas({
           points={penToolPath}
           rubberBand={penRubberBand}
           camera={cameraRef.current}
-          onPointerMove={handleMouseMove}
+          onPointerMove={handlePointerMove}
           onHandlePointerDown={handlePenHandlePointerDown}
           onPointPointerDown={handlePenPointPointerDown}
         />

@@ -312,3 +312,57 @@ describe('undo while a tool is drawing', () => {
     expect(h.manager.undoStep()).toBe(false);
   });
 });
+
+describe('a gesture whose scene was replaced (T2.3)', () => {
+  /** The scene as an update from elsewhere leaves it: the layer is at (200, 0). */
+  const replaceScene = (h: ReturnType<typeof managerHarness>, id: string) => {
+    h.sceneGraph.fromJSON(h.sceneGraph.toJSON());
+    const node = h.sceneGraph.getNode(id)!;
+    h.sceneGraph.updateNode(id, { transform: { ...node.transform, position: { x: 200, y: 0 } } });
+  };
+
+  it('is forgotten by the Selection tool, which puts nothing back', () => {
+    const revertChange = vi.fn();
+    const h = managerHarness({ revertChange, onTransformStart: vi.fn() });
+    h.sceneGraph.addNode(rectangle('r', 0, 0, 100, 100));
+    h.press({ x: 0, y: 0 });
+    h.move({ x: 40, y: 0 });
+    replaceScene(h, 'r');
+
+    h.manager.abandon();
+    h.move({ x: 80, y: 0 });
+    h.release();
+
+    expect(h.manager.isBusy()).toBe(false);
+    expect(h.sceneGraph.getNode('r')?.transform.position).toEqual({ x: 200, y: 0 });
+    expect(revertChange).not.toHaveBeenCalled();
+  });
+
+  it('is forgotten by Direct Selection, the points left as the new scene has them', () => {
+    const h = managerHarness({ onTransformStart: vi.fn() });
+    h.sceneGraph.addNode(square('sq'));
+    h.selected.add('sq');
+    h.manager.setActiveTool('direct-selection');
+    h.press({ x: 100, y: 100 });
+    h.move({ x: 140, y: 150 });
+    h.sceneGraph.fromJSON(h.sceneGraph.toJSON());
+    const replaced = sceneOf(h);
+
+    h.manager.abandon();
+    h.release();
+
+    expect(h.manager.isBusy()).toBe(false);
+    expect(sceneOf(h)).toBe(replaced);
+  });
+
+  it('draws nothing when a drawing tool forgets it', () => {
+    const h = managerHarness();
+    h.manager.setActiveTool('rectangle');
+    h.press({ x: 0, y: 0 });
+    h.move({ x: 60, y: -40 });
+    h.manager.abandon();
+    h.release();
+    expect(h.sceneGraph.getRootNodes()).toEqual([]);
+    expect(h.manager.getPreviewNode()).toBeNull();
+  });
+});

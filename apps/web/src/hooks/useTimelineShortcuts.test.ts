@@ -34,7 +34,7 @@ describe('useTimelineShortcuts', () => {
       selectedNodeIds: new Set<string>(),
       defaultFill: DEFAULT_FILL,
       defaultStroke: DEFAULT_STROKE,
-      isDrawing: false,
+      gestureActive: false,
       brushSize: 5,
       brushSmoothing: 50,
       eraserSize: 10,

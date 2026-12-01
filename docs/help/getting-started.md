@@ -215,7 +215,9 @@ or a drag you put back with [[Esc]], leaves the history as it was, so what you
 could redo before, you still can.
 
 Tool keys wait for the drag, too: pressing [[V]] halfway through a brush
-stroke doesn't drop the stroke.
+stroke doesn't drop the stroke. A drag ends when you let go, wherever the
+pointer is by then. If you switch to another window in the middle of one, it
+ends there, as if you'd let go.
 
 Each page keeps its own history, up to the last 50 changes. The history starts
 afresh when you open or start a project, and isn't kept when you reload.

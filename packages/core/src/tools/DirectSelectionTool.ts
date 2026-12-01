@@ -1450,6 +1450,11 @@ export class DirectSelectionTool extends BaseTool {
     return true;
   }
 
+  /** Points stay where the new scene has them: the drag is only forgotten. */
+  abandon(): void {
+    this.endDrag();
+  }
+
   onDeactivate(): void {
     this.clearPointSelection();
     this.context.setEnteredGroupId?.(null);

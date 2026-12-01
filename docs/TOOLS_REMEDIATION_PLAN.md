@@ -194,7 +194,7 @@ _Every drag gets one owner from press to release: it ends cleanly however the po
   - **Test:** a click on a handle or a point leaves the undo stack and redo untouched; an Escape-cancelled drag likewise.
   - **Files:** `BaseTool.ts`, `SelectionTool.ts`, `DirectSelectionTool.ts`, `useCanvasTools.ts`
 
-- [ ] **T2.3 — The canvas gesture owner** [C2, C3, C4, C7, C12, C13] · L · risk high
+- [x] **T2.3 — The canvas gesture owner** [C2, C3, C4, C7, C12, C13] · L · risk high
   - **Approach:**
     - A React-free `components/canvas/canvasGesture.ts` state machine (idle → pressed → dragging → idle) on Pointer Events, with `setPointerCapture` on the canvas.
     - It ends on pointerup, pointercancel, lostpointercapture, window blur, or a move with `buttons === 0`. A lost pointer commits, as if released (Q7).
@@ -472,3 +472,26 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - An Escape-cancelled change drops its step and gives back the redo history it cleared: the store's `redoClearedBy`, kept while that step is the newest. The Eraser and Weight Paint cancels from T2.1 get the redo back too.
   - The canvas harness now keeps focus on a press whose pointerdown was cancelled (a handle), as Chrome does. Checked in the browser: the canvas stays focused, so Escape reaches the tool.
   - Guide: getting-started (only a change is a step).
+- 2026-12-01: T2.3. New `components/canvas/canvasGesture.ts`:
+  - `CanvasGesture` follows one press from the tool's pointerdown to one release. It holds the pointer on the canvas (pointer capture) and listens on the document.
+  - It ends on the press's pointerup. A lost pointer ends it as a release where the pointer last was (Q7): pointercancel, lostpointercapture, window blur, or a move with the pressed button's bit up.
+  - `abort()` stops it with no release. `finish()` releases a press still held before another begins.
+  - `ClickCounter` counts clicks (500 ms, 5 px, same button), because a pointerdown's `detail` is 0 in Chrome (checked in the browser).
+- Canvas.tsx:
+  - presses come from `onPointerDown`, hovers from `onPointerMove`, with `followPress()` for the canvas and the handle and Pen overlays;
+  - the document drag listeners and the canvas's mouseup dispatch are gone, so the tool hears one release per press (C12) and the first sample's pressure (C13);
+  - a mousedown handler is kept only to stop middle-button autoscroll;
+  - panning stays on the canvas's pointer events, as before, until T2.4.
+- Store: `isDrawing` became `gestureActive`, set by the gesture owner. After T1 it was read, by the rotate pivot and the context menu, contrary to C2. `canvasToolBusy()` (T2.1) also counts it, so tool keys and undo wait while a press is held (C2, C7).
+- Escape in a symbol goes to the tool first (`cancelTool`), and leaves the symbol only when the tool had nothing to give up (C4).
+- `graphReplaced` (C3):
+  - it aborts the press;
+  - `useCanvasTools` drops the step it would revert and calls the new `ToolManager.abandon()`/`BaseTool.abandon()`, which forgets the gesture without writing to the new scene;
+  - by default `abandon` is `cancel`; Selection, Direct Selection and Hand forget instead of putting things back.
+- Checked in the browser:
+  - a move released over the Layers panel ends there;
+  - Escape puts a resize back, and undo then undoes the move;
+  - a double-click opens text;
+  - middle-button and Space panning work;
+  - the Pen closes a path from its first point.
+- Guide: getting-started (a window switch ends a drag), symbols and shortcuts (Escape in a symbol). The in-app shortcut list also changed.

@@ -48,6 +48,8 @@ Copied into another project, an instance brings its symbol with it.
    "Editing Symbol: Badge — Click or press Escape to exit" (1). Change them as
    you would any layers.
 3. When you're done, click the banner, or click the canvas and press [[Esc]].
+   If you're in the middle of a drag or a path with the Pen, the first
+   [[Esc]] gives that up, and the next one takes you back.
 
 ![Editing the Badge symbol: its two layers, Star and Disc, in the Layers panel, the badge alone on the canvas, and the banner at the top](img/symbols-editing.png 'Editing a symbol. Click the banner (1) to go back to the page.')
 

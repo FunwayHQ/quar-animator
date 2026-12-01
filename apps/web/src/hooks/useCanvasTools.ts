@@ -54,6 +54,12 @@ export interface UseCanvasToolsOptions {
   getVertexSkinMatrices?: (nodeId: string) => Float32Array | null;
 }
 
+/** What a tool hears of a pointer event: a PointerEvent, or the gesture's stand-in release. */
+export type ToolPointerInput = Pick<
+  PointerEvent,
+  'button' | 'buttons' | 'shiftKey' | 'altKey' | 'ctrlKey' | 'metaKey' | 'pressure' | 'timeStamp'
+>;
+
 export interface UseCanvasToolsReturn {
   /** Reference to the ToolManager instance */
   toolManagerRef: React.RefObject<ToolManager | null>;
@@ -63,13 +69,18 @@ export interface UseCanvasToolsReturn {
   handlePointerDown: (
     screenPos: Vector2,
     worldPos: Vector2,
-    event: React.PointerEvent,
+    event: ToolPointerInput,
     clickCount?: number
   ) => void;
   /** Handle pointer move event on canvas */
-  handlePointerMove: (screenPos: Vector2, worldPos: Vector2, event: React.PointerEvent) => void;
+  handlePointerMove: (screenPos: Vector2, worldPos: Vector2, event: ToolPointerInput) => void;
   /** Handle pointer up event on canvas */
-  handlePointerUp: (screenPos: Vector2, worldPos: Vector2, event: React.PointerEvent) => void;
+  handlePointerUp: (screenPos: Vector2, worldPos: Vector2, event: ToolPointerInput) => void;
+  /**
+   * Escape's first say: the tool gives up its gesture or work in progress.
+   * True if it had something to give up (then Escape does nothing else).
+   */
+  cancelTool: () => boolean;
   /** Handle key down event on canvas (or a key pressed elsewhere meant for it) */
   handleKeyDown: (event: React.KeyboardEvent | KeyboardEvent) => void;
   /** Handle key up event on canvas (or a key let go elsewhere meant for it) */
@@ -114,7 +125,7 @@ export interface UseCanvasToolsReturn {
 function createCanvasPointerEvent(
   screenPos: Vector2,
   worldPos: Vector2,
-  event: React.PointerEvent,
+  event: ToolPointerInput,
   clickCount?: number
 ): CanvasPointerEvent {
   return {
@@ -243,7 +254,6 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
   const clearSelection = useEditorStore((state) => state.clearSelection);
   const defaultFill = useEditorStore((state) => state.defaultFill);
   const defaultStroke = useEditorStore((state) => state.defaultStroke);
-  const setIsDrawing = useEditorStore((state) => state.setIsDrawing);
   const setActiveTool = useEditorStore((state) => state.setActiveTool);
 
   // Auto-keyframe store actions
@@ -787,13 +797,11 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
 
   // Event handlers
   const handlePointerDown = useCallback(
-    (screenPos: Vector2, worldPos: Vector2, event: React.PointerEvent, clickCount?: number) => {
+    (screenPos: Vector2, worldPos: Vector2, event: ToolPointerInput, clickCount?: number) => {
       if (!toolManagerRef.current) return;
 
       const canvasEvent = createCanvasPointerEvent(screenPos, worldPos, event, clickCount);
       inToolEvent(() => toolManagerRef.current?.handlePointerDown(canvasEvent));
-
-      setIsDrawing(true);
 
       // Update preview
       const preview = toolManagerRef.current.getPreviewNode();
@@ -804,11 +812,11 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
       syncDirectSelectionState();
       syncMarqueeState();
     },
-    [inToolEvent, setIsDrawing, syncPenToolState, syncDirectSelectionState, syncMarqueeState]
+    [inToolEvent, syncPenToolState, syncDirectSelectionState, syncMarqueeState]
   );
 
   const handlePointerMove = useCallback(
-    (screenPos: Vector2, worldPos: Vector2, event: React.PointerEvent) => {
+    (screenPos: Vector2, worldPos: Vector2, event: ToolPointerInput) => {
       if (!toolManagerRef.current) return;
 
       const canvasEvent = createCanvasPointerEvent(screenPos, worldPos, event);
@@ -830,13 +838,11 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
   );
 
   const handlePointerUp = useCallback(
-    (screenPos: Vector2, worldPos: Vector2, event: React.PointerEvent) => {
+    (screenPos: Vector2, worldPos: Vector2, event: ToolPointerInput) => {
       if (!toolManagerRef.current) return;
 
       const canvasEvent = createCanvasPointerEvent(screenPos, worldPos, event);
       inToolEvent(() => toolManagerRef.current?.handlePointerUp(canvasEvent));
-
-      setIsDrawing(false);
 
       // Clear preview
       setPreviewNode(null);
@@ -846,17 +852,7 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
       syncDirectSelectionState();
       syncMarqueeState();
     },
-    [inToolEvent, setIsDrawing, syncPenToolState, syncDirectSelectionState, syncMarqueeState]
-  );
-
-  // A page or project opened: nothing of the last graph stays picked
-  useEffect(
-    () =>
-      sceneGraph.on('graphReplaced', () => {
-        const store = useEditorStore.getState();
-        if (store.directSelectionPoints.length > 0) store.setDirectSelectionPoints([]);
-      }),
-    [sceneGraph]
+    [inToolEvent, syncPenToolState, syncDirectSelectionState, syncMarqueeState]
   );
 
   // Points picked by the app (none, after a cut, a join, an undo, or fewer
@@ -948,6 +944,31 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
     return () => setCanvasTool(null);
   }, [refreshToolState]);
 
+  // A page or project opened: nothing of the last graph stays picked, and a
+  // drag on it is forgotten, writing nothing to the new one (T2.3): not even
+  // the undo step it began with is put back over it
+  useEffect(
+    () =>
+      sceneGraph.on('graphReplaced', () => {
+        changeStepRef.current = null;
+        const manager = toolManagerRef.current;
+        if (manager?.isBusy()) {
+          manager.abandon();
+          refreshToolState();
+        }
+        const store = useEditorStore.getState();
+        if (store.directSelectionPoints.length > 0) store.setDirectSelectionPoints([]);
+      }),
+    [sceneGraph, refreshToolState]
+  );
+
+  const cancelTool = useCallback(() => {
+    const manager = toolManagerRef.current;
+    if (!manager?.cancel()) return false;
+    refreshToolState();
+    return true;
+  }, [refreshToolState]);
+
   // The canvas's key events, or keys pressed elsewhere meant for it (useEditShortcuts)
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent | KeyboardEvent) => {
@@ -1022,6 +1043,7 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
     handlePointerDown,
     handlePointerMove,
     handlePointerUp,
+    cancelTool,
     handleKeyDown,
     handleKeyUp,
     previewNode,

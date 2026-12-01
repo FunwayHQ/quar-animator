@@ -1984,7 +1984,21 @@ export class SelectionTool extends BaseTool {
    * Reset all transient state when tool is deactivated
    */
   onDeactivate(): void {
+    this.forgetGesture();
+    this.currentCursor = 'default';
+    // Exit group when switching away from selection tool
+    this.context.setEnteredGroupId?.(null);
+  }
+
+  /** Layers stay where the new scene has them: the move, resize or turn is only forgotten. */
+  abandon(): void {
+    this.forgetGesture();
+    this.endChange();
+  }
+
+  private forgetGesture(): void {
     this.mode = 'idle';
+    this.state.isDragging = false;
     this.startPoint = null;
     this.marqueeRect = null;
     this.moveStartPositions.clear();
@@ -1993,9 +2007,6 @@ export class SelectionTool extends BaseTool {
     this.publishSmartGuides([]);
     this.resizeState = null;
     this.rotationState = null;
-    this.currentCursor = 'default';
-    // Exit group when switching away from selection tool
-    this.context.setEnteredGroupId?.(null);
   }
 }
 

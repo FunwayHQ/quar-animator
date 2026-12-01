@@ -245,6 +245,18 @@ export abstract class BaseTool {
     return false;
   }
 
+  /**
+   * The scene under the gesture was replaced (a project reopened in place, an
+   * update from elsewhere, a symbol entered or left): forget the gesture
+   * without writing to the scene, which isn't the one it began on (T2.3).
+   * By default as cancel(), whose tools write nothing back to the scene; the
+   * tools whose cancel puts layers back forget instead.
+   */
+  abandon(): void {
+    this.cancel();
+    this.endChange();
+  }
+
   /** Whether this gesture changed the scene yet (its undo step is made). */
   private changeBegun = false;
 
