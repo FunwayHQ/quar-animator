@@ -25,6 +25,10 @@ Then:
   already selected.
 - **Select everything** on the page: **Edit › Select All**, or [[Mod+A]].
 - **Select nothing:** click an empty part of the canvas, or press [[Esc]].
+- **Right-click a layer** for a menu of what you can do with it. A layer that
+  isn't selected is selected first, so the menu acts on the layer you
+  right-clicked; right-clicking one already selected keeps the whole
+  selection.
 
 You can also select in the Layers panel: click a layer's row, [[Mod]]+click to
 add or remove one, and [[Shift]]+click to select every row from the last one you

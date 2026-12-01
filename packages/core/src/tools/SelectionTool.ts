@@ -768,6 +768,23 @@ export class SelectionTool extends BaseTool {
     return hitNode;
   }
 
+  /**
+   * The layer a plain click here would select, by a click's own rules: its
+   * scope (the group you're in), locks, hidden bones, artboard labels.
+   * `leavesGroup`: it's outside the group you're in, which a click leaves.
+   * Null when a click would select nothing.
+   */
+  layerAt(worldPoint: Vector2, screenPoint: Vector2): { id: string; leavesGroup: boolean } | null {
+    const rawHit = this.hitTestArtboardCorner(screenPoint) ?? this.hitTest(worldPoint);
+    if (!rawHit) return null;
+    const hitNode = this.resolveHitToScope(rawHit);
+    if (hitNode) return { id: hitNode.id, leavesGroup: false };
+    if (this.context.getEnteredGroupId?.()) {
+      return { id: this.resolveToRootScope(rawHit).id, leavesGroup: true };
+    }
+    return null;
+  }
+
   /** Find an artboard whose top-left corner label was clicked. */
   private hitTestArtboardCorner(screenPoint: Vector2): Node | null {
     return artboardLabelAt(this.context.sceneGraph, this.context.camera, screenPoint);

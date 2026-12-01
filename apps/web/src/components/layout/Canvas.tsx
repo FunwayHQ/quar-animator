@@ -1877,10 +1877,31 @@ export function Canvas({
   // Context Menu
   // --------------------------------------------------------------------------
 
-  const handleContextMenu = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    setContextMenu({ x: e.clientX, y: e.clientY });
-  }, []);
+  const handleContextMenu = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      // The menu acts on what's under the pointer: a layer that isn't selected
+      // is selected first, by a click's rules (not mid-draw, nor over picked points)
+      const state = useEditorStore.getState();
+      const canvas = canvasRef.current;
+      const camera = cameraRef.current;
+      const pickedPoints = isDirectSelectionActive && state.directSelectionPoints.length > 0;
+      if (canvas && camera && !state.isDrawing && !pickedPoints) {
+        const box = canvas.getBoundingClientRect();
+        const screen = { x: e.clientX - box.left, y: e.clientY - box.top };
+        const hit = _toolManagerRef.current
+          ?.getTool<SelectionTool>('selection')
+          ?.layerAt(camera.screenToWorld(screen), screen);
+        if (hit && !state.selectedNodeIds.has(hit.id)) {
+          if (hit.leavesGroup) state.exitGroup();
+          state.setSelection([hit.id]);
+        }
+      }
+      setContextMenu({ x: e.clientX, y: e.clientY });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the tool manager is a ref
+    [isDirectSelectionActive]
+  );
 
   const contextMenuItems = useMemo((): ContextMenuEntry[] => {
     // Direct Selection Tool with selected points — show point-specific menu
@@ -2251,6 +2272,8 @@ export function Canvas({
           id: 'toggle-visibility',
           label: 'Show/Hide',
           onClick: () => {
+            // One undo step, as in the Layers panel
+            useEditorStore.getState().pushUndo(sceneGraph);
             for (const id of selectedNodeIds) {
               const node = sceneGraph.getNode(id);
               if (node) sceneGraph.updateNode(id, { visible: !node.visible });
@@ -2261,6 +2284,7 @@ export function Canvas({
           id: 'toggle-lock',
           label: 'Lock/Unlock',
           onClick: () => {
+            useEditorStore.getState().pushUndo(sceneGraph);
             for (const id of selectedNodeIds) {
               const node = sceneGraph.getNode(id);
               if (node) sceneGraph.updateNode(id, { locked: !node.locked });
@@ -2293,7 +2317,10 @@ export function Canvas({
         onClick: () => selectAll(sceneGraph),
       },
     ];
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- contextMenu and sceneGraphVersion rebuild it each time it opens, so it says what it would do now
   }, [
+    contextMenu,
+    sceneGraphVersion,
     selectedNodeIds,
     sceneGraph,
     duplicateSelection,

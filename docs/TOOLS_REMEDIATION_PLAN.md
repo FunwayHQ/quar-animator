@@ -77,7 +77,7 @@ _Small, independent fixes for bugs users hit with the basics. Each lands with a 
   - **Test:** a 16×16 rect at 100% pressed dead center moves; its corner (outside) still resizes.
   - **Files:** `SelectionTool.ts`, `packages/core/src/selection/TransformHandles.ts`
 
-- [ ] **T1.5 — The canvas menu acts on what was right-clicked** [C1, C8, C9] · S×3 · risk low
+- [x] **T1.5 — The canvas menu acts on what was right-clicked** [C1, C8, C9] · S×3 · risk low
   - **a.** A right-click hit-tests with the Selection tool's own rules (scope, locks) and selects the layer under the pointer if it isn't selected, then opens the menu.
   - **b.** Menu items are built when the menu opens, from the state then, as a pure function (moves toward T5.2's `buildCanvasMenu`).
   - **c.** Show/Hide and Lock/Unlock push an undo step first.
@@ -416,3 +416,4 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
 - 2026-12-01: T1.2 — resizing by the handles keeps a flip (`resizedScale`: path/polygon, group, symbol), and so do the W/H fields for polygons and paths, which had the same bug (groups already kept theirs).
 - 2026-12-01: T1.3 — the handles shift an artboard's direct layers back as its middle moves (live), and on release hand the shift to the store's new `reexpressPlacement` (split out of `moveNodeKeepingPlacement`, via `ToolContext.reexpressPlacement`), so keyframes, rest pose and binding follow in the same undo step. The W/H fields keep the middle, so they never moved the contents and need nothing. Left: a bound mesh on a resized artboard can look shifted while the drag lasts (its binding is re-expressed on release).
 - 2026-12-01: T1.4 — on a box under three handle reaches (36 px) across, a press in its middle moves it; its edges (half a handle in, at most a quarter of the box) and the outside still take handles, so a line of text still resizes from the handle on its side. The plan's "handles only outside the box" would have broken that.
+- 2026-12-01: T1.5 — in one commit (the three parts touch the same handler and menu): a right-click selects the layer under it by a click's rules (`SelectionTool.layerAt`; not while drawing or with points picked; one already selected keeps the selection); the menu's items are rebuilt each time it opens (the memo follows the open menu and the scene); Show/Hide and Lock/Unlock push an undo step as the Layers panel's do. The pure `buildCanvasMenu` is still T5.2.

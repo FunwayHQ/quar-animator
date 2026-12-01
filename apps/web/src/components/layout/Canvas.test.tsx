@@ -435,4 +435,114 @@ describe('Canvas', () => {
     fireEvent.contextMenu(canvas);
     expect(screen.getByRole('menuitem', { name: 'Bind to Bones' })).toBeInTheDocument();
   });
+  describe('the canvas menu (T1.5)', () => {
+    const shape = (id: string, x: number, size: number) => ({
+      ...createGroupNode(id, id),
+      type: 'rectangle' as const,
+      transform: { ...createGroupNode(id, id).transform, position: { x, y: 0 } },
+      width: size,
+      height: size,
+      cornerRadius: [0, 0, 0, 0] as [number, number, number, number],
+      fills: [
+        { type: 'solid' as const, color: { r: 0, g: 0, b: 0, a: 1 }, opacity: 1, visible: true },
+      ],
+      strokes: [],
+    });
+    /** A right-click in the middle of the canvas, which the big shape covers. */
+    const rightClick = () => {
+      const canvas = document.querySelector('canvas')!;
+      vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 600));
+      fireEvent.contextMenu(canvas, { clientX: 400, clientY: 300, button: 2 });
+    };
+    const closeMenu = () =>
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+
+    it('acts on the layer right-clicked, not the one selected before', () => {
+      const sceneGraph = renderCanvasWithScene();
+      act(() => {
+        sceneGraph.addNode(shape('far', 90_000, 10));
+        sceneGraph.addNode(shape('big', 0, 100_000));
+        useEditorStore.setState({ activeTool: 'selection', selectedNodeIds: new Set(['far']) });
+      });
+
+      rightClick();
+      expect(useEditorStore.getState().selectedNodeIds).toEqual(new Set(['big']));
+      fireEvent.click(screen.getByRole('menuitem', { name: /Delete/ }));
+
+      expect(sceneGraph.getNode('big')).toBeUndefined();
+      expect(sceneGraph.getNode('far')).toBeDefined();
+    });
+
+    it('keeps a selection that holds the layer right-clicked', () => {
+      const sceneGraph = renderCanvasWithScene();
+      act(() => {
+        sceneGraph.addNode(shape('far', 90_000, 10));
+        sceneGraph.addNode(shape('big', 0, 100_000));
+        useEditorStore.setState({
+          activeTool: 'selection',
+          selectedNodeIds: new Set(['far', 'big']),
+        });
+      });
+      rightClick();
+      expect(useEditorStore.getState().selectedNodeIds).toEqual(new Set(['far', 'big']));
+    });
+
+    it('says what it would do now, each time it opens', () => {
+      const sceneGraph = renderCanvasWithScene();
+      act(() => {
+        sceneGraph.addNode({
+          ...shape('line', 0, 0),
+          type: 'path',
+          points: [
+            { position: { x: -50_000, y: 0 }, handleIn: null, handleOut: null, type: 'corner' },
+            { position: { x: 50_000, y: 50_000 }, handleIn: null, handleOut: null, type: 'corner' },
+            {
+              position: { x: 50_000, y: -50_000 },
+              handleIn: null,
+              handleOut: null,
+              type: 'corner',
+            },
+          ],
+          closed: false,
+        } as never);
+        useEditorStore.setState({ activeTool: 'selection', selectedNodeIds: new Set(['line']) });
+      });
+
+      rightClick();
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Close Path' }));
+      expect((sceneGraph.getNode('line') as { closed: boolean }).closed).toBe(true);
+
+      rightClick();
+      expect(screen.getByRole('menuitem', { name: 'Open Path' })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: 'Close Path' })).toBeNull();
+      closeMenu();
+    });
+
+    it('makes Show/Hide and Lock/Unlock undo steps of their own', () => {
+      const sceneGraph = renderCanvasWithScene();
+      act(() => {
+        sceneGraph.addNode(shape('big', 0, 100_000));
+        useEditorStore.setState({ activeTool: 'selection', selectedNodeIds: new Set(['big']) });
+      });
+      // An edit before: renamed, as one undo step
+      act(() => {
+        useEditorStore.getState().pushUndo(sceneGraph);
+        sceneGraph.updateNode('big', { name: 'Renamed' });
+      });
+
+      rightClick();
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Show/Hide' }));
+      expect(sceneGraph.getNode('big')!.visible).toBe(false);
+      act(() => useEditorStore.getState().undo(sceneGraph));
+      expect(sceneGraph.getNode('big')!.visible).toBe(true);
+      expect(sceneGraph.getNode('big')!.name).toBe('Renamed');
+
+      rightClick();
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Lock/Unlock' }));
+      expect(sceneGraph.getNode('big')!.locked).toBe(true);
+      act(() => useEditorStore.getState().undo(sceneGraph));
+      expect(sceneGraph.getNode('big')!.locked).toBe(false);
+      expect(sceneGraph.getNode('big')!.name).toBe('Renamed');
+    });
+  });
 });
