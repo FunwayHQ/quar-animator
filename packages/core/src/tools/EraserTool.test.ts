@@ -1330,4 +1330,40 @@ describe('EraserTool', () => {
       expect(node.subpaths).toHaveLength(2);
     });
   });
+  describe('compound paths filled by the nonzero rule (D2)', () => {
+    it('nicking a corner keeps both overlapping squares and their overlap', () => {
+      const corners = (x: number, y: number, size: number) =>
+        [
+          { x, y },
+          { x: x + size, y },
+          { x: x + size, y: y + size },
+          { x, y: y + size },
+        ].map((p) => ({ position: p, handleIn: null, handleOut: null, type: 'corner' as const }));
+      const path: PathNode = {
+        ...createTestPath(0, 0, [], true),
+        points: corners(0, 0, 100),
+        subpaths: [corners(50, 50, 100)],
+      };
+      context.sceneGraph.addNode(path);
+      tool.setMode('stroke');
+      tool.setSize(10);
+
+      performClickErase({ x: 0, y: 0 });
+
+      // Filled area after: both squares and the overlap, less the nick
+      const kept = context.sceneGraph.getNode(path.id)!;
+      const area = nodeToPolygon(kept, mat3.identity())!.reduce((total, [outer, ...holes]) => {
+        const ringArea = (ring: Array<[number, number]>) =>
+          Math.abs(
+            ring.reduce((sum, [x1, y1], i) => {
+              const [x2, y2] = ring[(i + 1) % ring.length]!;
+              return sum + x1 * y2 - x2 * y1;
+            }, 0) / 2
+          );
+        return total + ringArea(outer!) - holes.reduce((h, r) => h + ringArea(r), 0);
+      }, 0);
+      expect(area).toBeGreaterThan(17_400);
+      expect(area).toBeLessThan(17_500);
+    });
+  });
 });

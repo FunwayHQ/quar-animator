@@ -5,7 +5,7 @@
  */
 
 import polygonClipping from 'polygon-clipping';
-import type { MultiPolygon, Ring } from 'polygon-clipping';
+import type { MultiPolygon, Polygon, Ring } from 'polygon-clipping';
 import type {
   Node,
   PathNode,
@@ -20,6 +20,7 @@ import type {
   Vector2,
 } from '@quar/types';
 import { mat3 } from '../math';
+import { contoursInteract } from '../rendering/contourTriangulation';
 import {
   tessellatePathToVertices,
   createRectanglePath,
@@ -64,57 +65,121 @@ export function nodeToPolygon(
     return [transformedContours];
   }
 
-  // Multiple contours: classify by even-odd nesting depth (matching the evenodd
-  // fill rule the renderer uses) so DISJOINT subpaths become separate Polygons
-  // instead of being lumped as holes of the first contour — which would treat
-  // them as holes and silently destroy their area in later boolean/eraser ops.
+  // Multiple contours: the area they fill by the node's fill rule, as the
+  // canvas draws it (paths default to nonzero; text fills nonzero too).
+  // Contours that cross or touch go to the clipper, as the renderer does;
+  // cleanly nested or apart ones are classified by their winding numbers.
+  const fillRule = node.type === 'path' ? (node.fillRule ?? 'nonzero') : 'nonzero';
   const rings = transformedContours;
-  const depths = rings.map((ring, i) => {
+  if (contoursInteract(rings.map((ring) => new Float32Array(ring.flat())))) {
+    const resolved = filledRegion(rings, fillRule);
+    if (resolved) return resolved;
+  }
+  return classifyByWinding(rings, fillRule);
+}
+
+/**
+ * Outer rings and holes of contours that neither cross nor touch. Each
+ * contour separates the winding outside it (its containers') from the
+ * winding inside (theirs and its own): it's an outer ring where that goes
+ * from unfilled to filled, a hole where it goes back, and draws no edge at
+ * all where both sides are filled (a contour inside one winding the same
+ * way, under nonzero). DISJOINT contours are polygons of their own, never
+ * holes of the first (F003).
+ */
+function classifyByWinding(rings: Ring[], fillRule: 'nonzero' | 'evenodd'): MultiPolygon {
+  const containers = rings.map((ring, i) => {
     const rep = ring[0];
-    if (!rep) return 0;
-    let depth = 0;
+    if (!rep) return [];
+    const inside: number[] = [];
     for (let j = 0; j < rings.length; j++) {
-      if (j !== i && pointInRing(rep, rings[j]!)) depth++;
+      if (j !== i && pointInRing(rep, rings[j]!)) inside.push(j);
     }
-    return depth;
+    return inside;
+  });
+  const turns = rings.map((ring) => (ringSignedArea(ring) < 0 ? -1 : 1));
+  const filled = (winding: number) => (fillRule === 'evenodd' ? winding % 2 !== 0 : winding !== 0);
+  const kinds = rings.map((_ring, i) => {
+    const around = containers[i]!;
+    const outside = fillRule === 'evenodd' ? around.length : sumTurns(around, turns);
+    const inside = fillRule === 'evenodd' ? outside + 1 : outside + turns[i]!;
+    if (!filled(outside) && filled(inside)) return 'outer';
+    if (filled(outside) && !filled(inside)) return 'hole';
+    return 'none';
   });
 
-  // Even depth → exterior ring (its own Polygon); odd depth → hole.
   const polygons: MultiPolygon = [];
-  const exteriorPolygonIndex = new Map<number, number>();
-  for (let i = 0; i < rings.length; i++) {
-    if (depths[i]! % 2 === 0) {
-      exteriorPolygonIndex.set(i, polygons.length);
-      polygons.push([rings[i]!]);
-    }
-  }
-
-  // Assign each hole to its immediate container: the exterior ring that contains
-  // it with the greatest nesting depth.
-  for (let i = 0; i < rings.length; i++) {
-    if (depths[i]! % 2 === 0) continue;
-    const rep = rings[i]![0];
+  const polygonOf = new Map<number, number>();
+  rings.forEach((ring, i) => {
+    if (kinds[i] !== 'outer') return;
+    polygonOf.set(i, polygons.length);
+    polygons.push([ring]);
+  });
+  // Each hole in the tightest outer ring round it
+  rings.forEach((ring, i) => {
+    if (kinds[i] !== 'hole') return;
     let parent = -1;
-    let parentDepth = -1;
-    if (rep) {
-      for (let j = 0; j < rings.length; j++) {
-        if (j === i || depths[j]! % 2 !== 0) continue;
-        if (depths[j]! > parentDepth && pointInRing(rep, rings[j]!)) {
-          parent = j;
-          parentDepth = depths[j]!;
-        }
+    for (const j of containers[i]!) {
+      if (
+        kinds[j] === 'outer' &&
+        (parent < 0 || containers[j]!.length > containers[parent]!.length)
+      ) {
+        parent = j;
       }
     }
-    const container = parent >= 0 ? polygons[exteriorPolygonIndex.get(parent) ?? -1] : undefined;
-    if (container) {
-      container.push(rings[i]!);
-    } else {
-      // No container found — keep the piece as its own Polygon.
-      polygons.push([rings[i]!]);
-    }
-  }
-
+    const container = parent >= 0 ? polygons[polygonOf.get(parent) ?? -1] : undefined;
+    if (container) container.push(ring);
+  });
   return polygons;
+}
+
+function sumTurns(ids: number[], turns: number[]): number {
+  let sum = 0;
+  for (const id of ids) sum += turns[id]!;
+  return sum;
+}
+
+/** The signed area of a ring (positive counter-clockwise, y up). */
+function ringSignedArea(ring: Ring): number {
+  let sum = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const [x1, y1] = ring[i]!;
+    const [x2, y2] = ring[(i + 1) % ring.length]!;
+    sum += x1 * y2 - x2 * y1;
+  }
+  return sum / 2;
+}
+
+/**
+ * The region closed contours fill under a fill rule, resolved into simple
+ * polygons with holes; null when the clipper fails.
+ *
+ * - nonzero: as the renderer resolves it (contourTriangulation's
+ *   triangulateNonzeroResolved): polygon-clipping applies nonzero within one
+ *   ring, so every contour is chained into one ring through a hub point. Each
+ *   bridge is walked once each way and cancels, so every point keeps the
+ *   winding the separate contours give it: overlaps winding the same way are
+ *   filled, a contour winding against its container is a hole.
+ * - evenodd: the xor of the contours, the points covered an odd number of times.
+ */
+function filledRegion(rings: Ring[], fillRule: 'nonzero' | 'evenodd'): MultiPolygon | null {
+  const closedRings = rings.filter((ring) => ring.length >= 3);
+  if (closedRings.length === 0) return null;
+  try {
+    if (fillRule === 'evenodd') {
+      const [first, ...rest] = closedRings.map((ring): Polygon => [ring]);
+      return first ? polygonClipping.xor(first, ...rest) : null;
+    }
+    const hub = closedRings[0]![0]!;
+    const chained: Ring = [];
+    for (const ring of closedRings) {
+      for (const point of ring) chained.push(point);
+      chained.push(ring[0]!, hub);
+    }
+    return polygonClipping.union([chained]);
+  } catch {
+    return null;
+  }
 }
 
 /**

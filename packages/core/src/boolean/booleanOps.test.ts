@@ -254,8 +254,9 @@ describe('nodeToPolygon', () => {
       makeCornerPoint(80, 80),
       makeCornerPoint(20, 80),
     ];
-    const path = makePath('path3', outerPoints, true, [innerPoints]);
-    const result = nodeToPolygon(path, mat3.identity());
+    // Even-odd: the inner square is a hole, whichever way it winds
+    const path = { ...makePath('path3', outerPoints, true, [innerPoints]), fillRule: 'evenodd' };
+    const result = nodeToPolygon(path as Node, mat3.identity());
     expect(result).not.toBeNull();
     // Should have 2 rings in the polygon (outer + hole)
     expect(result![0].length).toBe(2);
@@ -1001,5 +1002,55 @@ describe('reshapedBrushStroke', () => {
     // Redrawn only where the eraser was
     const reshaped = reshapedBrushStroke(box(-4, -20, 4, 20), left);
     expect(reshaped.points).toBe(left.points);
+  });
+});
+
+describe('nodeToPolygon honours the nonzero rule, as the canvas draws (D2)', () => {
+  const square = (x: number, y: number, size: number, clockwise = false) => {
+    const corners = [
+      makeCornerPoint(x, y),
+      makeCornerPoint(x + size, y),
+      makeCornerPoint(x + size, y + size),
+      makeCornerPoint(x, y + size),
+    ];
+    return clockwise ? corners.reverse() : corners;
+  };
+  const ringArea = (ring: Array<[number, number]>) => {
+    let sum = 0;
+    for (let i = 0; i < ring.length; i++) {
+      const [x1, y1] = ring[i]!;
+      const [x2, y2] = ring[(i + 1) % ring.length]!;
+      sum += x1 * y2 - x2 * y1;
+    }
+    return Math.abs(sum / 2);
+  };
+  const areaOf = (node: Node) =>
+    nodeToPolygon(node, mat3.identity())!.reduce(
+      (total, [outer, ...holes]) =>
+        total + ringArea(outer!) - holes.reduce((h, ring) => h + ringArea(ring), 0),
+      0
+    );
+
+  it('fills where two squares winding the same way overlap', () => {
+    const path = makePath('two', square(0, 0, 100), true, [square(50, 50, 100)]);
+    expect(areaOf(path)).toBeCloseTo(17_500, 3);
+  });
+
+  it('a square inside winding the other way is a hole', () => {
+    const path = makePath('ring', square(0, 0, 100), true, [square(20, 20, 60, true)]);
+    expect(areaOf(path)).toBeCloseTo(10_000 - 3_600, 3);
+  });
+
+  it('a square inside winding the same way is filled', () => {
+    const path = makePath('solid', square(0, 0, 100), true, [square(20, 20, 60)]);
+    expect(areaOf(path)).toBeCloseTo(10_000, 3);
+  });
+
+  it('even-odd still makes a hole of the overlap', () => {
+    const path = {
+      ...makePath('xor', square(0, 0, 100), true, [square(50, 50, 100)]),
+      fillRule: 'evenodd',
+    } as Node;
+    expect(areaOf(path)).toBeCloseTo(15_000, 3);
   });
 });
