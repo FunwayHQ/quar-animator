@@ -150,17 +150,17 @@ to Direct Selection), or double-click text to edit it.
 
 ## View {#view}
 
-| Keys                   | Does                          |
-| ---------------------- | ----------------------------- |
-| [[Mod+=]]              | Zoom In                       |
-| [[Mod+-]]              | Zoom Out                      |
-| [[Mod+1]]              | Zoom to 100%                  |
-| [[Mod+0]]              | Fit to Window                 |
-| [[Space]]+drag         | pan the canvas                |
-| [[Shift]]+scroll       | pan left and right            |
-| [[Shift+R]]            | Show Rulers                   |
-| [[Shift+G]]            | Show Guides                   |
-| [[Delete]], on a guide | removes the guide you clicked |
+| Keys                   | Does                             |
+| ---------------------- | -------------------------------- |
+| [[Mod+=]]              | Zoom In                          |
+| [[Mod+-]]              | Zoom Out                         |
+| [[Mod+1]]              | Zoom to 100%                     |
+| [[Mod+0]]              | Fit to Window                    |
+| [[Space]]+drag         | pan the canvas (pointer over it) |
+| [[Shift]]+scroll       | pan left and right               |
+| [[Shift+R]]            | Show Rulers                      |
+| [[Shift+G]]            | Show Guides                      |
+| [[Delete]], on a guide | removes the guide you clicked    |
 
 More in [Move around the canvas](selecting-and-arranging.md#view) and
 [Line things up](selecting-and-arranging.md#align).
@@ -169,7 +169,7 @@ More in [Move around the canvas](selecting-and-arranging.md#view) and
 
 | Keys                      | Does                                                     |
 | ------------------------- | -------------------------------------------------------- |
-| [[Space]]                 | play and pause (on the canvas: when you let go of it)    |
+| [[Space]]                 | play and pause (over the canvas: when you let go of it)  |
 | [[Home]] / [[End]]        | go to the start / the end of the animation               |
 | [[,]] / [[.]]             | previous / next frame                                    |
 | [[Shift+,]] / [[Shift+.]] | 10 frames back / on                                      |

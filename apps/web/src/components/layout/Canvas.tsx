@@ -79,7 +79,14 @@ import { promptDialog } from '../common/PromptDialog';
 import { toast } from '../common/Toast';
 import styles from './Canvas.module.css';
 import { releaseVideoFrames } from '../../services/videoFrames';
-import { CanvasGesture, ClickCounter, type GesturePointer } from '../canvas/canvasGesture';
+import {
+  CanvasGesture,
+  ClickCounter,
+  type GesturePointer,
+  type GestureSink,
+} from '../canvas/canvasGesture';
+import { pointerOverCanvas, setPointerOverCanvas } from '../../services/canvasTool';
+import { takesSpace } from '../../hooks/useTimelineShortcuts';
 
 // ============================================================================
 // Constants
@@ -1272,14 +1279,6 @@ export function Canvas({
       if (!canvas) return;
       const clickCount = clickCounterRef.current.press(e);
 
-      // Middle mouse or Space+Left mouse for panning
-      if (e.button === 1 || (e.button === 0 && isSpaceHeldRef.current)) {
-        isPanningRef.current = true;
-        lastMousePosRef.current = { x: e.clientX, y: e.clientY };
-        canvas.style.cursor = 'grabbing';
-        return;
-      }
-
       // Don't pass clicks to tool system while text editing overlay is active
       if (useEditorStore.getState().editingTextNodeId) return;
 
@@ -1295,6 +1294,102 @@ export function Canvas({
     },
     [getCanvasPositions, toolPointerDown, followPress]
   );
+
+  // A pan is a gesture of its own (T2.4): the canvas holds the pointer, so
+  // crossing handles, guides and rulers, or leaving the canvas, doesn't end it
+  const toolCursorRef = useRef(toolCursor);
+  toolCursorRef.current = toolCursor;
+  const panSink = useMemo<GestureSink>(
+    () => ({
+      move: (e: PointerEvent) => {
+        const camera = cameraRef.current;
+        if (!camera) return;
+        camera.pan({
+          x: e.clientX - lastMousePosRef.current.x,
+          y: e.clientY - lastMousePosRef.current.y,
+        });
+        lastMousePosRef.current = { x: e.clientX, y: e.clientY };
+      },
+      up: () => {
+        isPanningRef.current = false;
+        const canvas = canvasRef.current;
+        if (canvas) canvas.style.cursor = isSpaceHeldRef.current ? 'grab' : toolCursorRef.current;
+      },
+      activeChange: (active) => useEditorStore.getState().setGestureActive(active),
+    }),
+    []
+  );
+
+  /**
+   * A middle press, or a left one with Space held, pans, wherever it lands
+   * on the canvas: on a selection handle, a point, a guide or a ruler too. It
+   * gets there before them (the capture phase) and keeps focus where it is.
+   */
+  const handlePanPress = useCallback(
+    (e: React.PointerEvent) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      if (!(e.button === 1 || (e.button === 0 && isSpaceHeldRef.current))) return;
+      e.preventDefault();
+      e.stopPropagation();
+      gestureRef.current?.finish();
+      isPanningRef.current = true;
+      lastMousePosRef.current = { x: e.clientX, y: e.clientY };
+      canvas.style.cursor = 'grabbing';
+      gestureRef.current?.begin(e.nativeEvent, canvas, panSink);
+    },
+    [panSink]
+  );
+
+  // Space held for panning: on the canvas, or with the pointer over it
+  // whatever has focus (C16), and never typed into a field. A window switch
+  // forgets it: its release goes elsewhere (C10)
+  useEffect(() => {
+    const showSpace = () => {
+      const canvas = canvasRef.current;
+      if (canvas && !isPanningRef.current) {
+        canvas.style.cursor = isSpaceHeldRef.current ? 'grab' : toolCursorRef.current;
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || isSpaceHeldRef.current) return;
+      if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || takesSpace(e.target)) return;
+      const onCanvas = e.target === canvasRef.current;
+      if (!onCanvas && !pointerOverCanvas()) return;
+      isSpaceHeldRef.current = true;
+      showSpace();
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || !isSpaceHeldRef.current) return;
+      isSpaceHeldRef.current = false;
+      showSpace();
+    };
+    const onBlur = () => {
+      isSpaceHeldRef.current = false;
+      showSpace();
+    };
+    // Where the pointer is, for Space: over the canvas and what's drawn on it
+    const onPointerMove = (e: PointerEvent) => {
+      const container = containerRef.current;
+      setPointerOverCanvas(!!container && e.target instanceof Node && container.contains(e.target));
+    };
+    const onPointerOut = (e: PointerEvent) => {
+      if (!e.relatedTarget) setPointerOverCanvas(false);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keyup', onKeyUp, true);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('pointermove', onPointerMove, true);
+    document.addEventListener('pointerout', onPointerOut);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keyup', onKeyUp, true);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('pointermove', onPointerMove, true);
+      document.removeEventListener('pointerout', onPointerOut);
+      setPointerOverCanvas(false);
+    };
+  }, []);
 
   // A middle press doesn't start the browser's autoscroll
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
@@ -1313,16 +1408,8 @@ export function Canvas({
       // Update world position display
       showPointerPositionRef.current?.(positions.worldPos);
 
-      // Handle panning
-      if (isPanningRef.current) {
-        const delta: Vector2 = {
-          x: e.clientX - lastMousePosRef.current.x,
-          y: e.clientY - lastMousePosRef.current.y,
-        };
-        camera.pan(delta);
-        lastMousePosRef.current = { x: e.clientX, y: e.clientY };
-        return;
-      }
+      // A pan's moves go to it through its gesture
+      if (isPanningRef.current) return;
 
       // Hovering: a held press's moves go to the tool through its gesture
       if (!gestureRef.current?.active) {
@@ -1336,22 +1423,6 @@ export function Canvas({
     },
     [getCanvasPositions, toolPointerMove, toolCursor]
   );
-
-  // The release of a pan (a tool's release comes through its gesture, once: C12)
-  const handlePointerUp = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || !isPanningRef.current) return;
-    isPanningRef.current = false;
-    canvas.style.cursor = isSpaceHeldRef.current ? 'grab' : toolCursor;
-  }, [toolCursor]);
-
-  const handlePointerLeave = useCallback(() => {
-    isPanningRef.current = false;
-    const canvas = canvasRef.current;
-    if (canvas) {
-      canvas.style.cursor = toolCursor;
-    }
-  }, [toolCursor]);
 
   // --------------------------------------------------------------------------
   // Wheel Handler (Zoom)
@@ -1726,13 +1797,9 @@ export function Canvas({
       const tag = (document.activeElement as HTMLElement)?.tagName;
       const isInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
-      // Space for pan mode
-      if (e.code === 'Space' && !isSpaceHeldRef.current) {
+      // Space is the pan key (held: see the Space effect), not a tool's
+      if (e.code === 'Space') {
         e.preventDefault();
-        isSpaceHeldRef.current = true;
-        if (!isPanningRef.current) {
-          canvas.style.cursor = 'grab';
-        }
         return;
       }
 
@@ -1872,19 +1939,12 @@ export function Canvas({
 
   const handleKeyUp = useCallback(
     (e: React.KeyboardEvent | KeyboardEvent) => {
-      if (e.code === 'Space') {
-        isSpaceHeldRef.current = false;
-        const canvas = canvasRef.current;
-        if (canvas && !isPanningRef.current) {
-          canvas.style.cursor = toolCursor;
-        }
-        return;
-      }
+      if (e.code === 'Space') return;
 
       // Pass to tool system
       toolKeyUp(e);
     },
-    [toolKeyUp, toolCursor]
+    [toolKeyUp]
   );
 
   // Delete, nudge, duplicate, select all, order and the brush keys work with
@@ -2590,6 +2650,7 @@ export function Canvas({
     <div
       className={styles.canvasContainer}
       ref={containerRef}
+      onPointerDownCapture={handlePanPress}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
@@ -2646,8 +2707,6 @@ export function Canvas({
         aria-label="Drawing canvas"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerLeave={handlePointerLeave}
         onMouseDown={handleMouseDown}
         onKeyDown={handleKeyDown}
         onKeyUp={handleKeyUp}

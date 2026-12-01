@@ -5,6 +5,7 @@
 
 import { useEffect, useCallback, useRef } from 'react';
 import { useEditorStore } from '../stores/editorStore';
+import { pointerOverCanvas } from '../services/canvasTool';
 
 /** Input types Space doesn't type into: there it plays and pauses too. */
 const NON_TEXT_INPUTS = new Set([
@@ -20,7 +21,7 @@ const NON_TEXT_INPUTS = new Set([
 ]);
 
 /** Whether Space typed into this element would be text (or open a select). */
-function takesSpace(target: EventTarget | null): boolean {
+export function takesSpace(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (target.isContentEditable) return true;
   // A place that keeps its keys (the presentation)
@@ -211,7 +212,8 @@ export function useTimelineShortcuts(callbacks: TimelineShortcutCallbacks) {
  * Listening in the capture phase puts it ahead of a focused button or tab,
  * which would otherwise take Space as a click. On the canvas Space is also
  * the pan key (Space+drag), so there it plays on release, unless the pointer
- * went down while it was held.
+ * went down while it was held. "There" is the canvas focused, or the pointer
+ * over it whatever has focus (T2.4).
  */
 function useSpaceToPlay(togglePlay: () => void) {
   const togglePlayRef = useRef(togglePlay);
@@ -230,9 +232,15 @@ function useSpaceToPlay(togglePlay: () => void) {
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (!isPlayKey(event)) return;
-      if (isCanvas(event.target)) {
-        // The canvas sees the key too, to get ready to pan
+      const onCanvas = isCanvas(event.target);
+      if (onCanvas || pointerOverCanvas()) {
+        // Space is the pan key there (T2.4): it plays on release instead. The
+        // canvas sees the key too; focus elsewhere doesn't (no click, no scroll)
         if (!event.repeat) canvasSpace = { pointerWentDown: false };
+        if (!onCanvas) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
         return;
       }
       event.preventDefault();
@@ -245,6 +253,10 @@ function useSpaceToPlay(togglePlay: () => void) {
       if (canvasSpace) {
         const panned = canvasSpace.pointerWentDown;
         canvasSpace = null;
+        if (!isCanvas(event.target)) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
         if (!panned) togglePlayRef.current();
         return;
       }
@@ -259,13 +271,20 @@ function useSpaceToPlay(togglePlay: () => void) {
       if (canvasSpace) canvasSpace.pointerWentDown = true;
     };
 
+    // A window switch takes the key's release elsewhere: it plays nothing after
+    const onBlur = () => {
+      canvasSpace = null;
+    };
+
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('keyup', onKeyUp, true);
     window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('keyup', onKeyUp, true);
       window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('blur', onBlur);
     };
   }, []);
 }

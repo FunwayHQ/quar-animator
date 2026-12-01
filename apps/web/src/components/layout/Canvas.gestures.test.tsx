@@ -6,6 +6,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createDefaultTransform, ToolManager } from '@quar/core';
 import type { Node } from '@quar/types';
+import { screen } from '@testing-library/react';
 import { renderCanvasHarness } from '../../test/canvasHarness';
 import { useEditorStore } from '../../stores/editorStore';
 
@@ -261,5 +262,87 @@ describe('the canvas gesture (T2.3)', () => {
     // A second Escape, with nothing drawn, leaves the symbol
     h.key('Escape');
     expect(useEditorStore.getState().editingSymbolId).toBeNull();
+  });
+});
+
+describe('Space-pan (T2.4)', () => {
+  const xOf = (h: ReturnType<typeof renderCanvasHarness>) =>
+    h.sceneGraph.getNode('r')?.transform.position.x;
+  /** A screen point (from the canvas's top left), as a world point now. */
+  const screenAt = (h: ReturnType<typeof renderCanvasHarness>, x: number, y: number) =>
+    h.toWorld({ x, y });
+
+  function square() {
+    const h = renderCanvasHarness();
+    h.sceneGraph.addNode(rectangle('r'));
+    h.click({ x: 0, y: 0 });
+    useEditorStore.getState().clearHistory();
+    return h;
+  }
+
+  it('forgets Space when the window loses focus: the next drag moves, it doesn’t pan', () => {
+    const h = square();
+    h.keyDown(' ');
+    h.blur();
+    const view = { ...h.camera.position };
+
+    h.drag({ x: 0, y: 0 }, { x: 30, y: 0 });
+
+    expect(h.camera.position).toEqual(view);
+    expect(xOf(h)).toBeCloseTo(30);
+  });
+
+  it('pans on while the pointer crosses a ruler and leaves the canvas', () => {
+    const h = square();
+    h.keyDown(' ');
+    const view = { ...h.camera.position };
+
+    h.press(screenAt(h, 400, 300));
+    h.move(screenAt(h, 430, 300));
+    h.move(screenAt(h, 460, 300), { on: screen.getByTestId('canvas-ruler-v') });
+    h.move(screenAt(h, 490, 300), { on: 'outside' });
+    h.release(undefined, { on: 'outside' });
+    h.keyUp(' ');
+
+    expect(Math.abs(h.camera.position.x - view.x)).toBeCloseTo(90);
+    expect(h.camera.position.y).toBeCloseTo(view.y);
+    expect(xOf(h)).toBeCloseTo(0);
+  });
+
+  it('pans from a handle, the selection left as it was', () => {
+    const h = square();
+    h.keyDown(' ');
+    const view = { ...h.camera.position };
+    const corner = h.handle('bottom-right');
+    const at = h.toScreen({ x: 50, y: -50 });
+
+    h.press({ x: 50, y: -50 }, { on: corner });
+    h.move(screenAt(h, at.x + 30, at.y), { on: corner });
+    h.release(undefined, { on: corner });
+    h.keyUp(' ');
+
+    expect(Math.abs(h.camera.position.x - view.x)).toBeCloseTo(30);
+    expect((h.sceneGraph.getNode('r') as Node & { width: number }).width).toBe(100);
+  });
+
+  it('pans with the pointer over the canvas while focus is elsewhere', () => {
+    const h = square();
+    const button = document.createElement('button');
+    document.body.appendChild(button);
+    button.focus();
+    h.move(screenAt(h, 400, 300));
+    h.keyDown(' ');
+    const view = { ...h.camera.position };
+
+    h.press(screenAt(h, 400, 300));
+    h.move(screenAt(h, 440, 300));
+    h.release();
+    h.keyUp(' ');
+
+    expect(Math.abs(h.camera.position.x - view.x)).toBeCloseTo(40);
+    expect(xOf(h)).toBeCloseTo(0);
+    // The pan kept focus where it was
+    expect(document.activeElement).toBe(button);
+    button.remove();
   });
 });

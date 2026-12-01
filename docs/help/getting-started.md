@@ -93,7 +93,10 @@ before it discards them.
    symbols you make are listed below. Drag the panel's right edge to make it
    wider or narrower.
 4. **The canvas**, where you draw and arrange. Scroll to zoom in and out
-   around the pointer, and hold [[Space]] and drag to move around.
+   around the pointer, and hold [[Space]] and drag to move around (or drag
+   with the middle mouse button). That works wherever you click to start,
+   even on a handle or a ruler, and with the pointer over the canvas,
+   whatever you last clicked elsewhere.
    [[Mod+0]] fits the artwork in the window, [[Mod+1]] shows it at 100%. The
    bar along the bottom shows where the pointer is and how far you've zoomed.
 5. **Properties.** The settings of what's selected: its position and size,

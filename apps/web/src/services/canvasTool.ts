@@ -42,3 +42,15 @@ export function redoEdit(sceneGraph: SceneGraphLike): void {
   if (canvasToolBusy()) return;
   useEditorStore.getState().redo(sceneGraph);
 }
+
+let overCanvas = false;
+
+/** The pointer is over the canvas, or no longer (T2.4): Space there is the pan key. */
+export function setPointerOverCanvas(over: boolean): void {
+  overCanvas = over;
+}
+
+/** Whether the pointer is over the canvas, whatever has focus. */
+export function pointerOverCanvas(): boolean {
+  return overCanvas;
+}

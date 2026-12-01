@@ -68,9 +68,13 @@ export class CanvasGesture {
   private button = 0;
   private last: PointerEvent | null = null;
   private holder: Element | null = null;
+  private current: GestureSink;
   private readonly unlisten: Array<() => void> = [];
 
-  constructor(private readonly sink: GestureSink) {}
+  /** `sink` hears each press, unless begin() is given another (a pan, T2.4). */
+  constructor(private readonly sink: GestureSink) {
+    this.current = sink;
+  }
 
   /** Whether a press is held. */
   get active(): boolean {
@@ -82,8 +86,9 @@ export class CanvasGesture {
    * pointer (the canvas), so its moves and release come here wherever they go.
    * A press while one is held (another pointer) ends that one first.
    */
-  begin(event: PointerEvent, holder: Element): void {
+  begin(event: PointerEvent, holder: Element, sink: GestureSink = this.sink): void {
     if (this.active) this.end(null, 'released');
+    this.current = sink;
     this.pointerId = event.pointerId;
     this.button = event.button;
     this.last = event;
@@ -117,7 +122,7 @@ export class CanvasGesture {
         return;
       }
       this.last = e;
-      this.sink.move(e);
+      this.current.move(e);
     });
     listen<PointerEvent>(doc, 'pointerup', (e) => {
       if (e.pointerId !== this.pointerId) return;
@@ -132,7 +137,7 @@ export class CanvasGesture {
     });
     listen<FocusEvent>(win, 'blur', () => this.end(null, 'blur'));
 
-    this.sink.activeChange?.(true);
+    this.current.activeChange?.(true);
   }
 
   /** End the press held now, as a release where it last was (before another begins). */
@@ -155,8 +160,9 @@ export class CanvasGesture {
     const last = this.last;
     const button = this.button;
     if (!this.active || !last) return;
+    const sink = this.current;
     this.stop();
-    this.sink.up(up ?? releasedAt(last, button), why);
+    sink.up(up ?? releasedAt(last, button), why);
   }
 
   private stop(): void {
@@ -173,7 +179,7 @@ export class CanvasGesture {
         // Already gone
       }
     }
-    this.sink.activeChange?.(false);
+    this.current.activeChange?.(false);
   }
 }
 

@@ -212,7 +212,7 @@ _Every drag gets one owner from press to release: it ends cleanly however the po
     - One pointer-up per click; the first brush sample has its pressure.
   - **Files:** `Canvas.tsx`, new `components/canvas/canvasGesture.ts`, `useCanvasTools.ts`, `useUndoShortcuts.ts`, `editorStore.ts`
 
-- [ ] **T2.4 — Space-pan owned by the gesture** [C10, C16] · S · risk medium
+- [x] **T2.4 — Space-pan owned by the gesture** [C10, C16] · S · risk medium
   - **Approach:** Space-pan is a gesture kind. It's reset on blur, its capture means crossing handles and rulers doesn't end it, and Space+drag on a handle pans. Space pans when the pointer is over the canvas, whatever has focus. Releasing Space after a pan doesn't play (as today on the canvas).
   - **Test:** Space down, blur, then a left drag → selects; Space+drag across a ruler keeps panning; Space+drag on a handle pans.
   - **Files:** `Canvas.tsx`, `canvasGesture.ts`, `apps/web/src/hooks/useTimelineShortcuts.ts`
@@ -495,3 +495,12 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - middle-button and Space panning work;
   - the Pen closes a path from its first point.
 - Guide: getting-started (a window switch ends a drag), symbols and shortcuts (Escape in a symbol). The in-app shortcut list also changed.
+- 2026-12-01: T2.4. A pan is a gesture of its own: `CanvasGesture.begin(e, holder, sink)` takes a sink per press.
+  - The canvas container's `onPointerDownCapture` (`handlePanPress`) takes a middle press, or a left one with Space held, before any handle, point, guide or ruler sees it. It doesn't move focus. Because the canvas holds the pointer, crossing them, or leaving the canvas, doesn't end the pan.
+  - Space-held is one window listener in Canvas, reset on blur (C10). It counts when the canvas is focused, or the pointer is over the canvas container (`setPointerOverCanvas`/`pointerOverCanvas()` in `services/canvasTool.ts`, from a window pointermove), whatever has focus (C16). It's never counted when Space types into a field (`takesSpace`, now exported).
+  - `useSpaceToPlay` treats the pointer over the canvas like the canvas: the key isn't a click or a scroll elsewhere, it plays on release unless a press came, and a window switch plays nothing.
+  - Checked in the browser:
+    - with a layer row focused, Space+drag over the canvas pans and focus stays;
+    - Space+drag from a handle pans and the size doesn't change;
+    - a Space tap plays.
+  - Guide: getting-started (moving around), shortcuts.

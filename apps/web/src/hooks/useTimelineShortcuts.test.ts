@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { useTimelineShortcuts } from './useTimelineShortcuts';
+import { setPointerOverCanvas } from '../services/canvasTool';
 import { useEditorStore, DEFAULT_FILL, DEFAULT_STROKE } from '../stores/editorStore';
 import { DEFAULT_ONION_SKIN_SETTINGS } from '@quar/core';
 
@@ -113,6 +114,39 @@ describe('useTimelineShortcuts', () => {
 
       expect(callbacks.togglePlay).not.toHaveBeenCalled();
       canvas.remove();
+    });
+
+    it('with the pointer over the canvas, Space held elsewhere pans, and plays on release only without a drag (T2.4)', () => {
+      const callbacks = createCallbacks();
+      renderHook(() => useTimelineShortcuts(callbacks));
+      const button = mount(document.createElement('button'));
+      const buttonKeys = vi.fn();
+      button.addEventListener('keyup', buttonKeys);
+      setPointerOverCanvas(true);
+
+      // Held to pan: the canvas sees the key too, and the button no click
+      const down = spaceOn(button, 'keydown');
+      expect(down.defaultPrevented).toBe(true);
+      expect(callbacks.togglePlay).not.toHaveBeenCalled();
+      window.dispatchEvent(new Event('pointerdown'));
+      const up = spaceOn(button, 'keyup');
+      expect(up.defaultPrevented).toBe(true);
+      expect(buttonKeys).not.toHaveBeenCalled();
+      expect(callbacks.togglePlay).not.toHaveBeenCalled();
+
+      // Tapped: plays on release
+      spaceOn(button, 'keydown');
+      spaceOn(button, 'keyup');
+      expect(callbacks.togglePlay).toHaveBeenCalledTimes(1);
+
+      // Held, then the window loses focus: no play when its release comes
+      spaceOn(button, 'keydown');
+      window.dispatchEvent(new FocusEvent('blur'));
+      spaceOn(button, 'keyup');
+      expect(callbacks.togglePlay).toHaveBeenCalledTimes(1);
+
+      setPointerOverCanvas(false);
+      button.remove();
     });
 
     it('plays from a focused button without clicking it', () => {

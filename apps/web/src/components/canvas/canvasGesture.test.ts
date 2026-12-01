@@ -85,6 +85,26 @@ describe('CanvasGesture', () => {
     expect(sink.move).toHaveBeenCalledTimes(1);
   });
 
+  it('tells the press’s own sink, when it brings one (a pan)', () => {
+    const { gesture, sink } = follow();
+    gesture.finish();
+    const pan = { move: vi.fn(), up: vi.fn() } satisfies GestureSink;
+    const down = pointer('pointerdown', { button: 1, buttons: 4 });
+    gesture.begin(down, holder, pan);
+
+    holder.dispatchEvent(pointer('pointermove', { buttons: 4 }));
+    holder.dispatchEvent(pointer('pointerup', { button: 1 }));
+
+    expect(pan.move).toHaveBeenCalledTimes(1);
+    expect(pan.up).toHaveBeenCalledTimes(1);
+    expect(sink.move).not.toHaveBeenCalled();
+    // The next press is the default sink's again
+    const again = pointer('pointerdown');
+    gesture.begin(again, holder);
+    holder.dispatchEvent(pointer('pointermove'));
+    expect(sink.move).toHaveBeenCalledTimes(1);
+  });
+
   it('ignores other pointers', () => {
     const { gesture, sink } = follow();
     holder.dispatchEvent(pointer('pointermove', { pointerId: 2 }));
