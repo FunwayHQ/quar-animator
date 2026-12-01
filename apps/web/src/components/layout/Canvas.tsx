@@ -46,6 +46,7 @@ import { CanvasRuler, RULER_SIZE } from '../canvas/CanvasRuler';
 import { createSmartBoneMorphCache } from '../canvas/smartBoneMorphs';
 import { DeformedBoundsCache, selectedDeformedBounds } from '../canvas/deformedBounds';
 import { TextEditOverlay } from '../canvas/TextEditOverlay';
+import { usePreviewRelease } from '../canvas/usePreviewRelease';
 import { BoneOverlay } from '../canvas/BoneOverlay';
 import { GhostSceneCache, poseSceneAtFrame } from '../canvas/onionSkinScenes';
 import { createCanvasVideoFrames, selectionShowsNothing } from '../canvas/canvasVideoFrames';
@@ -394,6 +395,8 @@ export function Canvas({
   // Keep preview node in a ref for the render loop (avoids stale closure)
   const previewNodeRef = useRef(previewNode);
   previewNodeRef.current = previewNode;
+  // Its cached shape goes when it ends
+  usePreviewRelease(previewNode?.id ?? null, shapeRendererRef);
 
   // Keep selectedNodeIds in a ref for the render loop (avoids stale closure)
   const selectedNodeIdsRef = useRef(selectedNodeIds);

@@ -4,7 +4,7 @@
  */
 
 import type { CanvasPointerEvent, EllipseNode, Vector2 } from '@quar/types';
-import { BaseTool, type ToolContext } from './BaseTool';
+import { BaseTool, type ToolContext, TOOL_PREVIEW_ID } from './BaseTool';
 import { createDefaultTransform } from '../SceneGraph';
 
 // ============================================================================
@@ -35,7 +35,10 @@ export class EllipseTool extends BaseTool {
     this.state.startWorldPos = { ...event.worldPosition };
 
     // Create preview node
-    this.previewNode = this.createEllipseNode(event.worldPosition.x, event.worldPosition.y, 0, 0);
+    this.previewNode = {
+      ...this.createEllipseNode(event.worldPosition.x, event.worldPosition.y, 0, 0),
+      id: TOOL_PREVIEW_ID,
+    };
   }
 
   onPointerMove(event: CanvasPointerEvent): void {

@@ -31,6 +31,13 @@ export type TransformType = 'move' | 'resize' | 'rotate' | 'vertex-move';
  * Points added to or taken from a path, by flat index (all contours in
  * order), so its per-point keyframes can be kept on their points.
  */
+/**
+ * The id of a tool's preview, the shape it shows while drawing: one id for
+ * all of them (one tool draws at a time), so the renderer keeps one
+ * tessellation for it and the canvas frees it when the preview ends.
+ */
+export const TOOL_PREVIEW_ID = '__tool-preview__';
+
 export type PathPointsChange =
   /** A point split into the segment that starts at segmentIndex, t along it */
   | { kind: 'insert'; segmentIndex: number; t: number }

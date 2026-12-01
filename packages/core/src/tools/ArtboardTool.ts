@@ -4,7 +4,7 @@
  */
 
 import type { CanvasPointerEvent, ArtboardNode, Vector2 } from '@quar/types';
-import { BaseTool, type ToolContext } from './BaseTool';
+import { BaseTool, type ToolContext, TOOL_PREVIEW_ID } from './BaseTool';
 import { createDefaultTransform } from '../SceneGraph';
 import { SelectionManager } from '../selection/SelectionManager';
 
@@ -34,7 +34,10 @@ export class ArtboardTool extends BaseTool {
     this.startPoint = { ...event.worldPosition };
     this.state.startWorldPos = { ...event.worldPosition };
 
-    this.previewNode = this.createArtboardNode(event.worldPosition.x, event.worldPosition.y, 0, 0);
+    this.previewNode = {
+      ...this.createArtboardNode(event.worldPosition.x, event.worldPosition.y, 0, 0),
+      id: TOOL_PREVIEW_ID,
+    };
   }
 
   onPointerMove(event: CanvasPointerEvent): void {

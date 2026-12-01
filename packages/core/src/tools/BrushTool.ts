@@ -6,7 +6,7 @@
  */
 
 import type { CanvasPointerEvent, PathNode, PathPoint, Vector2 } from '@quar/types';
-import { BaseTool, type ToolContext } from './BaseTool';
+import { BaseTool, type ToolContext, TOOL_PREVIEW_ID } from './BaseTool';
 import { createDefaultTransform } from '../SceneGraph';
 import { vec2 } from '../math';
 import { schneiderFitCurve, curvesToPathPoints, type CubicSegment } from '../path/schneider';
@@ -257,7 +257,7 @@ export class BrushTool extends BaseTool {
       return;
     }
 
-    this.previewNode = this.createPathNode(pathPoints, widths);
+    this.previewNode = { ...this.createPathNode(pathPoints, widths), id: TOOL_PREVIEW_ID };
   }
 
   private finalizeStroke(): void {
