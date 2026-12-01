@@ -57,6 +57,7 @@ export interface ToolManagerOptions {
   onPathPointsChange?: (nodeId: string, before: PathNode, change: PathPointsChange) => void;
   onErase?: (cuts: ErasedLayer[]) => void;
   reexpressPlacement?: (nodeId: string, m: Matrix3) => void;
+  removeLayers?: (ids: string[]) => void;
   strokeAt?: (point: Vector2) => Stroke;
   getSnapToGrid?: () => boolean;
   getGridSize?: () => number;
@@ -284,6 +285,7 @@ export class ToolManager {
       onPathPointsChange: options.onPathPointsChange,
       onErase: options.onErase,
       reexpressPlacement: options.reexpressPlacement,
+      removeLayers: options.removeLayers,
       strokeAt: options.strokeAt,
       getSnapToGrid: options.getSnapToGrid,
       getGridSize: options.getGridSize,

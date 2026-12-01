@@ -512,6 +512,10 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
         const next = tracksAfterErase(timeline, cuts);
         if (next !== timeline) useEditorStore.setState({ timeline: next, isDirty: true });
       },
+      // Layers a tool took away whole go with their animation and rigging
+      removeLayers: (ids: string[]) => {
+        useEditorStore.getState().removeToolLayers(sceneGraphRef.current, ids);
+      },
       // A layer kept in place as its artboard's middle moved: its keyframes follow
       reexpressPlacement: (nodeId: string, m: Matrix3) => {
         useEditorStore.getState().reexpressPlacement(sceneGraphRef.current, nodeId, m);

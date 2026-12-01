@@ -1047,4 +1047,122 @@ describe('useCanvasTools', () => {
       expect((sceneGraph.getNode('b') as { points: unknown[] }).points).toHaveLength(4);
     });
   });
+  describe('layers a tool removes whole (T1.7)', () => {
+    const transform = (x: number) => ({
+      position: { x, y: 0 },
+      rotation: 0,
+      scale: { x: 1, y: 1 },
+      anchor: { x: 0, y: 0 },
+      skew: { x: 0, y: 0 },
+    });
+    const base = (id: string, x: number) => ({
+      id,
+      name: id,
+      parent: null,
+      children: [],
+      transform: transform(x),
+      visible: true,
+      locked: false,
+      opacity: 1,
+      blendMode: 'normal',
+      fills: [{ type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 }, opacity: 1, visible: true }],
+      strokes: [],
+    });
+    /** Hand-made keyframes and a sequence step: animation the layer takes with it. */
+    const animate = (id: string) => {
+      const store = useEditorStore.getState();
+      store.addKeyframeAtFrame(id, 'opacity', 0, 1);
+      store.addKeyframeAtFrame(id, 'opacity', 10, 0.5);
+      store.addSequenceSteps(sceneGraph, [id], 'fade-in', { duration: 20 });
+    };
+    const animationOf = (id: string) => ({
+      tracks: useEditorStore.getState().timeline.tracks.filter((t) => t.nodeId === id).length,
+      steps: useEditorStore.getState().animationSequence.steps.filter((s) => s.nodeId === id)
+        .length,
+    });
+
+    beforeEach(() => {
+      useEditorStore.getState().resetProject();
+      useEditorStore.getState().clearHistory();
+    });
+
+    it('a path Direct Selection leaves one point goes with its animation', () => {
+      const corner = (x: number, y: number) => ({
+        position: { x, y },
+        handleIn: null,
+        handleOut: null,
+        type: 'corner' as const,
+      });
+      sceneGraph.addNode({
+        ...base('p', 0),
+        type: 'path',
+        points: [corner(0, 0), corner(100, 0), corner(100, 100)],
+        closed: false,
+      } as never);
+      animate('p');
+      expect(animationOf('p').tracks).toBeGreaterThan(0);
+      expect(animationOf('p').steps).toBe(1);
+
+      const { result } = renderHook(() => useCanvasTools({ camera, sceneGraph }));
+      act(() => {
+        useEditorStore.getState().setActiveTool('direct-selection');
+        useEditorStore.getState().setSelection(['p']);
+      });
+      act(() =>
+        useEditorStore.getState().setDirectSelectionPoints([
+          { nodeId: 'p', pointIndex: 0 },
+          { nodeId: 'p', pointIndex: 1 },
+        ])
+      );
+      act(() => result.current.handleKeyDown(createMockKeyboardEvent('Delete')));
+
+      expect(sceneGraph.getNode('p')).toBeUndefined();
+      expect(animationOf('p')).toEqual({ tracks: 0, steps: 0 });
+      expect(useEditorStore.getState().selectedNodeIds.size).toBe(0);
+
+      // One undo brings it back, animation and all
+      act(() => useEditorStore.getState().undo(sceneGraph));
+      expect(sceneGraph.getNode('p')).toBeDefined();
+      expect(animationOf('p').steps).toBe(1);
+    });
+
+    it('a shape the Eraser takes whole goes with its animation; the rest stays selected', () => {
+      sceneGraph.addNode({
+        ...base('r', 0),
+        type: 'rectangle',
+        width: 4,
+        height: 4,
+        cornerRadius: [0, 0, 0, 0],
+      } as never);
+      sceneGraph.addNode({
+        ...base('keep', 500),
+        type: 'rectangle',
+        width: 40,
+        height: 40,
+        cornerRadius: [0, 0, 0, 0],
+      } as never);
+      animate('r');
+
+      const { result } = renderHook(() => useCanvasTools({ camera, sceneGraph }));
+      act(() => {
+        useEditorStore.getState().setActiveTool('eraser');
+        useEditorStore.getState().setEraserMode('stroke');
+        useEditorStore.getState().setEraserSize(50);
+        useEditorStore.getState().setSelection(['r', 'keep']);
+      });
+      const at = { x: 0, y: 0 };
+      act(() => {
+        result.current.handlePointerDown(camera.worldToScreen(at), at, createMockPointerEvent());
+        result.current.handlePointerUp(
+          camera.worldToScreen(at),
+          at,
+          createMockPointerEvent({ buttons: 0 })
+        );
+      });
+
+      expect(sceneGraph.getNode('r')).toBeUndefined();
+      expect(animationOf('r')).toEqual({ tracks: 0, steps: 0 });
+      expect(useEditorStore.getState().selectedNodeIds).toEqual(new Set(['keep']));
+    });
+  });
 });

@@ -2975,4 +2975,28 @@ describe('DirectSelectionTool', () => {
       expect(tool.getSelectedPoints()).toEqual([{ nodeId: a.id, pointIndex: 1 }]);
     });
   });
+  describe('a path deleted whole goes to the app (P4)', () => {
+    it('when fewer than two of its points are left', () => {
+      const removeLayers = vi.fn((ids: string[]) => {
+        for (const id of ids) context.sceneGraph.removeNode(id);
+      });
+      context.removeLayers = removeLayers;
+      const corner = (x: number, y: number): PathPoint => ({
+        position: { x, y },
+        handleIn: null,
+        handleOut: null,
+        type: 'corner',
+      });
+      const path = createTestPath(context, [corner(0, 0), corner(100, 0), corner(100, 100)]);
+      context.setSelectedIds([path.id]);
+      tool.setSelectedPoints([
+        { nodeId: path.id, pointIndex: 0 },
+        { nodeId: path.id, pointIndex: 1 },
+      ]);
+      tool.onKeyDown(new KeyboardEvent('keydown', { key: 'Delete' }));
+
+      expect(removeLayers).toHaveBeenCalledWith([path.id]);
+      expect(context.sceneGraph.getNode(path.id)).toBeUndefined();
+    });
+  });
 });

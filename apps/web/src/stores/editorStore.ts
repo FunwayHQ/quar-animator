@@ -1052,6 +1052,12 @@ export interface EditorStore
    * unlinked), and deletes once answered: one undo step either way.
    */
   deleteSelection: (sceneGraph: SceneGraphLike) => void;
+  /**
+   * Remove whole layers a tool took away (the Eraser, or Direct Selection
+   * leaving a path too few points), with their keyframes, sequence steps and
+   * rigging; the rest of the selection stays. The tool recorded the undo step.
+   */
+  removeToolLayers: (sceneGraph: SceneGraphLike, ids: string[]) => void;
   selectAll: (sceneGraph: SceneGraphLike) => void;
   groupSelection: (sceneGraph: SceneGraphLike) => void;
   createMask: (sceneGraph: SceneGraphLike, mode: MaskMode) => void;
@@ -2696,6 +2702,13 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     const linked = soundsLinkedToRemoved(sceneGraph, get().timeline, ids);
     if (linked.length === 0) remove([], true);
     else void deleteVideoSoundsToo(linked.length).then((deleteToo) => remove(linked, !deleteToo));
+  },
+  removeToolLayers: (sceneGraph: SceneGraphLike, ids: string[]) => {
+    if (!ids.some((id) => sceneGraph.getNode(id))) return;
+    const { selectedNodeIds, enteredGroupId } = get();
+    set(removeLayers(sceneGraph, new Set(ids), get()));
+    get().setSelection([...selectedNodeIds].filter((id) => sceneGraph.getNode(id)));
+    if (enteredGroupId && !sceneGraph.getNode(enteredGroupId)) set({ enteredGroupId: null });
   },
   selectAll: (sceneGraph: SceneGraphLike) => {
     const allIds: string[] = [];

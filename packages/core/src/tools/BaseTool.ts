@@ -73,6 +73,13 @@ export interface ToolContext {
    * `m`. The app re-expresses its transform, keyframes, rest pose and binding.
    */
   reexpressPlacement?: (nodeId: string, m: Matrix3) => void;
+  /**
+   * Remove whole layers a tool took away (erased, or a path left with too few
+   * points), with what depends on them: their keyframes, Animation Sequence
+   * steps, rigging, and their place in the selection. The tool has recorded
+   * the undo step. Without it, they're only taken off the scene graph.
+   */
+  removeLayers?: (ids: string[]) => void;
   getSnapToGrid?: () => boolean;
   getGridSize?: () => number;
   getEnteredGroupId?: () => string | null;
@@ -293,6 +300,13 @@ export abstract class BaseTool {
     sceneGraph.addNode(node);
     const artboard = artboardAt(sceneGraph, node.transform.position);
     if (artboard) this.context.moveNodeKeepingPlacement?.(node.id, artboard.id);
+  }
+
+  /** Remove whole layers through the app (see `ToolContext.removeLayers`). */
+  protected removeLayers(ids: string[]): void {
+    if (ids.length === 0) return;
+    if (this.context.removeLayers) this.context.removeLayers(ids);
+    else for (const id of ids) this.context.sceneGraph.removeNode(id);
   }
 
   protected resetState(): void {

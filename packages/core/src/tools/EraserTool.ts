@@ -413,7 +413,6 @@ export class EraserTool extends BaseTool {
       if (!result || result.length === 0) {
         this.ensureUndo();
         removedIds.add(node.id);
-        this.context.sceneGraph.removeNode(node.id);
         continue;
       }
 
@@ -422,7 +421,6 @@ export class EraserTool extends BaseTool {
       if (contours.length === 0) {
         this.ensureUndo();
         removedIds.add(node.id);
-        this.context.sceneGraph.removeNode(node.id);
         continue;
       }
 
@@ -485,7 +483,6 @@ export class EraserTool extends BaseTool {
       if (!first) {
         this.ensureUndo();
         removedIds.add(node.id);
-        this.context.sceneGraph.removeNode(node.id);
         continue;
       }
 
@@ -513,6 +510,8 @@ export class EraserTool extends BaseTool {
     }
 
     if (cuts.length > 0) this.context.onErase?.(cuts);
+    // Layers erased whole go with their animation
+    this.removeLayers([...removedIds]);
 
     // Update selection: a cut layer stays picked with its pieces; erased ones go
     if (cuts.length > 0 || removedIds.size > 0) {
@@ -586,9 +585,7 @@ export class EraserTool extends BaseTool {
       this.ensureUndo();
     }
 
-    for (const nodeId of pathsToRemove) {
-      this.context.sceneGraph.removeNode(nodeId);
-    }
+    this.removeLayers([...pathsToRemove]);
 
     for (const [nodeId, updatedNode] of pathsToUpdate) {
       this.context.sceneGraph.updateNode(nodeId, {

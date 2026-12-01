@@ -1230,4 +1230,41 @@ describe('EraserTool', () => {
       expect(context.sceneGraph.getNodeCount()).toBe(0);
     });
   });
+  describe('layers erased whole go to the app (P4)', () => {
+    /** As the app does: removes them with their animation. */
+    const handOver = () => {
+      const removeLayers = vi.fn((ids: string[]) => {
+        for (const id of ids) context.sceneGraph.removeNode(id);
+      });
+      context.removeLayers = removeLayers;
+      return removeLayers;
+    };
+
+    it('a shape the stroke covers', () => {
+      const removeLayers = handOver();
+      const rect = createTestRectangle(0, 0, 5, 5);
+      context.sceneGraph.addNode(rect);
+      tool.setMode('stroke');
+      tool.setSize(50);
+      performClickErase({ x: 0, y: 0 });
+
+      expect(removeLayers).toHaveBeenCalledWith([rect.id]);
+      expect(context.sceneGraph.getNodeCount()).toBe(0);
+    });
+
+    it('a path left with too few points', () => {
+      const removeLayers = handOver();
+      const path = createTestPath(0, 0, [
+        { x: 0, y: 0 },
+        { x: 10, y: 0 },
+      ]);
+      context.sceneGraph.addNode(path);
+      tool.setMode('point');
+      tool.setSize(20);
+      performClickErase({ x: 2, y: 0 });
+
+      expect(removeLayers).toHaveBeenCalledWith([path.id]);
+      expect(context.sceneGraph.getNode(path.id)).toBeUndefined();
+    });
+  });
 });

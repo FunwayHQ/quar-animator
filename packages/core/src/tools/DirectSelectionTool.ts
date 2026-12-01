@@ -1031,7 +1031,7 @@ export class DirectSelectionTool extends BaseTool {
       const remaining = deletePathPoints(node, indices);
       if (!remaining) {
         // Remove the entire path if less than 2 points remain
-        this.context.sceneGraph.removeNode(nodeId);
+        this.removeLayers([nodeId]);
       } else {
         this.context.sceneGraph.updateNode(nodeId, remaining);
         this.context.onPathPointsChange?.(nodeId, before, { kind: 'delete', indices });
