@@ -1322,4 +1322,51 @@ describe('useCanvasTools', () => {
       expect(keyed.has('locked')).toBe(false);
     });
   });
+  describe('a warped picture resized (T1.14)', () => {
+    afterEach(() => useEditorStore.setState({ autoKeyframe: false }));
+
+    it('keys its corner warp with its size, auto-key on', () => {
+      const zero = { x: 0, y: 0 };
+      sceneGraph.addNode({
+        id: 'pic',
+        name: 'Picture',
+        type: 'image',
+        parent: null,
+        children: [],
+        transform: {
+          position: { x: 0, y: 0 },
+          rotation: 0,
+          scale: { x: 1, y: 1 },
+          anchor: { x: 0.5, y: 0.5 },
+          skew: { x: 0, y: 0 },
+        },
+        visible: true,
+        locked: false,
+        opacity: 1,
+        blendMode: 'normal',
+        src: 'data:image/png;base64,test',
+        width: 200,
+        height: 200,
+        naturalWidth: 200,
+        naturalHeight: 200,
+        cornerRadius: [0, 0, 0, 0],
+        vertexOffsets: [zero, zero, zero, { x: -20, y: -10 }],
+      } as Node);
+      useEditorStore.setState({
+        autoKeyframe: true,
+        currentFrame: 0,
+        selectedNodeIds: new Set(['pic']),
+      });
+      const { result } = renderHook(() => useCanvasTools({ camera, sceneGraph }));
+      const at = (x: number, y: number) => [camera.worldToScreen({ x, y }), { x, y }] as const;
+      act(() => result.current.handlePointerDown(...at(100, 100), createMockPointerEvent()));
+      act(() => result.current.handlePointerMove(...at(300, 300), createMockPointerEvent()));
+      act(() => result.current.handlePointerUp(...at(300, 300), createMockPointerEvent()));
+
+      const track = useEditorStore
+        .getState()
+        .timeline?.tracks.find((t) => t.nodeId === 'pic' && t.property === 'vertexOffsets.3.x');
+      expect(track?.keyframes[0]?.value).toBeCloseTo(-40, 5);
+    });
+  });
 });

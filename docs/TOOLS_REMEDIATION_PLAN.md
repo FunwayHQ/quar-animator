@@ -131,7 +131,7 @@ _Small, independent fixes for bugs users hit with the basics. Each lands with a 
   - **Test:** both, as named.
   - **Files:** `SelectionTool.ts`, `apps/web/src/stores/editorStore.ts` (group scope)
 
-- [ ] **T1.14 — Warped pictures hit and resize as drawn** [S15] · S · risk low
+- [x] **T1.14 — Warped pictures hit and resize as drawn** [S15] · S · risk low
   - **Approach:** clicks on an image test its warped quad (`vertexOffsets`). Resizing an image scales its `vertexOffsets` with it.
   - **Test:** a click in the part of the box a corner warp pulled away misses; a 2× resize doubles the offsets.
   - **Files:** `SelectionTool.ts`
@@ -428,3 +428,4 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
 - 2026-12-01: T1.11 — `isEffectivelyLocked(sceneGraph, node)` in core (`SceneGraph.ts`). The Selection tool now uses it for clicks, the box, movable layers and `isLocked` (handles, keys), so a click on a locked group's content goes through to what's below and a double-click no longer enters the group. Artboard labels use it too. Direct Selection and the Pen already checked a layer's groups, each with its own copy, and now call the helper; `flip.ts` uses it as well.
 - 2026-12-01: T1.12 — a drag reports `moveStartPositions`' keys, a resize `initialNodeStates`' keys and a nudge `movableSelectionIds`, which already leave out locked layers, a selected group's content and a mesh its bones carry. Rotation already reported only the layers it turned. Auto-reparenting after a drag takes the same moved set, so a locked layer no longer drops into an artboard. The hook keys exactly the ids it's given (a hook test: a nudge keys the free layer and not the locked one).
 - 2026-12-01: T1.13 — a resize keeps each text's `textResize`/`boxWidth`/`boxHeight` as the drag began (`NodeResizeState.textSizing`), and Escape puts them back with the rest. Escape in an entered group goes to the group around it (`scopeAround`: its parent when that's a group or symbol instance, else the top level, where an artboard's layers are picked anyway) and selects the group it left. No store change was needed: `enterGroup` clears the selection before the tool selects the group. The guide, the shortcut table and the in-app list say "go up one level".
+- 2026-12-01: T1.14 — `imageCorners` and `pointInImage` in `selection/localBounds.ts`: the local bounds use the corners, and the Selection tool hit-tests a warped picture in its own space against its quad (crossings, so a warp that crosses itself still has an inside). A resize keeps the warp as it began (`NodeResizeState.vertexOffsets`) and scales it by the picture's new size over its old one; Escape puts it back. With auto-key on or the offsets already keyed, the hook keys them with the size.

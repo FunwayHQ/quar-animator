@@ -5,10 +5,45 @@
  * measure a shape the same way.
  */
 
-import type { Node, Rect, Matrix3 } from '@quar/types';
+import type { ImageNode, Node, Rect, Matrix3, Vector2 } from '@quar/types';
 import { rect, mat3 } from '../math';
 import { getPolygonBounds, getPathBounds } from '../path/pathUtils';
 import { getTextLocalBounds } from '../font/textPlacement';
+
+/**
+ * A picture's corners in its own space, [BL, BR, TL, TR], where a corner warp
+ * (`vertexOffsets`) moved them: the quad it's drawn in.
+ */
+export function imageCorners(node: ImageNode): [Vector2, Vector2, Vector2, Vector2] {
+  const x0 = -node.width * node.transform.anchor.x;
+  const y0 = -node.height * node.transform.anchor.y;
+  const x1 = x0 + node.width;
+  const y1 = y0 + node.height;
+  const offset = (i: number): Vector2 => node.vertexOffsets?.[i] ?? { x: 0, y: 0 };
+  const at = (x: number, y: number, i: number): Vector2 => ({
+    x: x + offset(i).x,
+    y: y + offset(i).y,
+  });
+  return [at(x0, y0, 0), at(x1, y0, 1), at(x0, y1, 2), at(x1, y1, 3)];
+}
+
+/** Whether a point in a picture's own space is inside the quad it's drawn in. */
+export function pointInImage(node: ImageNode, local: Vector2): boolean {
+  const [bl, br, tl, tr] = imageCorners(node);
+  // Round the outline (BL, BR, TR, TL), counting crossings: a warp that
+  // crosses itself still has an inside
+  const ring = [bl, br, tr, tl];
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i]!;
+    const b = ring[j]!;
+    if (a.y > local.y !== b.y > local.y) {
+      const x = a.x + ((local.y - a.y) / (b.y - a.y)) * (b.x - a.x);
+      if (local.x < x) inside = !inside;
+    }
+  }
+  return inside;
+}
 
 /**
  * Transform a local-space AABB through a world matrix and return the new AABB.
@@ -82,25 +117,15 @@ export function getNodeLocalBounds(node: Node): Rect | null {
       const anchor = node.transform.anchor;
       const x0 = -imgNode.width * anchor.x;
       const y0 = -imgNode.height * anchor.y;
-      const x1 = x0 + imgNode.width;
-      const y1 = y0 + imgNode.height;
 
       // Account for vertex offsets [BL, BR, TL, TR]
-      const vo = imgNode.vertexOffsets;
-      if (vo) {
-        const blX = x0 + (vo[0]?.x ?? 0),
-          blY = y0 + (vo[0]?.y ?? 0);
-        const brX = x1 + (vo[1]?.x ?? 0),
-          brY = y0 + (vo[1]?.y ?? 0);
-        const tlX = x0 + (vo[2]?.x ?? 0),
-          tlY = y1 + (vo[2]?.y ?? 0);
-        const trX = x1 + (vo[3]?.x ?? 0),
-          trY = y1 + (vo[3]?.y ?? 0);
-        const minX = Math.min(blX, brX, tlX, trX);
-        const minY = Math.min(blY, brY, tlY, trY);
-        const maxX = Math.max(blX, brX, tlX, trX);
-        const maxY = Math.max(blY, brY, tlY, trY);
-        return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+      if (imgNode.vertexOffsets) {
+        const corners = imageCorners(imgNode);
+        const xs = corners.map((c) => c.x);
+        const ys = corners.map((c) => c.y);
+        const minX = Math.min(...xs);
+        const minY = Math.min(...ys);
+        return { x: minX, y: minY, width: Math.max(...xs) - minX, height: Math.max(...ys) - minY };
       }
 
       return {

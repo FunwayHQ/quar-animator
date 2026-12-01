@@ -11,6 +11,7 @@ import type {
   Matrix3,
   TextNode,
   TextResize,
+  ImageNode,
 } from '@quar/types';
 import { BaseTool, artboardLabelAt, type ToolContext } from './BaseTool';
 import { vec2, rect, mat3 } from '../math';
@@ -22,6 +23,7 @@ import { getTextLocalBounds } from '../font/textPlacement';
 import { getTextNodeBounds } from '../font/textMetrics';
 import { getSymbolBounds } from '../symbols/symbolResolver';
 import { isEffectivelyLocked } from '../SceneGraph';
+import { pointInImage } from '../selection/localBounds';
 import { calculateSmartGuideSnap, type SmartGuide, type SmartGuideTarget } from './smartGuides';
 
 /**
@@ -143,8 +145,20 @@ interface NodeResizeState {
   radius?: number; // For polygon nodes
   scale?: Vector2; // For polygon non-uniform scaling
   textBox?: { width: number; height: number }; // Text box size, in the text's own units
+  /** A picture's corner warp as the drag began: it scales with the picture (S15). */
+  vertexOffsets?: ImageNode['vertexOffsets'];
   /** How text sized as the drag began, put back by Escape (S11). */
   textSizing?: Pick<TextNode, 'textResize' | 'boxWidth' | 'boxHeight'>;
+}
+
+/** A picture's corner warp, stretched with it. */
+function scaleOffsets(
+  offsets: NonNullable<ImageNode['vertexOffsets']>,
+  sx: number,
+  sy: number
+): NonNullable<ImageNode['vertexOffsets']> {
+  const scale = (o: Vector2): Vector2 => ({ x: o.x * sx, y: o.y * sy });
+  return [scale(offsets[0]), scale(offsets[1]), scale(offsets[2]), scale(offsets[3])];
 }
 
 /**
@@ -587,6 +601,7 @@ export class SelectionTool extends BaseTool {
             if (initialState.radius !== undefined) updates.radius = initialState.radius;
             // A text box's size and sizing (a side handle makes auto width text wrap)
             if (initialState.textSizing) Object.assign(updates, initialState.textSizing);
+            if (initialState.vertexOffsets) updates.vertexOffsets = initialState.vertexOffsets;
 
             this.context.sceneGraph.updateNode(id, updates as Partial<Node>);
           }
@@ -876,6 +891,12 @@ export class SelectionTool extends BaseTool {
       const along = Math.max(0, Math.min(node.length, local.x));
       const reach = Math.max(node.length * 0.15, 4) + 4 / this.context.camera.zoom;
       return Math.hypot(local.x - along, local.y) <= reach;
+    }
+
+    // A corner-warped picture is hit inside the quad it's drawn in (S15)
+    if (node.type === 'image' && node.vertexOffsets) {
+      const inverse = mat3.invert(this.context.sceneGraph.getWorldTransform(node.id));
+      return inverse !== null && pointInImage(node, mat3.transformPoint(inverse, point));
     }
 
     const bounds = this.getNodeBounds(node);
@@ -1358,6 +1379,9 @@ export class SelectionTool extends BaseTool {
       } else if (node.type === 'image' || node.type === 'video') {
         state.width = node.width;
         state.height = node.height;
+        if (node.type === 'image' && node.vertexOffsets) {
+          state.vertexOffsets = structuredClone(node.vertexOffsets);
+        }
       } else if (node.type === 'group' || node.type === 'symbol-instance') {
         state.scale = { ...node.transform.scale };
       } else if (node.type === 'artboard') {
@@ -1547,12 +1571,17 @@ export class SelectionTool extends BaseTool {
       ) {
         const newWidth = Math.max(1, initialState.width * scaleX);
         const newHeight = Math.max(1, initialState.height * scaleY);
+        // A corner warp stretches with the picture, so it keeps its shape
+        const warp = initialState.vertexOffsets;
+        const sx = newWidth / Math.max(initialState.width, 1e-9);
+        const sy = newHeight / Math.max(initialState.height, 1e-9);
 
         this.context.sceneGraph.updateNode(id, {
           transform: { ...node.transform, position: newPosition },
           width: newWidth,
           height: newHeight,
-        });
+          ...(warp ? { vertexOffsets: scaleOffsets(warp, sx, sy) } : {}),
+        } as Partial<Node>);
       } else if (
         (node.type === 'group' || node.type === 'symbol-instance') &&
         initialState.scale !== undefined

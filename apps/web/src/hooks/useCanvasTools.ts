@@ -360,6 +360,14 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
         } else if (node.type === 'image' || node.type === 'video') {
           if (shouldKf(nodeId, 'width')) addKf(nodeId, 'width', frame, node.width);
           if (shouldKf(nodeId, 'height')) addKf(nodeId, 'height', frame, node.height);
+          // A corner warp stretched with the picture
+          const warp = node.type === 'image' ? node.vertexOffsets : undefined;
+          warp?.forEach((offset, i) => {
+            for (const axis of ['x', 'y'] as const) {
+              const property = `vertexOffsets.${i}.${axis}`;
+              if (shouldKf(nodeId, property)) addKf(nodeId, property, frame, offset[axis]);
+            }
+          });
         }
       } else if (type === 'rotate') {
         if (shouldKf(nodeId, 'transform.rotation'))

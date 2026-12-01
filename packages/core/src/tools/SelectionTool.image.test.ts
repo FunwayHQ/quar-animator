@@ -470,3 +470,67 @@ describe('SelectionTool - Image Node Handling', () => {
     });
   });
 });
+
+describe('warped pictures hit and resize as drawn (S15)', () => {
+  let context: ToolContext;
+  let tool: SelectionTool;
+  const at = (x: number, y: number, extra: Record<string, unknown> = {}) =>
+    createMockPointerEvent({
+      worldPosition: { x, y },
+      screenPosition: context.camera.worldToScreen({ x, y }),
+      button: 0,
+      ...extra,
+    });
+  const click = (x: number, y: number) => {
+    tool.onPointerDown(at(x, y));
+    tool.onPointerUp(at(x, y));
+  };
+  /** A 200 by 200 picture round the origin, its corners moved by these [BL, BR, TL, TR]. */
+  const warped = (offsets: ImageNode['vertexOffsets']): ImageNode => ({
+    ...createTestImage('pic', 0, 0, 200, 200),
+    vertexOffsets: offsets,
+  });
+
+  beforeEach(() => {
+    context = createMockToolContext();
+    tool = new SelectionTool(context);
+  });
+
+  it('a click where a corner was pulled in from misses it', () => {
+    // Top right corner pulled to the middle
+    const zero = { x: 0, y: 0 };
+    context.sceneGraph.addNode(warped([zero, zero, zero, { x: -100, y: -100 }]));
+    click(80, 80);
+    expect(context.getSelectedIds().has('pic')).toBe(false);
+    click(-50, -50);
+    expect([...context.getSelectedIds()]).toEqual(['pic']);
+  });
+
+  it('a click where a corner was pulled out to hits it', () => {
+    const zero = { x: 0, y: 0 };
+    context.sceneGraph.addNode(warped([zero, zero, zero, { x: 100, y: 100 }]));
+    click(150, 150);
+    expect([...context.getSelectedIds()]).toEqual(['pic']);
+  });
+
+  it('a resize to twice the size moves its corners twice as far, and Escape puts them back', () => {
+    const zero = { x: 0, y: 0 };
+    const offsets: ImageNode['vertexOffsets'] = [zero, zero, zero, { x: -20, y: -10 }];
+    context.sceneGraph.addNode(warped(offsets));
+    context.setSelectedIds(['pic']);
+
+    // The top right handle (the box still runs -100..100) dragged out to 300
+    tool.onPointerDown(at(100, 100));
+    expect(tool.getMode()).toBe('resizing');
+    tool.onPointerMove(at(300, 300));
+    const resized = context.sceneGraph.getNode('pic') as ImageNode;
+    expect(resized.width).toBeCloseTo(400, 5);
+    expect(resized.vertexOffsets?.[3]?.x).toBeCloseTo(-40, 5);
+    expect(resized.vertexOffsets?.[3]?.y).toBeCloseTo(-20, 5);
+
+    tool.onKeyDown(new KeyboardEvent('keydown', { key: 'Escape' }));
+    const reverted = context.sceneGraph.getNode('pic') as ImageNode;
+    expect(reverted.width).toBe(200);
+    expect(reverted.vertexOffsets).toEqual(offsets);
+  });
+});
