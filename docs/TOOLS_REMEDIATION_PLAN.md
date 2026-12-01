@@ -151,7 +151,7 @@ _Small, independent fixes for bugs users hit with the basics. Each lands with a 
   - **Test:** in then out = same zoom; a 1200 delta doesn't hit the floor; line-mode deltas zoom like pixel ones.
   - **Files:** `Canvas.tsx`, `packages/core/src/Camera.ts`
 
-- [ ] **T1.18 — One focus check for every shortcut** [C14] · S · risk low
+- [x] **T1.18 — One focus check for every shortcut** [C14] · S · risk low
   - **Approach:** `useToolShortcuts` and Canvas's group/join/boolean listeners use `keyStaysThere`, so no tool or document keys reach the editor while a dialog, a menu or the presentation is open.
   - **Test:** with a modal open, V and Ctrl+Shift+O do nothing.
   - **Files:** `apps/web/src/hooks/useToolShortcuts.ts`, `Canvas.tsx`
@@ -436,3 +436,4 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - `wheelZoomFactor` = `exp(−pixels × rate)`, with a plain wheel at 0.002/px (a 100 px notch ≈ 22%), capped at 2× or ½ an event;
   - Ctrl/⌘ (pinch) runs at 0.01/px, capped at 1.25× an event, so a Ctrl+wheel notch steps about like a plain one.
     Pan vs zoom is unchanged until T6.23.
+- 2026-12-01: T1.18 — `useToolShortcuts` and Canvas's window listeners for group/ungroup/join and the Ctrl+Shift document keys (boolean ops, Convert to Path, Outline Stroke, Create Symbol) call `keyStaysThere`, which checks the event's target, open modals, menus, `data-own-keys` (the presentation) and `defaultPrevented`. The canvas's own key handler passes Ctrl+Shift letters to the tool without calling preventDefault, so they still work with the canvas focused.

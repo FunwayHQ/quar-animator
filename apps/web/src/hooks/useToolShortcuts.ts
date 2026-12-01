@@ -5,6 +5,7 @@
 
 import { useEffect, useCallback } from 'react';
 import { useEditorStore } from '../stores/editorStore';
+import { keyStaysThere } from './useEditShortcuts';
 import { POINT_MAGNET_KEYS } from '@quar/core';
 import type { ToolType } from '@quar/types';
 
@@ -49,7 +50,8 @@ const TOOL_OWN_KEYS: Partial<Record<ToolType, readonly string[]>> = {
  * W weight paint
  *
  * Shortcuts are ignored when:
- * - Input, textarea, or select is focused
+ * - the key stays where it was pressed (`keyStaysThere`): typing, a dialog,
+ *   a menu, the presentation
  * - Ctrl, Alt, or Meta modifiers are pressed
  */
 export function useToolShortcuts() {
@@ -62,17 +64,9 @@ export function useToolShortcuts() {
         return;
       }
 
-      // Ignore when input, textarea, or select is focused (a dropdown's
-      // letters pick its options)
-      const target = event.target as HTMLElement | null;
-      if (target && target.tagName) {
-        const tagName = target.tagName.toLowerCase();
-        const isEditable =
-          target.isContentEditable || target.getAttribute?.('contenteditable') === 'true';
-        if (tagName === 'input' || tagName === 'textarea' || tagName === 'select' || isEditable) {
-          return;
-        }
-      }
+      // Not while typing (a dropdown's letters pick its options), nor in a
+      // dialog, a menu or the presentation, which have keys of their own (C14)
+      if (keyStaysThere(event)) return;
 
       // The Point Magnet's F cycles its falloff rather than picking the Artboard tool
       if (TOOL_OWN_KEYS[useEditorStore.getState().activeTool]?.includes(event.key)) {

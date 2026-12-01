@@ -35,7 +35,7 @@ import { importSoundFiles } from '../../services/soundImport';
 import { importVideoFiles, isGifFile, isVideoFile, sortGifFiles } from '../../services/videoImport';
 import { useCanvasTools } from '../../hooks/useCanvasTools';
 import { useToolShortcuts } from '../../hooks/useToolShortcuts';
-import { useEditShortcuts } from '../../hooks/useEditShortcuts';
+import { keyStaysThere, useEditShortcuts } from '../../hooks/useEditShortcuts';
 import { useEditorStore } from '../../stores/editorStore';
 import { useSceneGraph } from '../../contexts/SceneGraphContext';
 import { SelectionOverlay } from '../canvas/SelectionOverlay';
@@ -417,9 +417,8 @@ export function Canvas({
       if (key !== 'g' && key !== 'j') return;
       if (key === 'j' && (e.shiftKey || e.altKey)) return;
 
-      // Skip when input is focused
-      const tag = (document.activeElement as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      // Not while typing, nor in a dialog, a menu or the presentation (C14)
+      if (keyStaysThere(e)) return;
 
       e.preventDefault();
       if (key === 'j') {
@@ -442,9 +441,8 @@ export function Canvas({
     const handleBooleanKeyDown = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || !e.shiftKey) return;
 
-      // Skip when input is focused
-      const tag = (document.activeElement as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      // Not while typing, nor in a dialog, a menu or the presentation (C14)
+      if (keyStaysThere(e)) return;
 
       const key = e.key.toLowerCase();
       switch (key) {

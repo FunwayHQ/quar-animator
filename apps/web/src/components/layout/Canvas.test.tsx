@@ -111,6 +111,36 @@ describe('Canvas', () => {
     pan.mockRestore();
   });
 
+  describe('document keys stay out of dialogs (C14)', () => {
+    it('Ctrl+Shift+O and Ctrl+G do nothing while a dialog is open', () => {
+      const outlineStroke = vi.fn();
+      const groupSelection = vi.fn();
+      const original = useEditorStore.getState();
+      useEditorStore.setState({ outlineStroke, groupSelection });
+      try {
+        renderCanvas();
+        const dialog = document.createElement('div');
+        dialog.setAttribute('aria-modal', 'true');
+        document.body.appendChild(dialog);
+        fireEvent.keyDown(window, { key: 'O', ctrlKey: true, shiftKey: true });
+        fireEvent.keyDown(window, { key: 'g', ctrlKey: true });
+        expect(outlineStroke).not.toHaveBeenCalled();
+        expect(groupSelection).not.toHaveBeenCalled();
+
+        dialog.remove();
+        fireEvent.keyDown(window, { key: 'O', ctrlKey: true, shiftKey: true });
+        fireEvent.keyDown(window, { key: 'g', ctrlKey: true });
+        expect(outlineStroke).toHaveBeenCalledTimes(1);
+        expect(groupSelection).toHaveBeenCalledTimes(1);
+      } finally {
+        useEditorStore.setState({
+          outlineStroke: original.outlineStroke,
+          groupSelection: original.groupSelection,
+        });
+      }
+    });
+  });
+
   describe('wheel zoom (C11)', () => {
     const wheel = (init: WheelEventInit) => {
       const canvas = document.querySelector('canvas');

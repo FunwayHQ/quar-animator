@@ -367,3 +367,37 @@ describe('getToolShortcut', () => {
     expect(getToolShortcut('point-magnet')).toBeNull();
   });
 });
+
+describe('tool keys stay out of dialogs and menus (C14)', () => {
+  beforeEach(() => resetStore());
+
+  it('V does nothing while a dialog is open', () => {
+    renderHook(() => useToolShortcuts());
+    useEditorStore.setState({ activeTool: 'rectangle' });
+    const dialog = document.createElement('div');
+    dialog.setAttribute('aria-modal', 'true');
+    document.body.appendChild(dialog);
+    try {
+      dispatchKeyDown('v');
+      expect(useEditorStore.getState().activeTool).toBe('rectangle');
+    } finally {
+      dialog.remove();
+    }
+    dispatchKeyDown('v');
+    expect(useEditorStore.getState().activeTool).toBe('selection');
+  });
+
+  it('letters typed in a menu or the presentation pick nothing', () => {
+    renderHook(() => useToolShortcuts());
+    for (const attribute of [['role', 'menu'] as const, ['data-own-keys', ''] as const]) {
+      const owner = document.createElement('div');
+      owner.setAttribute(attribute[0], attribute[1]);
+      const inside = document.createElement('button');
+      owner.appendChild(inside);
+      document.body.appendChild(owner);
+      dispatchKeyDown('r', {}, inside);
+      owner.remove();
+      expect(useEditorStore.getState().activeTool).toBe('selection');
+    }
+  });
+});
