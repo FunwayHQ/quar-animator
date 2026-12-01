@@ -161,6 +161,14 @@ describe('the canvas harness', () => {
     expect(document.activeElement).toBe(document.body);
   });
 
+  it('keeps focus where it is on a press whose pointerdown is cancelled (a handle)', () => {
+    const h = renderCanvasHarness();
+    h.sceneGraph.addNode(rectangle('r', 0, 0, 100, 100));
+    h.click({ x: 0, y: 0 });
+    h.click({ x: 50, y: -50 }, { on: h.handle('bottom-right') });
+    expect(document.activeElement).toBe(h.canvas);
+  });
+
   it('sends keys to the focused element: an arrow nudges the selection', () => {
     const h = renderCanvasHarness();
     h.sceneGraph.addNode(rectangle('r', 0, 0, 100, 100));

@@ -8,7 +8,8 @@
  * cancelled, as over a handle), then `click`. Pointer capture is kept as a
  * browser keeps it (pointerCapture.ts): a captured pointer's events go to the
  * element that holds it, and a release lets it go. A press focuses what it's
- * on (the canvas takes focus), so keys go where a browser would send them. So
+ * on (the canvas takes focus) unless its pointerdown was cancelled (a handle),
+ * so keys go where a browser would send them. So
  * the canvas can be tested on today's mouse events and on Pointer Events alike.
  *
  *   const h = renderCanvasHarness({ zoom: 2, tool: 'rectangle' });
@@ -247,7 +248,9 @@ export function renderCanvasHarness(options: CanvasHarnessOptions = {}): CanvasH
       );
     });
     if (type === 'pointerdown' && !notCancelled) mouseSuppressed = true;
-    let focusAllowed = type === 'pointerdown';
+    // Focus moves as mousedown's default: not when the press was cancelled
+    // (its mouse events, and their focus change, don't happen), as in Chrome
+    let focusAllowed = type === 'pointerdown' && notCancelled;
     if (!mouseSuppressed && pointerType === 'mouse') {
       const mouseType = type.replace('pointer', 'mouse');
       act(() => {

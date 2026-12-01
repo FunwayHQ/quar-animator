@@ -189,7 +189,7 @@ _Every drag gets one owner from press to release: it ends cleanly however the po
   - **Test:** per tool, Escape mid-gesture restores the scene; V mid-drag doesn't switch; a busy Pen's undo removes its last point.
   - **Files:** `BaseTool.ts`, `ToolManager.ts`, every tool
 
-- [ ] **T2.2 — An undo step on the first real change** [S10, P3] · S · risk low
+- [x] **T2.2 — An undo step on the first real change** [S10, P3] · S · risk low
   - **Approach:** `ToolContext.beginChange()` is idempotent per gesture and called on the first real change, not on press. Selection resize and rotate, Direct Selection point and handle drags, and the text box use it.
   - **Test:** a click on a handle or a point leaves the undo stack and redo untouched; an Escape-cancelled drag likewise.
   - **Files:** `BaseTool.ts`, `SelectionTool.ts`, `DirectSelectionTool.ts`, `useCanvasTools.ts`
@@ -467,3 +467,8 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - The canvas harness now focuses what a press lands on, as a browser does.
   - Guide: getting-started (undo while drawing, tool keys mid-drag), paths, brush-and-eraser, rigging-bones, rigging-weights, shortcuts. The in-app shortcut list also changed.
   - Left for T2.3: a press whose release never comes (a window switch mid-drag) keeps the tool busy until the next press. Until then tool keys and undo wait. T2.3's lost-pointer handling ends that.
+- 2026-12-01: T2.2. `BaseTool.beginChange()` takes the undo step on the gesture's first real change, once per gesture. `endChange()` ends the gesture and keeps the step; `revertBegunChange()` asks the app to drop it on Escape. These are BaseTool methods rather than a new ToolContext callback: they wrap `onTransformStart`/`revertChange`, so the app side didn't change.
+  - Selection resize, rotate and move, and Direct Selection point, handle and segment drags, use it. A click on a handle, the rotate zone or a point makes no step. Text box resizing goes through the Selection resize.
+  - An Escape-cancelled change drops its step and gives back the redo history it cleared: the store's `redoClearedBy`, kept while that step is the newest. The Eraser and Weight Paint cancels from T2.1 get the redo back too.
+  - The canvas harness now keeps focus on a press whose pointerdown was cancelled (a handle), as Chrome does. Checked in the browser: the canvas stays focused, so Escape reaches the tool.
+  - Guide: getting-started (only a change is a step).

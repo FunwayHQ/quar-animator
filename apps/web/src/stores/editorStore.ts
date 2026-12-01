@@ -335,6 +335,13 @@ function carryLibraryChanges(step: HistorySnapshot, now: HistorySnapshot) {
 let pushedNow: HistorySnapshot | null = null;
 
 /**
+ * The redo history the newest step cleared when it was pushed, so a change
+ * Escape cancels gives it back (revertStep, T2.2). Kept while that step is the
+ * newest: undo, redo and a new step forget it.
+ */
+let redoClearedBy: { step: HistorySnapshot; redoStack: HistorySnapshot[] } | null = null;
+
+/**
  * An undo group, from beginUndoGroup(): the edits made while it's open — a
  * drag, typing in a field — are one undo step.
  */
@@ -4399,6 +4406,8 @@ function createHistoryActions(
       }
       if (undoGroup) undoGroup.step = snapshot;
       pushedNow = snapshot;
+      redoClearedBy =
+        state.redoStack.length > 0 ? { step: snapshot, redoStack: state.redoStack } : null;
       queueMicrotask(() => {
         if (pushedNow === snapshot) pushedNow = null;
       });
@@ -4428,6 +4437,7 @@ function createHistoryActions(
     },
 
     undo: (sceneGraph: SceneGraphLike) => {
+      redoClearedBy = null;
       // Undo during a Smart Bone recording takes it all back: cancel it
       if (get().smartBoneRecordingActionId) {
         get().stopSmartBoneRecording(sceneGraph, { discard: true });
@@ -4470,8 +4480,13 @@ function createHistoryActions(
       const symbols = libraryBefore(state.symbols, step);
       const newUndoStack = undoStack.slice(0, -1);
       if (undoGroup?.step === step) undoGroup.step = null;
+      // As if the change never was: the redo its step cleared comes back
+      const redoStack = redoClearedBy?.step === step ? redoClearedBy.redoStack : state.redoStack;
+      redoClearedBy = null;
       set({
         undoStack: newUndoStack,
+        redoStack,
+        canRedo: redoStack.length > 0,
         ...(symbols ? { symbols } : {}),
         canUndo: newUndoStack.length > 0,
         ...restoredState(step, now, state),
@@ -4480,6 +4495,7 @@ function createHistoryActions(
     },
 
     redo: (sceneGraph: SceneGraphLike) => {
+      redoClearedBy = null;
       if (get().smartBoneRecordingActionId) {
         get().stopSmartBoneRecording(sceneGraph, { discard: true });
       }
@@ -4514,6 +4530,7 @@ function createHistoryActions(
 
     clearHistory: () => {
       closeUndoGroup();
+      redoClearedBy = null;
       set({
         undoStack: [],
         redoStack: [],

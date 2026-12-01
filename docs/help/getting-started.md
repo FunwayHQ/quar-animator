@@ -210,6 +210,10 @@ field: there it undoes your typing. While you're drawing a path with the Pen,
 it takes away the path's last point. In the middle of a drag it does nothing:
 press [[Esc]] to put the drag back.
 
+Only a change is a step. A click on a handle or a point that moves nothing,
+or a drag you put back with [[Esc]], leaves the history as it was, so what you
+could redo before, you still can.
+
 Tool keys wait for the drag, too: pressing [[V]] halfway through a brush
 stroke doesn't drop the stroke.
 

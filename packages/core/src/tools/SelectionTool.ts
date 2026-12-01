@@ -223,6 +223,8 @@ export class SelectionTool extends BaseTool {
   onPointerDown(event: CanvasPointerEvent): void {
     // Only handle left mouse button
     if (event.button !== 0) return;
+    // A new gesture: its change, if any, makes a step of its own
+    this.endChange();
 
     // Sync symbol definitions to selectionManager for symbol-instance bounds
     this.selectionManager.setSymbolDefinitions(this.context.getSymbolDefinitions?.() ?? []);
@@ -255,8 +257,7 @@ export class SelectionTool extends BaseTool {
           // rest turn about their own pivot, as if selected without them
           const ids = this.turningIds(selectedIds);
           if (ids.length === 0) return;
-          // Start rotation operation
-          this.context.onTransformStart?.();
+          // Start rotation operation (its undo step comes with the first turn)
           this.mode = 'rotating';
           this.state.isDragging = true;
           this.dragMoved = false;
@@ -273,8 +274,8 @@ export class SelectionTool extends BaseTool {
           };
           return;
         } else if (hitHandle && !this.onlyBones(selectedIds)) {
-          // Start resize operation (bones have no size to resize)
-          this.context.onTransformStart?.();
+          // Start resize operation (bones have no size to resize); its undo
+          // step comes with the first change of size
           this.mode = 'resizing';
           this.state.isDragging = true;
           this.dragMoved = false;
@@ -401,12 +402,14 @@ export class SelectionTool extends BaseTool {
     this.state.currentWorldPos = worldPos;
 
     if (this.mode === 'resizing' && this.resizeState) {
+      this.beginChange();
       this.dragMoved = true;
       this.performResize(worldPos, event.shiftKey, event.altKey);
       return;
     }
 
     if (this.mode === 'rotating' && this.rotationState) {
+      this.beginChange();
       this.dragMoved = true;
       this.performRotation(worldPos, event.shiftKey);
       return;
@@ -414,10 +417,8 @@ export class SelectionTool extends BaseTool {
 
     if (this.mode === 'moving') {
       // Push undo on first actual move, not on click
-      if (!this.moveUndoPushed) {
-        this.context.onTransformStart?.();
-        this.moveUndoPushed = true;
-      }
+      this.beginChange();
+      this.moveUndoPushed = true;
       // Move selected nodes. Convert the world delta into each node's parent
       // frame so children of scaled/rotated groups track the cursor correctly.
       // The selection's box snaps once, in the world (S5): every layer then
@@ -511,6 +512,7 @@ export class SelectionTool extends BaseTool {
     }
 
     // Reset state
+    this.endChange();
     this.mode = 'idle';
     this.startPoint = null;
     this.marqueeRect = null;
@@ -1906,6 +1908,7 @@ export class SelectionTool extends BaseTool {
       this.moveStartBounds = null;
       this.moveGuideTargets = [];
       this.publishSmartGuides([]);
+      this.revertBegunChange();
       return true;
     }
     if (this.mode === 'resizing' && this.resizeState) {
@@ -1939,6 +1942,7 @@ export class SelectionTool extends BaseTool {
       this.resizeState = null;
       this.mode = 'idle';
       this.state.isDragging = false;
+      this.revertBegunChange();
       return true;
     }
     if (this.mode === 'rotating' && this.rotationState) {
@@ -1958,6 +1962,7 @@ export class SelectionTool extends BaseTool {
       this.rotationState = null;
       this.mode = 'idle';
       this.state.isDragging = false;
+      this.revertBegunChange();
       return true;
     }
     if (this.mode === 'marquee') {

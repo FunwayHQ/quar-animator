@@ -206,6 +206,8 @@ export class DirectSelectionTool extends BaseTool {
     this.prunePoints();
     // Only handle left mouse button
     if (event.button !== 0) return;
+    // A new gesture: its change, if any, makes a step of its own
+    this.endChange();
 
     const worldPos = { ...event.worldPosition };
     this.state.startWorldPos = worldPos;
@@ -247,8 +249,7 @@ export class DirectSelectionTool extends BaseTool {
     // Hit test for handles first (higher priority), then points
     const handleHit = this.hitTestHandle(worldPos);
     if (handleHit) {
-      // Start dragging handle
-      this.context.onTransformStart?.();
+      // Start dragging handle (its undo step comes with the first move)
       this.dragMode = 'dragging-handle';
       this.dragHandle = handleHit;
       const handleNode = this.context.sceneGraph.getNode(handleHit.nodeId);
@@ -278,8 +279,7 @@ export class DirectSelectionTool extends BaseTool {
         this.selectPoint(pointHit.nodeId, pointHit.pointIndex, false);
       }
 
-      // Start dragging selected points
-      this.context.onTransformStart?.();
+      // Start dragging selected points (their undo step comes with the first move)
       this.dragMode = 'dragging-point';
       this.state.isDragging = true;
       this.hasDragged = false;
@@ -476,7 +476,7 @@ export class DirectSelectionTool extends BaseTool {
       if (node?.type !== 'path') return;
       if (!this.hasDragged) {
         this.hasDragged = true;
-        this.context.onTransformStart?.();
+        this.beginChange();
         if (!this.context.getSelectedIds().has(node.id)) {
           this.clearPointSelection();
           this.context.setSelectedIds([node.id]);
@@ -508,6 +508,7 @@ export class DirectSelectionTool extends BaseTool {
     }
 
     if (this.dragMode === 'dragging-point') {
+      this.beginChange();
       this.hasDragged = true;
       // Move selected points — convert world-space delta to local-space
       const worldDelta = this.snapDragDelta(vec2.subtract(worldPos, this.dragStartPoint));
@@ -553,6 +554,7 @@ export class DirectSelectionTool extends BaseTool {
         }
       }
     } else if (this.dragMode === 'dragging-handle' && this.dragHandle) {
+      this.beginChange();
       this.hasDragged = true;
       // Move handle — convert world position to local-space handle offset
       const node = this.context.sceneGraph.getNode(this.dragHandle.nodeId) as PathNode;
@@ -651,11 +653,13 @@ export class DirectSelectionTool extends BaseTool {
     for (const [id, points] of this.dragOriginals) {
       this.context.sceneGraph.updateNode(id, points);
     }
+    this.revertBegunChange();
     this.endDrag();
   }
 
   /** Forget the drag in progress (on release, Escape or leaving the tool). */
   private endDrag(): void {
+    this.endChange();
     this.dragMode = 'idle';
     this.dragStartPoint = null;
     this.dragHandle = null;

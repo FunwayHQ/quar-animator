@@ -79,9 +79,10 @@ export interface ToolContext {
   onTransformStart?: () => void;
   /**
    * Put back what the tool changed since its last onTransformStart, and drop
-   * that undo step: for a gesture Escape cancels that the tool can't take back
-   * itself (erased points and the keyframes that went with them, painted
-   * weights). T2.1.
+   * that undo step, with the redo history it cleared back: for a gesture
+   * Escape cancels (T2.1, T2.2). The tool may have put the scene back itself
+   * (a move); erased points with their keyframes and painted weights only the
+   * app can.
    */
   revertChange?: () => void;
   onTransformComplete?: (nodeIds: Set<string>, type: TransformType) => void;
@@ -242,6 +243,35 @@ export abstract class BaseTool {
    */
   undoStep(): boolean {
     return false;
+  }
+
+  /** Whether this gesture changed the scene yet (its undo step is made). */
+  private changeBegun = false;
+
+  /**
+   * The gesture's first real change, before it's made: the app takes its undo
+   * step, once a gesture (T2.2). A press or click that changes nothing takes
+   * none, so it leaves undo and redo alone.
+   */
+  protected beginChange(): void {
+    if (this.changeBegun) return;
+    this.changeBegun = true;
+    this.context.onTransformStart?.();
+  }
+
+  /** The gesture is over, or a new one starts: its change, if any, stays. */
+  protected endChange(): void {
+    this.changeBegun = false;
+  }
+
+  /**
+   * Escape after the gesture changed the scene: the app puts it back as the
+   * step found it and drops the step, giving back the redo it cleared.
+   */
+  protected revertBegunChange(): void {
+    if (!this.changeBegun) return;
+    this.changeBegun = false;
+    this.context.revertChange?.();
   }
 
   // --------------------------------------------------------------------------
