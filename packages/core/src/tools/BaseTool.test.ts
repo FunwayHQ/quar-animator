@@ -72,11 +72,7 @@ describe('BaseTool', () => {
     });
 
     it('should initialize state with default values', () => {
-      const state = tool.getState();
-      expect(state.isActive).toBe(false);
-      expect(state.isDragging).toBe(false);
-      expect(state.startWorldPos).toBeNull();
-      expect(state.currentWorldPos).toBeNull();
+      expect(tool.getState()).toEqual({ isDragging: false });
     });
   });
 
@@ -212,19 +208,11 @@ describe('BaseTool', () => {
   describe('resetState', () => {
     it('should reset state to initial values', () => {
       // Manually modify state
-      const state = tool.getState();
-      state.isActive = true;
-      state.isDragging = true;
-      state.startWorldPos = { x: 100, y: 200 };
-      state.currentWorldPos = { x: 150, y: 250 };
+      tool.getState().isDragging = true;
 
       tool.testResetState();
 
-      const resetState = tool.getState();
-      expect(resetState.isActive).toBe(false);
-      expect(resetState.isDragging).toBe(false);
-      expect(resetState.startWorldPos).toBeNull();
-      expect(resetState.currentWorldPos).toBeNull();
+      expect(tool.getState()).toEqual({ isDragging: false });
     });
   });
 });

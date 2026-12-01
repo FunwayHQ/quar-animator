@@ -1,129 +1,51 @@
 /**
  * Artboard Tool for Quar Animator
- * Creates artboard frames by dragging (like Figma frames)
+ * Draws an artboard (like a Figma frame) by dragging out its box; the
+ * layers it's drawn around go into it.
  */
 
-import type { CanvasPointerEvent, ArtboardNode, Vector2 } from '@quar/types';
-import { BaseTool, type ToolContext, TOOL_PREVIEW_ID } from './BaseTool';
+import type { ArtboardNode, CanvasPointerEvent, Node, Vector2 } from '@quar/types';
 import { createDefaultTransform } from '../SceneGraph';
 import { SelectionManager } from '../selection/SelectionManager';
+import { DragCreateTool } from './DragCreateTool';
+import type { DragRect } from './RectangleTool';
 
 // ============================================================================
 // ArtboardTool Class
 // ============================================================================
 
-export class ArtboardTool extends BaseTool {
+export class ArtboardTool extends DragCreateTool<DragRect> {
   readonly type = 'artboard' as const;
-  readonly cursor = 'crosshair';
 
-  private startPoint: Vector2 | null = null;
-  private previewNode: ArtboardNode | null = null;
-
-  constructor(context: ToolContext) {
-    super(context);
+  protected geometry(start: Vector2, end: Vector2, event: CanvasPointerEvent): DragRect {
+    return this.getRectFromPoints(start, end, this.isConstrained(event), this.isFromCenter(event));
   }
 
-  // --------------------------------------------------------------------------
-  // Pointer Events
-  // --------------------------------------------------------------------------
-
-  onPointerDown(event: CanvasPointerEvent): void {
-    if (event.button !== 0) return;
-
-    this.state.isDragging = true;
-    this.startPoint = { ...event.worldPosition };
-    this.state.startWorldPos = { ...event.worldPosition };
-
-    this.previewNode = {
-      ...this.createArtboardNode(event.worldPosition.x, event.worldPosition.y, 0, 0),
-      id: TOOL_PREVIEW_ID,
-    };
+  protected extent(rect: DragRect): { width: number; height: number } {
+    return rect;
   }
 
-  onPointerMove(event: CanvasPointerEvent): void {
-    if (!this.state.isDragging || !this.startPoint || !this.previewNode) return;
-
-    this.state.currentWorldPos = { ...event.worldPosition };
-
-    const rect = this.getRectFromPoints(
-      this.startPoint,
-      event.worldPosition,
-      this.isConstrained(event),
-      this.isFromCenter(event)
+  protected createNode(rect: DragRect): ArtboardNode {
+    return this.createArtboardNode(
+      rect.x + rect.width / 2,
+      rect.y + rect.height / 2,
+      rect.width,
+      rect.height
     );
-
-    this.previewNode.transform.position = {
-      x: rect.x + rect.width / 2,
-      y: rect.y + rect.height / 2,
-    };
-    this.previewNode.width = rect.width;
-    this.previewNode.height = rect.height;
   }
 
-  onPointerUp(event: CanvasPointerEvent): void {
-    if (!this.state.isDragging || !this.startPoint) {
-      this.previewNode = null;
-      this.startPoint = null;
-      this.resetState();
-      return;
-    }
-
-    const rect = this.getRectFromPoints(
-      this.startPoint,
-      event.worldPosition,
-      this.isConstrained(event),
-      this.isFromCenter(event)
-    );
-
-    if (rect.width >= this.getMinimumSize() && rect.height >= this.getMinimumSize()) {
-      const node = this.createArtboardNode(
-        rect.x + rect.width / 2,
-        rect.y + rect.height / 2,
-        rect.width,
-        rect.height
-      );
-
-      this.context.onTransformStart?.();
-      this.context.sceneGraph.addNode(node);
-      this.adoptContainedLayers(node);
-      this.context.setSelectedIds([node.id]);
-      this.context.setActiveTool('selection');
-    }
-
-    this.previewNode = null;
-    this.startPoint = null;
-    this.resetState();
+  protected fitPreview(preview: Node | null, rect: DragRect): Node | null {
+    if (preview?.type !== 'artboard') return preview;
+    preview.transform.position = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    preview.width = rect.width;
+    preview.height = rect.height;
+    return preview;
   }
 
-  // --------------------------------------------------------------------------
-  // Keyboard Events
-  // --------------------------------------------------------------------------
-
-  onKeyDown(event: KeyboardEvent): void {
-    if (event.key === 'Escape') this.cancel();
-  }
-
-  /** Escape mid-drag: no artboard is made. */
-  cancel(): boolean {
-    if (!this.state.isDragging) return false;
-    this.previewNode = null;
-    this.startPoint = null;
-    this.resetState();
-    return true;
-  }
-
-  onDeactivate(): void {
-    this.previewNode = null;
-    this.startPoint = null;
-    this.resetState();
-  }
-
-  // --------------------------------------------------------------------------
-  // Preview
-  // --------------------------------------------------------------------------
-
-  getPreviewNode(): ArtboardNode | null {
-    return this.previewNode;
+  /** On the page (artboards aren't drawn into artboards), taking in the layers it's drawn around. */
+  protected place(node: Node): void {
+    this.context.sceneGraph.addNode(node);
+    if (node.type === 'artboard') this.adoptContainedLayers(node);
   }
 
   // --------------------------------------------------------------------------

@@ -105,10 +105,8 @@ export class ToolManager {
     this.tools.set('ellipse', new EllipseTool(context));
     this.tools.set('polygon', new PolygonTool(context));
 
-    // Star tool is a PolygonTool with star mode enabled
-    const starTool = new PolygonTool(context);
-    starTool.setStarMode(true);
-    this.tools.set('star', starTool);
+    // The Star tool is a PolygonTool drawing stars
+    this.tools.set('star', new PolygonTool(context, true));
 
     this.tools.set('hand', new HandTool(context));
     this.tools.set('pen', new PenTool(context));

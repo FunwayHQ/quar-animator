@@ -66,6 +66,8 @@ export class PenTool extends BaseTool {
   readonly cursor = 'crosshair';
 
   private currentPath: PathPoint[] = [];
+  /** Where the pointer is while drawing (Shift-held to 45°): the rubber band runs to it. */
+  private pointer: Vector2 | null = null;
   private isDrawing: boolean = false;
   /** Not drawing: what a click on a path under the pointer would do */
   private hoverEdit: 'add' | 'remove' | 'continue' | null = null;
@@ -146,7 +148,6 @@ export class PenTool extends BaseTool {
 
     this.currentPath.push(newPoint);
     this.isDraggingHandle = true;
-    this.state.startWorldPos = worldPos;
 
     this.updatePreviewNode();
   }
@@ -165,7 +166,7 @@ export class PenTool extends BaseTool {
       event.shiftKey && last && !this.isDraggingHandle
         ? constrainTo45(last.position, event.worldPosition)
         : { ...event.worldPosition };
-    this.state.currentWorldPos = worldPos;
+    this.pointer = worldPos;
 
     // If mouse button was released (e.g. mouseUp on overlay element), stop dragging
     if (this.isDraggingHandle && event.buttons === 0) {
@@ -314,7 +315,7 @@ export class PenTool extends BaseTool {
    * Null when not drawing, or while a handle is being dragged out.
    */
   getRubberBand(): { to: Vector2; closing: boolean } | null {
-    const to = this.state.currentWorldPos;
+    const to = this.pointer;
     if (!this.isDrawing || this.isDraggingHandle || this.currentPath.length === 0 || !to) {
       return null;
     }
@@ -613,6 +614,7 @@ export class PenTool extends BaseTool {
     this.isDrawing = false;
     this.isDraggingHandle = false;
     this.previewNode = null;
+    this.pointer = null;
     this.resetState();
   }
 

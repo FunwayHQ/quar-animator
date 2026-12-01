@@ -35,7 +35,6 @@ export class BoneTool extends BaseTool {
 
     this.state.isDragging = true;
     this.startPoint = { ...event.worldPosition };
-    this.state.startWorldPos = { ...event.worldPosition };
     // Each bone finds its own parent (a click on a tip used to leave it set)
     this.chainParentId = null;
 
@@ -82,8 +81,6 @@ export class BoneTool extends BaseTool {
 
   onPointerMove(event: CanvasPointerEvent): void {
     if (!this.state.isDragging || !this.startPoint || !this.previewNode) return;
-
-    this.state.currentWorldPos = { ...event.worldPosition };
 
     const dx = event.worldPosition.x - this.startPoint.x;
     const dy = event.worldPosition.y - this.startPoint.y;

@@ -67,7 +67,6 @@ export class BrushTool extends BaseTool {
     pressureMax: 1.0,
   };
 
-  private isDrawing: boolean = false;
   private previewNode: PathNode | null = null;
 
   // Pipeline state
@@ -108,9 +107,7 @@ export class BrushTool extends BaseTool {
   onPointerDown(event: CanvasPointerEvent): void {
     if (event.button !== 0) return;
 
-    this.isDrawing = true;
     this.state.isDragging = true;
-    this.state.startWorldPos = { ...event.worldPosition };
 
     // Initialize Kalman filter
     const params = smoothingToKalmanParams(this.options.smoothing);
@@ -128,7 +125,7 @@ export class BrushTool extends BaseTool {
   }
 
   onPointerMove(event: CanvasPointerEvent): void {
-    if (!this.isDrawing) return;
+    if (!this.state.isDragging) return;
 
     this.capturePoint(event);
 
@@ -141,7 +138,7 @@ export class BrushTool extends BaseTool {
   }
 
   onPointerUp(event: CanvasPointerEvent): void {
-    if (!this.isDrawing) return;
+    if (!this.state.isDragging) return;
 
     this.capturePoint(event);
     this.finalizeStroke();
@@ -155,13 +152,9 @@ export class BrushTool extends BaseTool {
     if (event.key === 'Escape') this.cancel();
   }
 
-  isBusy(): boolean {
-    return this.isDrawing;
-  }
-
   /** Escape mid-stroke: the stroke goes. */
   cancel(): boolean {
-    if (!this.isDrawing) return false;
+    if (!this.state.isDragging) return false;
     this.cancelStroke();
     return true;
   }
@@ -323,7 +316,6 @@ export class BrushTool extends BaseTool {
   }
 
   private resetBrushState(): void {
-    this.isDrawing = false;
     this.previewNode = null;
     this.kalman = null;
     this.committedCurves = [];
@@ -377,7 +369,7 @@ export class BrushTool extends BaseTool {
   // --------------------------------------------------------------------------
 
   onDeactivate(): void {
-    if (this.isDrawing) {
+    if (this.state.isDragging) {
       this.cancelStroke();
     }
   }

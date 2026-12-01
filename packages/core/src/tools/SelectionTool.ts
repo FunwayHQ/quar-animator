@@ -130,7 +130,6 @@ export class SelectionTool extends BaseTool {
     const worldPos = { ...event.worldPosition };
     const screenPos = { ...event.screenPosition };
     this.startPoint = worldPos;
-    this.state.startWorldPos = worldPos;
 
     // First, check if clicking on a transform handle (if there's a selection)
     // Skip transform handle check on double-click — double-click should enter group/text edit
@@ -282,7 +281,6 @@ export class SelectionTool extends BaseTool {
     if (!this.state.isDragging || !this.startPoint) return;
 
     const worldPos = { ...event.worldPosition };
-    this.state.currentWorldPos = worldPos;
 
     if (this.gesture) {
       // Its undo step comes with its first move (T2.2)

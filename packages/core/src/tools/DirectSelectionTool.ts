@@ -118,7 +118,6 @@ export class DirectSelectionTool extends BaseTool {
     this.endChange();
 
     const worldPos = { ...event.worldPosition };
-    this.state.startWorldPos = worldPos;
     this.dragStartPoint = worldPos;
 
     // Check for double-click on segment (not while Shift/Ctrl/Cmd toggles the selection)
@@ -343,7 +342,6 @@ export class DirectSelectionTool extends BaseTool {
   onPointerMove(event: CanvasPointerEvent): void {
     this.prunePoints();
     const worldPos = { ...event.worldPosition };
-    this.state.currentWorldPos = worldPos;
 
     if (!this.state.isDragging) {
       // Update hover state for cursor feedback

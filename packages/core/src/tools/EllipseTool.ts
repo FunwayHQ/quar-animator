@@ -1,139 +1,46 @@
 /**
  * Ellipse Tool for Quar Animator
- * Creates ellipse/circle shapes by dragging
+ * Draws an ellipse by dragging out its box: Shift for a circle, Alt from the middle.
  */
 
-import type { CanvasPointerEvent, EllipseNode, Vector2 } from '@quar/types';
-import { BaseTool, type ToolContext, TOOL_PREVIEW_ID } from './BaseTool';
+import type { CanvasPointerEvent, EllipseNode, Node, Vector2 } from '@quar/types';
 import { createDefaultTransform } from '../SceneGraph';
+import { DragCreateTool } from './DragCreateTool';
 
-// ============================================================================
-// EllipseTool Class
-// ============================================================================
+interface DragEllipse {
+  cx: number;
+  cy: number;
+  radiusX: number;
+  radiusY: number;
+}
 
-export class EllipseTool extends BaseTool {
+export class EllipseTool extends DragCreateTool<DragEllipse> {
   readonly type = 'ellipse' as const;
-  readonly cursor = 'crosshair';
 
-  private startPoint: Vector2 | null = null;
-  private previewNode: EllipseNode | null = null;
-
-  constructor(context: ToolContext) {
-    super(context);
-  }
-
-  // --------------------------------------------------------------------------
-  // Pointer Events
-  // --------------------------------------------------------------------------
-
-  onPointerDown(event: CanvasPointerEvent): void {
-    // Only handle left mouse button
-    if (event.button !== 0) return;
-
-    this.state.isDragging = true;
-    this.startPoint = { ...event.worldPosition };
-    this.state.startWorldPos = { ...event.worldPosition };
-
-    // Create preview node
-    this.previewNode = {
-      ...this.createEllipseNode(event.worldPosition.x, event.worldPosition.y, 0, 0),
-      id: TOOL_PREVIEW_ID,
-    };
-  }
-
-  onPointerMove(event: CanvasPointerEvent): void {
-    if (!this.state.isDragging || !this.startPoint || !this.previewNode) return;
-
-    this.state.currentWorldPos = { ...event.worldPosition };
-
-    // Calculate ellipse dimensions
-    const ellipse = this.getEllipseFromPoints(
-      this.startPoint,
-      event.worldPosition,
+  protected geometry(start: Vector2, end: Vector2, event: CanvasPointerEvent): DragEllipse {
+    return this.getEllipseFromPoints(
+      start,
+      end,
       this.isConstrained(event),
       this.isFromCenter(event)
     );
-
-    // Update preview node
-    this.previewNode.transform.position = { x: ellipse.cx, y: ellipse.cy };
-    this.previewNode.radiusX = ellipse.radiusX;
-    this.previewNode.radiusY = ellipse.radiusY;
   }
 
-  onPointerUp(event: CanvasPointerEvent): void {
-    if (!this.state.isDragging || !this.startPoint) {
-      this.previewNode = null;
-      this.startPoint = null;
-      this.resetState();
-      return;
-    }
-
-    // Calculate final ellipse dimensions
-    const ellipse = this.getEllipseFromPoints(
-      this.startPoint,
-      event.worldPosition,
-      this.isConstrained(event),
-      this.isFromCenter(event)
-    );
-
-    // Only create if meets minimum size
-    if (
-      ellipse.radiusX >= this.getMinimumSize() / 2 &&
-      ellipse.radiusY >= this.getMinimumSize() / 2
-    ) {
-      const node = this.createEllipseNode(ellipse.cx, ellipse.cy, ellipse.radiusX, ellipse.radiusY);
-
-      // Add to scene graph
-      this.context.onTransformStart?.();
-      this.addDrawnNode(node);
-
-      // Select the new node
-      this.context.setSelectedIds([node.id]);
-
-      // Switch to selection tool
-      this.context.setActiveTool('selection');
-    }
-
-    // Reset state
-    this.previewNode = null;
-    this.startPoint = null;
-    this.resetState();
+  protected extent(ellipse: DragEllipse): { width: number; height: number } {
+    return { width: ellipse.radiusX * 2, height: ellipse.radiusY * 2 };
   }
 
-  // --------------------------------------------------------------------------
-  // Keyboard Events
-  // --------------------------------------------------------------------------
-
-  onKeyDown(event: KeyboardEvent): void {
-    if (event.key === 'Escape') this.cancel();
+  protected createNode(e: DragEllipse): EllipseNode {
+    return this.createEllipseNode(e.cx, e.cy, e.radiusX, e.radiusY);
   }
 
-  /** Escape mid-drag: nothing is drawn. */
-  cancel(): boolean {
-    if (!this.state.isDragging) return false;
-    this.previewNode = null;
-    this.startPoint = null;
-    this.resetState();
-    return true;
+  protected fitPreview(preview: Node | null, e: DragEllipse): Node | null {
+    if (preview?.type !== 'ellipse') return preview;
+    preview.transform.position = { x: e.cx, y: e.cy };
+    preview.radiusX = e.radiusX;
+    preview.radiusY = e.radiusY;
+    return preview;
   }
-
-  onDeactivate(): void {
-    this.previewNode = null;
-    this.startPoint = null;
-    this.resetState();
-  }
-
-  // --------------------------------------------------------------------------
-  // Preview
-  // --------------------------------------------------------------------------
-
-  getPreviewNode(): EllipseNode | null {
-    return this.previewNode;
-  }
-
-  // --------------------------------------------------------------------------
-  // Private Methods
-  // --------------------------------------------------------------------------
 
   private getEllipseFromPoints(
     start: Vector2,

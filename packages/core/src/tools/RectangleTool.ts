@@ -1,144 +1,47 @@
 /**
  * Rectangle Tool for Quar Animator
- * Creates rectangle shapes by dragging
+ * Draws a rectangle by dragging out its box: Shift for a square, Alt from the middle.
  */
 
-import type { CanvasPointerEvent, RectangleNode, Vector2 } from '@quar/types';
-import { BaseTool, type ToolContext, TOOL_PREVIEW_ID } from './BaseTool';
+import type { CanvasPointerEvent, Node, RectangleNode, Vector2 } from '@quar/types';
 import { createDefaultTransform } from '../SceneGraph';
+import { DragCreateTool } from './DragCreateTool';
 
-// ============================================================================
-// RectangleTool Class
-// ============================================================================
+/** A box on the page: its bottom left corner (Y up) and size. */
+export interface DragRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
-export class RectangleTool extends BaseTool {
+export class RectangleTool extends DragCreateTool<DragRect> {
   readonly type = 'rectangle' as const;
-  readonly cursor = 'crosshair';
 
-  private startPoint: Vector2 | null = null;
-  private previewNode: RectangleNode | null = null;
-
-  constructor(context: ToolContext) {
-    super(context);
+  protected geometry(start: Vector2, end: Vector2, event: CanvasPointerEvent): DragRect {
+    return this.getRectFromPoints(start, end, this.isConstrained(event), this.isFromCenter(event));
   }
 
-  // --------------------------------------------------------------------------
-  // Pointer Events
-  // --------------------------------------------------------------------------
-
-  onPointerDown(event: CanvasPointerEvent): void {
-    // Only handle left mouse button
-    if (event.button !== 0) return;
-
-    this.state.isDragging = true;
-    this.startPoint = { ...event.worldPosition };
-    this.state.startWorldPos = { ...event.worldPosition };
-
-    // Create preview node
-    this.previewNode = {
-      ...this.createRectangleNode(event.worldPosition.x, event.worldPosition.y, 0, 0),
-      id: TOOL_PREVIEW_ID,
-    };
+  protected extent(rect: DragRect): { width: number; height: number } {
+    return rect;
   }
 
-  onPointerMove(event: CanvasPointerEvent): void {
-    if (!this.state.isDragging || !this.startPoint || !this.previewNode) return;
-
-    this.state.currentWorldPos = { ...event.worldPosition };
-
-    // Calculate rectangle dimensions
-    const rect = this.getRectFromPoints(
-      this.startPoint,
-      event.worldPosition,
-      this.isConstrained(event),
-      this.isFromCenter(event)
+  protected createNode(rect: DragRect): RectangleNode {
+    return this.createRectangleNode(
+      rect.x + rect.width / 2,
+      rect.y + rect.height / 2,
+      rect.width,
+      rect.height
     );
-
-    // Update preview node
-    this.previewNode.transform.position = {
-      x: rect.x + rect.width / 2,
-      y: rect.y + rect.height / 2,
-    };
-    this.previewNode.width = rect.width;
-    this.previewNode.height = rect.height;
   }
 
-  onPointerUp(event: CanvasPointerEvent): void {
-    if (!this.state.isDragging || !this.startPoint) {
-      this.previewNode = null;
-      this.startPoint = null;
-      this.resetState();
-      return;
-    }
-
-    // Calculate final rectangle dimensions
-    const rect = this.getRectFromPoints(
-      this.startPoint,
-      event.worldPosition,
-      this.isConstrained(event),
-      this.isFromCenter(event)
-    );
-
-    // Only create if meets minimum size
-    if (rect.width >= this.getMinimumSize() && rect.height >= this.getMinimumSize()) {
-      const node = this.createRectangleNode(
-        rect.x + rect.width / 2,
-        rect.y + rect.height / 2,
-        rect.width,
-        rect.height
-      );
-
-      // Add to scene graph
-      this.context.onTransformStart?.();
-      this.addDrawnNode(node);
-
-      // Select the new node
-      this.context.setSelectedIds([node.id]);
-
-      // Switch to selection tool
-      this.context.setActiveTool('selection');
-    }
-
-    // Reset state
-    this.previewNode = null;
-    this.startPoint = null;
-    this.resetState();
+  protected fitPreview(preview: Node | null, rect: DragRect): Node | null {
+    if (preview?.type !== 'rectangle') return preview;
+    preview.transform.position = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    preview.width = rect.width;
+    preview.height = rect.height;
+    return preview;
   }
-
-  // --------------------------------------------------------------------------
-  // Keyboard Events
-  // --------------------------------------------------------------------------
-
-  onKeyDown(event: KeyboardEvent): void {
-    if (event.key === 'Escape') this.cancel();
-  }
-
-  /** Escape mid-drag: nothing is drawn. */
-  cancel(): boolean {
-    if (!this.state.isDragging) return false;
-    this.previewNode = null;
-    this.startPoint = null;
-    this.resetState();
-    return true;
-  }
-
-  onDeactivate(): void {
-    this.previewNode = null;
-    this.startPoint = null;
-    this.resetState();
-  }
-
-  // --------------------------------------------------------------------------
-  // Preview
-  // --------------------------------------------------------------------------
-
-  getPreviewNode(): RectangleNode | null {
-    return this.previewNode;
-  }
-
-  // --------------------------------------------------------------------------
-  // Private Methods
-  // --------------------------------------------------------------------------
 
   private createRectangleNode(
     cx: number,

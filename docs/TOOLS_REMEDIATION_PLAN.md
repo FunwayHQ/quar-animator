@@ -231,7 +231,7 @@ _Every drag gets one owner from press to release: it ends cleanly however the po
   - **Test:** a 200-point drag makes one `updateNode` per node per move.
   - **Files:** `DirectSelectionTool.ts` → `tools/direct/*`
 
-- [ ] **T2.7 — One drag-to-create base** [D22, D25, D9] · M · risk medium
+- [x] **T2.7 — One drag-to-create base** [D22, D25, D9] · M · risk medium
   - **Approach:** Rectangle, Ellipse, Polygon/Star and Artboard (and the Text tool's drag box) on a `DragCreateTool`.
     - Geometry comes from (start, end, modifiers); hooks for preview, large-enough (in screen pixels, fixing D9) and finish (the Artboard adopts layers in its finish).
     - Dead state is removed (`isActive`, the unread world positions, `isDrawing`/`isErasing`), and the Star tool reports `'star'`.
@@ -539,3 +539,27 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - `onDeactivate` cancels a live drag, as T2.5 made Selection's do;
   - the rest of P18 waits: the shared path hit-tester is T3.4, and the overlay's copied helpers, `getNodeWorldMatrix`, and `hitTestNode` missing symbol instances and videos remain. The rest of P17 (`skinPose` uncached, `pointFrames` per hit test) is T3.4 and T4.4.
 - Guide: unchanged. Nothing the user sees changed.
+- 2026-12-01: T2.7. One drag-to-create base, `tools/DragCreateTool.ts`. Rectangle, Ellipse, Polygon/Star, Artboard and Text are built on it; the six files went from 1013 lines to 752.
+  - The base owns the press, the drag, Escape, leaving the tool and the release.
+  - A tool gives:
+    - `geometry(start, end, event)`, from the press, the pointer and the modifiers;
+    - `extent`, the size on the page;
+    - `createNode`;
+    - `fitPreview`, which changes the preview in place, so `strokeAt` and `generateId` aren't called on each move.
+  - Hooks with defaults:
+    - `beginPreview`: the layer with the preview id. Text has none until it's a drag;
+    - `largeEnough`: Text always draws, since a click makes auto-width text;
+    - `place`: `addDrawnNode`. The Artboard adds itself on the page and adopts the layers it's drawn around;
+    - `finish`: pick the layer and switch to Selection. Text opens for typing and stays.
+- D9: the smallest drag that draws is 3 screen pixels either way (`MIN_DRAG_PX`). Before it was 1 world unit.
+  - At 25%, 2 px of jitter draws nothing and the tool stays. At 800%, 6 px draws a shape under one unit.
+  - A polygon or star needs a 3 px box, so a radius of 1.5 px; before, a radius of 1 unit.
+  - The Text tool keeps its own 4 px click-or-box threshold.
+- D25:
+  - `ToolState` is just `{ isDragging }`. `isActive` was never set, and `startWorldPos` was never read;
+  - the Pen keeps its own `pointer` for the rubber band, the only reader of `currentWorldPos`;
+  - the Brush's `isDrawing` and the Eraser's `isErasing` were `isDragging` under other names. They're gone, with the two `isBusy` overrides;
+  - the Star tool says it's `'star'`: `PolygonTool(context, star)` and a `type` getter on its mode;
+  - `BaseTool.getMinimumSize` is gone.
+- Tests: `DragCreateTool.test.ts`, for each of the five shape tools at 25%, 800% and 100%, plus the Star tool's type. The tools' own tests pass unchanged.
+- Guide: shapes.md and artboards.md (a drag under 3 pixels draws nothing).

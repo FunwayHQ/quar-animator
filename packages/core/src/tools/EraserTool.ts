@@ -59,7 +59,6 @@ export class EraserTool extends BaseTool {
     mode: 'stroke',
   };
 
-  private isErasing: boolean = false;
   private undoPushed: boolean = false;
 
   /** Accumulated world-space positions for the stroke outline (stroke mode) */
@@ -99,10 +98,8 @@ export class EraserTool extends BaseTool {
   onPointerDown(event: CanvasPointerEvent): void {
     if (event.button !== 0) return;
 
-    this.isErasing = true;
     this.undoPushed = false;
     this.state.isDragging = true;
-    this.state.startWorldPos = { ...event.worldPosition };
 
     if (this.options.mode === 'stroke') {
       this.strokePoints = [{ ...event.worldPosition }];
@@ -112,7 +109,7 @@ export class EraserTool extends BaseTool {
   }
 
   onPointerMove(event: CanvasPointerEvent): void {
-    if (!this.isErasing) return;
+    if (!this.state.isDragging) return;
 
     if (this.options.mode === 'stroke') {
       const minDist = Math.max(
@@ -129,13 +126,12 @@ export class EraserTool extends BaseTool {
   }
 
   onPointerUp(_event: CanvasPointerEvent): void {
-    if (!this.isErasing) return;
+    if (!this.state.isDragging) return;
 
     if (this.options.mode === 'stroke') {
       this.finalizeStrokeErase();
     }
 
-    this.isErasing = false;
     this.strokePoints = [];
     this.undoPushed = false;
     this.resetState();
@@ -160,7 +156,11 @@ export class EraserTool extends BaseTool {
   // --------------------------------------------------------------------------
 
   getPreviewNode(): PathNode | null {
-    if (this.options.mode !== 'stroke' || !this.isErasing || this.strokePoints.length === 0) {
+    if (
+      this.options.mode !== 'stroke' ||
+      !this.state.isDragging ||
+      this.strokePoints.length === 0
+    ) {
       return null;
     }
 
@@ -531,16 +531,11 @@ export class EraserTool extends BaseTool {
   // --------------------------------------------------------------------------
 
   onDeactivate(): void {
-    if (this.isErasing) {
-      this.isErasing = false;
+    if (this.state.isDragging) {
       this.strokePoints = [];
       this.undoPushed = false;
       this.resetState();
     }
-  }
-
-  isBusy(): boolean {
-    return this.isErasing;
   }
 
   /**
@@ -548,7 +543,7 @@ export class EraserTool extends BaseTool {
    * already erased come back, with their keyframes, by the app's revert.
    */
   cancel(): boolean {
-    if (!this.isErasing) return false;
+    if (!this.state.isDragging) return false;
     if (this.undoPushed) this.context.revertChange?.();
     this.onDeactivate();
     return true;

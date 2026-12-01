@@ -130,10 +130,8 @@ export interface ToolContext {
 }
 
 export interface ToolState {
-  isActive: boolean;
+  /** A press is held: a drag, a stroke (isBusy, by default). */
   isDragging: boolean;
-  startWorldPos: Vector2 | null;
-  currentWorldPos: Vector2 | null;
 }
 
 // ============================================================================
@@ -151,12 +149,7 @@ export abstract class BaseTool {
   protected context: ToolContext;
 
   /** Current tool state */
-  protected state: ToolState = {
-    isActive: false,
-    isDragging: false,
-    startWorldPos: null,
-    currentWorldPos: null,
-  };
+  protected state: ToolState = { isDragging: false };
 
   constructor(context: ToolContext) {
     this.context = context;
@@ -376,16 +369,6 @@ export abstract class BaseTool {
   }
 
   /**
-   * Get minimum size for shape creation
-   */
-  protected getMinimumSize(): number {
-    return 1; // 1 world unit minimum
-  }
-
-  /**
-   * Reset tool state
-   */
-  /**
    * Add a layer the tool drew: into the topmost artboard it's drawn on (its
    * position on the artboard), keeping its place on screen, as a layer drawn
    * on a frame goes into it — else on the page, on top.
@@ -405,12 +388,7 @@ export abstract class BaseTool {
   }
 
   protected resetState(): void {
-    this.state = {
-      isActive: false,
-      isDragging: false,
-      startWorldPos: null,
-      currentWorldPos: null,
-    };
+    this.state = { isDragging: false };
   }
 }
 

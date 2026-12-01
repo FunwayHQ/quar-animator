@@ -5,9 +5,10 @@
  * new text opens for inline editing.
  */
 
-import type { CanvasPointerEvent, RectangleNode, TextNode, Vector2 } from '@quar/types';
-import { BaseTool } from './BaseTool';
+import type { Node, RectangleNode, TextNode, Vector2 } from '@quar/types';
 import { getTextLocalBounds } from '../font/textPlacement';
+import { DragCreateTool } from './DragCreateTool';
+import type { DragRect } from './RectangleTool';
 
 /** Drags shorter than this many screen pixels are clicks. */
 const DRAG_THRESHOLD_PX = 4;
@@ -15,77 +16,46 @@ const DRAG_THRESHOLD_PX = 4;
 const DEFAULT_FONT_SIZE = 24;
 const DEFAULT_LINE_HEIGHT = 1.2;
 
-export class TextTool extends BaseTool {
+interface TextDrag {
+  /** Where it was pressed: a click's text starts there. */
+  start: Vector2;
+  /** The box dragged out. */
+  rect: DragRect;
+}
+
+export class TextTool extends DragCreateTool<TextDrag> {
   readonly type = 'text' as const;
-  readonly cursor = 'crosshair';
 
-  private startPoint: Vector2 | null = null;
-  /** Outline of the box being dragged out. */
-  private previewNode: RectangleNode | null = null;
-
-  onPointerDown(event: CanvasPointerEvent): void {
-    if (event.button !== 0) return;
-
-    this.state.isDragging = true;
-    this.startPoint = { ...event.worldPosition };
-    this.state.startWorldPos = { ...event.worldPosition };
-    this.previewNode = null;
+  protected geometry(start: Vector2, end: Vector2): TextDrag {
+    return { start, rect: this.getRectFromPoints(start, end, false, false) };
   }
 
-  onPointerMove(event: CanvasPointerEvent): void {
-    if (!this.state.isDragging || !this.startPoint) return;
-
-    this.state.currentWorldPos = { ...event.worldPosition };
-    const rect = this.getRectFromPoints(this.startPoint, event.worldPosition, false, false);
-    this.previewNode = this.isDrag(rect) ? this.createBoxOutline(rect) : null;
+  protected extent({ rect }: TextDrag): { width: number; height: number } {
+    return rect;
   }
 
-  onPointerUp(event: CanvasPointerEvent): void {
-    if (!this.state.isDragging || !this.startPoint) {
-      this.reset();
-      return;
-    }
-
-    const rect = this.getRectFromPoints(this.startPoint, event.worldPosition, false, false);
-    const node = this.isDrag(rect)
-      ? this.createFixedText(rect)
-      : this.createAutoWidthText(this.startPoint);
-
-    // Add to scene graph
-    this.context.onTransformStart?.();
-    this.addDrawnNode(node);
-    this.context.setSelectedIds([node.id]);
-
-    // Trigger inline text editing: its words go into the step just pushed
-    this.context.onEnterTextEdit?.(node.id, true);
-
-    // Stay on the text tool — don't switch to selection
-    this.reset();
-  }
-
-  onKeyDown(event: KeyboardEvent): void {
-    if (event.key === 'Escape') this.cancel();
-  }
-
-  /** Escape while dragging out a box: no text is made. */
-  cancel(): boolean {
-    if (!this.state.isDragging) return false;
-    this.reset();
+  /** A click makes text too (auto width), so any press does. */
+  protected largeEnough(): boolean {
     return true;
   }
 
-  onDeactivate(): void {
-    this.reset();
+  protected createNode({ start, rect }: TextDrag): TextNode {
+    return this.isDrag(rect) ? this.createFixedText(rect) : this.createAutoWidthText(start);
   }
 
-  getPreviewNode(): RectangleNode | null {
-    return this.previewNode;
+  /** No preview until it's a drag; then the outline of the box. */
+  protected beginPreview(): Node | null {
+    return null;
   }
 
-  private reset(): void {
-    this.previewNode = null;
-    this.startPoint = null;
-    this.resetState();
+  protected fitPreview(_preview: Node | null, { rect }: TextDrag): Node | null {
+    return this.isDrag(rect) ? this.createBoxOutline(rect) : null;
+  }
+
+  /** It's picked and opens for typing, its words going into the step just made; the tool stays. */
+  protected finish(node: Node): void {
+    this.context.setSelectedIds([node.id]);
+    this.context.onEnterTextEdit?.(node.id, true);
   }
 
   /** Whether the pointer moved far enough, on screen, to draw a box. */

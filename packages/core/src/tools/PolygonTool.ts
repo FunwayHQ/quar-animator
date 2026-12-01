@@ -1,11 +1,13 @@
 /**
  * Polygon Tool for Quar Animator
- * Creates regular polygons and star shapes by dragging
+ * Draws a regular polygon, or a star, by dragging: inscribed in the box
+ * dragged out, or (Alt) from the middle
  */
 
-import type { CanvasPointerEvent, PolygonNode, Vector2 } from '@quar/types';
-import { BaseTool, type ToolContext, TOOL_PREVIEW_ID } from './BaseTool';
+import type { CanvasPointerEvent, Node, PolygonNode, Vector2 } from '@quar/types';
+import type { ToolContext } from './BaseTool';
 import { createDefaultTransform } from '../SceneGraph';
+import { DragCreateTool } from './DragCreateTool';
 
 // ============================================================================
 // Types
@@ -20,17 +22,18 @@ export interface PolygonToolOptions {
   isStarMode: boolean;
 }
 
+interface DragPolygon {
+  cx: number;
+  cy: number;
+  radius: number;
+}
+
 // ============================================================================
 // PolygonTool Class
 // ============================================================================
 
-export class PolygonTool extends BaseTool {
-  readonly type = 'polygon' as const;
-  readonly cursor = 'crosshair';
-
-  private startPoint: Vector2 | null = null;
-  private previewNode: PolygonNode | null = null;
-
+/** The Polygon tool, and (made with `star`) the Star tool, which says it's 'star'. */
+export class PolygonTool extends DragCreateTool<DragPolygon> {
   /** Tool options for polygon configuration */
   private options: PolygonToolOptions = {
     sides: 5,
@@ -38,8 +41,14 @@ export class PolygonTool extends BaseTool {
     isStarMode: false,
   };
 
-  constructor(context: ToolContext) {
+  constructor(context: ToolContext, star = false) {
     super(context);
+    this.options.isStarMode = star;
+  }
+
+  /** 'star' while it draws stars (D25: the Star tool said it was the Polygon tool). */
+  get type(): 'polygon' | 'star' {
+    return this.options.isStarMode ? 'star' : 'polygon';
   }
 
   // --------------------------------------------------------------------------
@@ -90,114 +99,30 @@ export class PolygonTool extends BaseTool {
   }
 
   // --------------------------------------------------------------------------
-  // Pointer Events
+  // Drawing
   // --------------------------------------------------------------------------
 
-  onPointerDown(event: CanvasPointerEvent): void {
-    // Only handle left mouse button
-    if (event.button !== 0) return;
-
-    this.state.isDragging = true;
-    this.startPoint = { ...event.worldPosition };
-    this.state.startWorldPos = { ...event.worldPosition };
-
-    // Create preview node
-    this.previewNode = {
-      ...this.createPolygonNode(event.worldPosition.x, event.worldPosition.y, 0),
-      id: TOOL_PREVIEW_ID,
-    };
+  protected geometry(start: Vector2, end: Vector2, event: CanvasPointerEvent): DragPolygon {
+    return this.getPolygonFromPoints(start, end, this.isFromCenter(event));
   }
 
-  onPointerMove(event: CanvasPointerEvent): void {
-    if (!this.state.isDragging || !this.startPoint || !this.previewNode) return;
+  protected extent(polygon: DragPolygon): { width: number; height: number } {
+    return { width: polygon.radius * 2, height: polygon.radius * 2 };
+  }
 
-    this.state.currentWorldPos = { ...event.worldPosition };
+  protected createNode(polygon: DragPolygon): PolygonNode {
+    return this.createPolygonNode(polygon.cx, polygon.cy, polygon.radius);
+  }
 
-    // Calculate polygon dimensions
-    const polygon = this.getPolygonFromPoints(
-      this.startPoint,
-      event.worldPosition,
-      this.isFromCenter(event)
-    );
-
-    // Update preview node
-    this.previewNode.transform.position = { x: polygon.cx, y: polygon.cy };
-    this.previewNode.radius = polygon.radius;
+  protected fitPreview(preview: Node | null, polygon: DragPolygon): Node | null {
+    if (preview?.type !== 'polygon') return preview;
+    preview.transform.position = { x: polygon.cx, y: polygon.cy };
+    preview.radius = polygon.radius;
     if (this.options.isStarMode) {
-      this.previewNode.innerRadius = polygon.radius * this.options.innerRadiusRatio;
+      preview.innerRadius = polygon.radius * this.options.innerRadiusRatio;
     }
+    return preview;
   }
-
-  onPointerUp(event: CanvasPointerEvent): void {
-    if (!this.state.isDragging || !this.startPoint) {
-      this.previewNode = null;
-      this.startPoint = null;
-      this.resetState();
-      return;
-    }
-
-    // Calculate final polygon dimensions
-    const polygon = this.getPolygonFromPoints(
-      this.startPoint,
-      event.worldPosition,
-      this.isFromCenter(event)
-    );
-
-    // Only create if meets minimum size
-    if (polygon.radius >= this.getMinimumSize()) {
-      const node = this.createPolygonNode(polygon.cx, polygon.cy, polygon.radius);
-
-      // Add to scene graph
-      this.context.onTransformStart?.();
-      this.addDrawnNode(node);
-
-      // Select the new node
-      this.context.setSelectedIds([node.id]);
-
-      // Switch to selection tool
-      this.context.setActiveTool('selection');
-    }
-
-    // Reset state
-    this.previewNode = null;
-    this.startPoint = null;
-    this.resetState();
-  }
-
-  // --------------------------------------------------------------------------
-  // Keyboard Events
-  // --------------------------------------------------------------------------
-
-  onKeyDown(event: KeyboardEvent): void {
-    if (event.key === 'Escape') this.cancel();
-  }
-
-  /** Escape mid-drag: nothing is drawn. */
-  cancel(): boolean {
-    if (!this.state.isDragging) return false;
-    this.previewNode = null;
-    this.startPoint = null;
-    this.resetState();
-    return true;
-  }
-
-  onDeactivate(): void {
-    this.previewNode = null;
-    this.startPoint = null;
-    this.resetState();
-  }
-
-  // --------------------------------------------------------------------------
-  // Preview
-  // --------------------------------------------------------------------------
-
-  getPreviewNode(): PolygonNode | null {
-    return this.previewNode;
-  }
-
-  // --------------------------------------------------------------------------
-  // Private Methods
-  // --------------------------------------------------------------------------
 
   /**
    * Calculate polygon center and radius from two points

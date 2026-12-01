@@ -3,6 +3,7 @@
  */
 
 export * from './BaseTool';
+export * from './DragCreateTool';
 export * from './SelectionTool';
 export { resizeKeyedProperties } from './selection/resizeAdapters';
 export * from './DirectSelectionTool';

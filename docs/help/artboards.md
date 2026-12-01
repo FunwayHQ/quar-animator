@@ -12,7 +12,8 @@ slide. The tutorials put each lesson on an artboard.
 
 1. Press [[F]] for the Artboard tool (or click it in the toolbar, after Text).
 2. Drag on the canvas. Hold [[Shift]] for a square, [[Alt]] to draw out from
-   the middle; [[Esc]] before you let go gives up.
+   the middle; [[Esc]] before you let go gives up, and so does a drag under
+   3 pixels across on screen.
 3. Let go. The artboard, called Artboard and white, is selected, and the editor
    is back on the Selection tool.
 
