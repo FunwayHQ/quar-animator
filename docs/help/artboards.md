@@ -31,7 +31,8 @@ artboard, so you can work on them without moving the frame.
 
 - **Move it:** drag its label. Its layers move with it.
 - **Resize it:** drag its handles, or type its **Position** and **Size** in
-  the Properties panel's Transform section. Unlike a shape, it doesn't turn:
+  the Properties panel's Transform section. Its layers stay where they are on
+  the page, and so does their animation. Unlike a shape, it doesn't turn:
   dragging outside a corner does nothing, and it has no **Rotation** field.
 - **Rename it:** double-click its row in the Layers panel. The label shows the
   new name.

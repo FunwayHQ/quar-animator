@@ -28,6 +28,7 @@ import type {
   Node,
   PathNode,
   ImageNode,
+  Matrix3,
   PathPoint,
   Rect,
   ToolType,
@@ -499,6 +500,10 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
         const { timeline } = useEditorStore.getState();
         const next = tracksAfterErase(timeline, cuts);
         if (next !== timeline) useEditorStore.setState({ timeline: next, isDirty: true });
+      },
+      // A layer kept in place as its artboard's middle moved: its keyframes follow
+      reexpressPlacement: (nodeId: string, m: Matrix3) => {
+        useEditorStore.getState().reexpressPlacement(sceneGraphRef.current, nodeId, m);
       },
       getSnapToGrid,
       getGridSize,

@@ -11,6 +11,7 @@ import type {
   SymbolDefinition,
   PathNode,
   Vector2,
+  Matrix3,
 } from '@quar/types';
 import {
   BaseTool,
@@ -55,6 +56,7 @@ export interface ToolManagerOptions {
   onTransformComplete?: (nodeIds: Set<string>, type: TransformType) => void;
   onPathPointsChange?: (nodeId: string, before: PathNode, change: PathPointsChange) => void;
   onErase?: (cuts: ErasedLayer[]) => void;
+  reexpressPlacement?: (nodeId: string, m: Matrix3) => void;
   strokeAt?: (point: Vector2) => Stroke;
   getSnapToGrid?: () => boolean;
   getGridSize?: () => number;
@@ -281,6 +283,7 @@ export class ToolManager {
       onTransformComplete: options.onTransformComplete,
       onPathPointsChange: options.onPathPointsChange,
       onErase: options.onErase,
+      reexpressPlacement: options.reexpressPlacement,
       strokeAt: options.strokeAt,
       getSnapToGrid: options.getSnapToGrid,
       getGridSize: options.getGridSize,

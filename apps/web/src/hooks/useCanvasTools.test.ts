@@ -532,6 +532,89 @@ describe('useCanvasTools', () => {
     });
   });
 
+  describe('resizing an artboard by a side', () => {
+    it('keeps an animated layer on it where it plays, in one undo step', () => {
+      useEditorStore.getState().resetProject();
+      useEditorStore.getState().clearHistory();
+      useEditorStore.setState({ selectedNodeIds: new Set(['board']), currentFrame: 0 });
+      sceneGraph.addNode({
+        id: 'board',
+        name: 'Board',
+        type: 'artboard',
+        parent: null,
+        children: [],
+        transform: {
+          position: { x: 0, y: 0 },
+          rotation: 0,
+          scale: { x: 1, y: 1 },
+          anchor: { x: 0.5, y: 0.5 },
+          skew: { x: 0, y: 0 },
+        },
+        visible: true,
+        locked: false,
+        opacity: 1,
+        blendMode: 'normal',
+        width: 200,
+        height: 100,
+        fills: [],
+        clipContent: true,
+      });
+      sceneGraph.addNode(
+        {
+          id: 'ball',
+          name: 'Ball',
+          type: 'ellipse',
+          parent: null,
+          children: [],
+          transform: {
+            position: { x: 60, y: 20 },
+            rotation: 0,
+            scale: { x: 1, y: 1 },
+            anchor: { x: 0.5, y: 0.5 },
+            skew: { x: 0, y: 0 },
+          },
+          visible: true,
+          locked: false,
+          opacity: 1,
+          blendMode: 'normal',
+          radiusX: 10,
+          radiusY: 10,
+          fills: [],
+          strokes: [],
+        },
+        'board'
+      );
+      // The ball slides from x 60 to 90 on the board
+      const timeline = createTimeline();
+      const x = createTrack<number>('ball', 'transform.position.x');
+      x.keyframes = [createKeyframe(0, 60), createKeyframe(10, 90)];
+      timeline.tracks = [x];
+      useEditorStore.setState({ timeline });
+      const { result } = renderHook(() => useCanvasTools({ camera, sceneGraph }));
+
+      // The board's right side, from x 100 out to 200: its middle moves 50 right
+      const at = (x: number, y: number) => [camera.worldToScreen({ x, y }), { x, y }] as const;
+      act(() => result.current.handlePointerDown(...at(100, 0), createMockPointerEvent()));
+      act(() => result.current.handlePointerMove(...at(200, 0), createMockPointerEvent()));
+      act(() => result.current.handlePointerUp(...at(200, 0), createMockPointerEvent()));
+
+      // The ball is where it was, and slides along the same stretch of page
+      expect(sceneGraph.getWorldPosition('ball').x).toBeCloseTo(60, 6);
+      const keyed = () =>
+        useEditorStore
+          .getState()
+          .timeline.tracks.find((t) => t.nodeId === 'ball' && t.property === 'transform.position.x')
+          ?.keyframes.map((kf) => kf.value as number);
+      expect(keyed()).toEqual([10, 40]);
+
+      // One undo puts the board, the ball and its keyframes back
+      act(() => useEditorStore.getState().undo(sceneGraph));
+      expect((sceneGraph.getNode('board') as { width: number }).width).toBe(200);
+      expect(sceneGraph.getNode('ball')!.transform.position.x).toBe(60);
+      expect(keyed()).toEqual([60, 90]);
+    });
+  });
+
   describe('resizing a video layer', () => {
     it('keys its size, as a picture’s, when auto-keyframe is on', () => {
       useEditorStore.setState({

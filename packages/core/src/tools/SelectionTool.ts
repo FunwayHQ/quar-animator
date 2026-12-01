@@ -101,6 +101,12 @@ interface ResizeState {
   /** Display rotation (degrees) of a single rotated node, so the drag delta can
    * be mapped into the node's own axes. 0 for multi-selection / unrotated. */
   rotation: number;
+  /**
+   * Each resized artboard's world transform as the drag began, with its
+   * direct layers' positions then: they're placed from its middle, which
+   * moves, so they're shifted back to stay where they are.
+   */
+  artboards: Map<string, { world: Matrix3; children: Map<string, Vector2> }>;
 }
 
 interface RotationState {
@@ -265,13 +271,13 @@ export class SelectionTool extends BaseTool {
           this.mode = 'resizing';
           this.state.isDragging = true;
           this.dragMoved = false;
+          const resized = new Set(this.movableSelectionIds(selectedIds));
           this.resizeState = {
             handle: hitHandle,
             initialBounds: bounds,
-            initialNodeStates: this.captureNodeStates(
-              new Set(this.movableSelectionIds(selectedIds))
-            ),
+            initialNodeStates: this.captureNodeStates(resized),
             rotation,
+            artboards: this.captureArtboardContent(resized),
           };
           return;
         }
@@ -453,7 +459,10 @@ export class SelectionTool extends BaseTool {
       this.autoReparentAfterMove(selectedIds);
     } else if (this.mode === 'resizing') {
       // Resize completed - only fire completion if an actual drag occurred
-      if (this.dragMoved) this.context.onTransformComplete?.(selectedIds, 'resize');
+      if (this.dragMoved) {
+        this.finishArtboardContent();
+        this.context.onTransformComplete?.(selectedIds, 'resize');
+      }
       this.resizeState = null;
     } else if (this.mode === 'rotating') {
       // Rotation completed - only fire completion if an actual drag occurred.
@@ -573,6 +582,10 @@ export class SelectionTool extends BaseTool {
             if (initialState.radius !== undefined) updates.radius = initialState.radius;
 
             this.context.sceneGraph.updateNode(id, updates as Partial<Node>);
+          }
+          // And what's on a resized artboard
+          for (const { children } of this.resizeState.artboards.values()) {
+            this.placeLayers(children, null);
           }
           this.resizeState = null;
           this.mode = 'idle';
@@ -1523,6 +1536,77 @@ export class SelectionTool extends BaseTool {
           height: newHeight,
         });
       }
+    }
+
+    // What's on a resized artboard stays where it is
+    for (const [id, { world, children }] of this.resizeState.artboards) {
+      this.placeLayers(children, this.artboardShift(id, world));
+    }
+  }
+
+  /** The direct layers of the artboards among `ids`, where they are now. */
+  private captureArtboardContent(
+    ids: Set<string>
+  ): Map<string, { world: Matrix3; children: Map<string, Vector2> }> {
+    const sg = this.context.sceneGraph;
+    const artboards = new Map<string, { world: Matrix3; children: Map<string, Vector2> }>();
+    for (const id of ids) {
+      const node = sg.getNode(id);
+      if (node?.type !== 'artboard' || node.children.length === 0) continue;
+      const children = new Map<string, Vector2>();
+      for (const childId of node.children) {
+        const child = sg.getNode(childId);
+        if (child) children.set(childId, { ...child.transform.position });
+      }
+      artboards.set(id, { world: sg.getWorldTransform(id), children });
+    }
+    return artboards;
+  }
+
+  /**
+   * Old artboard space → new, for an artboard whose world transform was
+   * `world`: a layer at p stays put at m·p. Null when it hasn't moved.
+   */
+  private artboardShift(id: string, world: Matrix3): Matrix3 | null {
+    const toNew = mat3.invert(this.context.sceneGraph.getWorldTransform(id));
+    if (!toNew) return null;
+    const m = mat3.multiply(toNew, world);
+    const moved =
+      Math.abs(m.a - 1) > 1e-12 ||
+      Math.abs(m.b) > 1e-12 ||
+      Math.abs(m.c) > 1e-12 ||
+      Math.abs(m.d - 1) > 1e-12 ||
+      Math.abs(m.tx) > 1e-9 ||
+      Math.abs(m.ty) > 1e-9;
+    return moved ? m : null;
+  }
+
+  /** Layers at their `start` positions, moved by `m` (none: as they were). */
+  private placeLayers(start: Map<string, Vector2>, m: Matrix3 | null): void {
+    const sg = this.context.sceneGraph;
+    for (const [id, position] of start) {
+      const node = sg.getNode(id);
+      if (!node) continue;
+      const placed = m ? mat3.transformPoint(m, position) : position;
+      if (placed.x === node.transform.position.x && placed.y === node.transform.position.y)
+        continue;
+      sg.updateNode(id, { transform: { ...node.transform, position: { ...placed } } });
+    }
+  }
+
+  /**
+   * At the end of a resize, an artboard's layers' shift goes to the app,
+   * which re-expresses their animation too (without it, the shifted
+   * positions stay as they are).
+   */
+  private finishArtboardContent(): void {
+    const reexpress = this.context.reexpressPlacement;
+    if (!this.resizeState || !reexpress) return;
+    for (const [id, { world, children }] of this.resizeState.artboards) {
+      const m = this.artboardShift(id, world);
+      if (!m) continue;
+      this.placeLayers(children, null);
+      for (const childId of children.keys()) reexpress(childId, m);
     }
   }
 

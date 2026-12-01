@@ -1056,6 +1056,17 @@ export interface EditorStore
     parentId: string | null,
     index?: number
   ) => void;
+  /**
+   * A layer's place in its parent's space changes by `m` while it stays
+   * where it is on screen: its transform, keyframes, Animation Sequence rest
+   * pose and binding re-expressed by `m` (a change of parent, an artboard
+   * resized by a side).
+   */
+  reexpressPlacement: (
+    sceneGraph: SceneGraphLike,
+    id: string,
+    m: import('@quar/types').Matrix3
+  ) => void;
   /** Reverse the selected paths' direction (keyframes follow); undoable. */
   reverseSelectedPaths: (sceneGraph: SceneGraphLike) => void;
   /**
@@ -2828,8 +2839,12 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     // Its videos' sounds go onto the timeline they now play on
     const followed = withLinkedSoundsFollowing(sceneGraph, get().timeline, [id]);
     if (followed !== get().timeline) set({ timeline: followed, isDirty: true });
-    if (!m) return;
+    if (m) get().reexpressPlacement(sceneGraph, id, m);
+  },
 
+  reexpressPlacement: (sceneGraph, id, m) => {
+    const node = sceneGraph.getNode(id);
+    if (!node) return;
     const base = placementOf(node.transform);
     // A bound mesh's binding remembers its local transform: re-express that too,
     // or the change of parent would read as the mesh moving

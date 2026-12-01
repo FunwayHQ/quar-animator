@@ -13,6 +13,7 @@ import type {
   SymbolDefinition,
   PathNode,
   PathPoint,
+  Matrix3,
 } from '@quar/types';
 import type { SceneGraph } from '../SceneGraph';
 import type { Camera } from '../Camera';
@@ -66,6 +67,12 @@ export interface ToolContext {
   onPathPointsChange?: (nodeId: string, before: PathNode, change: PathPointsChange) => void;
   /** The Eraser cut these layers: their keyframes are the app's to follow. */
   onErase?: (cuts: ErasedLayer[]) => void;
+  /**
+   * A layer stayed where it is on screen while its parent's space moved under
+   * it (an artboard resized by a side): its place in that space changes by
+   * `m`. The app re-expresses its transform, keyframes, rest pose and binding.
+   */
+  reexpressPlacement?: (nodeId: string, m: Matrix3) => void;
   getSnapToGrid?: () => boolean;
   getGridSize?: () => number;
   getEnteredGroupId?: () => string | null;
