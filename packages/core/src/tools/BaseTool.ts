@@ -89,7 +89,8 @@ export interface ToolContext {
   getGridSize?: () => number;
   getEnteredGroupId?: () => string | null;
   setEnteredGroupId?: (id: string | null) => void;
-  onEnterTextEdit?: (nodeId: string) => void;
+  /** Edit this text's words; `created`: the tool just made it (after an undo step). */
+  onEnterTextEdit?: (nodeId: string, created?: boolean) => void;
   getTessellatedVertices?: (nodeId: string) => Float32Array | null;
   /** A bound node's vertices as its bones pose them, in world space */
   getDeformedVertices?: (nodeId: string) => Float32Array | null;

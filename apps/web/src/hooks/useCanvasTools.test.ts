@@ -1237,4 +1237,44 @@ describe('useCanvasTools', () => {
       expect(tracks[0]!.keyframes.map((k) => k.value)).toEqual([0, -20]);
     });
   });
+  describe('creating text (T1.9)', () => {
+    beforeEach(() => {
+      useEditorStore.getState().resetProject();
+      useEditorStore.getState().clearHistory();
+    });
+
+    const clickWithText = (result: { current: ReturnType<typeof useCanvasTools> }) => {
+      act(() => useEditorStore.getState().setActiveTool('text'));
+      const at = { x: 10, y: 10 };
+      act(() => {
+        result.current.handlePointerDown(camera.worldToScreen(at), at, createMockPointerEvent());
+        result.current.handlePointerUp(
+          camera.worldToScreen(at),
+          at,
+          createMockPointerEvent({ buttons: 0 })
+        );
+      });
+    };
+    const textLayers = () => sceneGraph.getRootNodes().filter((n) => n.type === 'text');
+
+    it('is one undo step: undone, no text layer is left', () => {
+      const { result } = renderHook(() => useCanvasTools({ camera, sceneGraph }));
+      clickWithText(result);
+      expect(textLayers()).toHaveLength(1);
+      expect(useEditorStore.getState().editingTextNodeId).toBe(textLayers()[0]!.id);
+
+      act(() => useEditorStore.getState().commitTextEdit(sceneGraph, 'Hello'));
+      expect(useEditorStore.getState().undoStack).toHaveLength(1);
+      act(() => useEditorStore.getState().undo(sceneGraph));
+      expect(textLayers()).toHaveLength(0);
+    });
+
+    it('a click and nothing typed leaves nothing to undo', () => {
+      const { result } = renderHook(() => useCanvasTools({ camera, sceneGraph }));
+      clickWithText(result);
+      act(() => useEditorStore.getState().commitTextEdit(sceneGraph, ''));
+      expect(textLayers()).toHaveLength(0);
+      expect(useEditorStore.getState().undoStack).toHaveLength(0);
+    });
+  });
 });

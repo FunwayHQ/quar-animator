@@ -40,6 +40,7 @@ import type {
   Matrix3,
   SoundClip,
   VideoNode,
+  TextNode,
 } from '@quar/types';
 import type { AnimationSequence, KeyframeClipboard, GraphViewTransform } from '@quar/animation';
 import {
@@ -126,6 +127,7 @@ function selectedPaths(sceneGraph: SceneGraphLike, ids: Set<string>): PathNode[]
     .filter((node): node is PathNode => node?.type === 'path' && !node.locked);
 }
 import {
+  keepTextInPlace,
   DEFAULT_ONION_SKIN_SETTINGS,
   DEFAULT_DOCUMENT_BACKGROUND,
   createGroupNode,
@@ -858,7 +860,19 @@ export interface EditorStore
 
   // Text editing state
   editingTextNodeId: string | null;
-  setEditingTextNodeId: (id: string | null) => void;
+  /**
+   * The undo step pushed when the text being edited was created (the scene
+   * before it existed): its words go into that step rather than one of their
+   * own, and an edit left empty takes the step away with the layer.
+   */
+  editingTextCreatedStep: HistorySnapshot | null;
+  /** Edit this text's words (`created`: the Text tool just made it, after an undo step). */
+  setEditingTextNodeId: (id: string | null, options?: { created?: boolean }) => void;
+  /**
+   * Finish editing text with these words: empty ones delete the layer, new
+   * ones are an undo step (none of its own for text just created).
+   */
+  commitTextEdit: (sceneGraph: SceneGraphLike, content: string) => void;
 
   // Selection state
   selectedNodeIds: Set<string>;
@@ -1437,7 +1451,44 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     set({ directSelectionPoints: points }),
 
   editingTextNodeId: null,
-  setEditingTextNodeId: (id: string | null) => set({ editingTextNodeId: id }),
+  editingTextCreatedStep: null,
+  setEditingTextNodeId: (id: string | null, options?: { created?: boolean }) =>
+    set((state) => ({
+      editingTextNodeId: id,
+      editingTextCreatedStep:
+        id && options?.created ? (state.undoStack[state.undoStack.length - 1] ?? null) : null,
+    })),
+  commitTextEdit: (sceneGraph: SceneGraphLike, content: string) => {
+    const { editingTextNodeId: id, editingTextCreatedStep: createdStep, undoStack } = get();
+    set({ editingTextNodeId: null, editingTextCreatedStep: null });
+    if (!id) return;
+    const node = sceneGraph.getNode(id);
+    if (!node || node.type !== 'text') return;
+    // Text just created, its step still the last: the words go into that step
+    const created = createdStep !== null && undoStack[undoStack.length - 1] === createdStep;
+    if (content.trim() === '') {
+      // Empty text: no layer (an invisible one would only be in the way)
+      if (created) {
+        // ... and nothing to undo, as if it had never been
+        sceneGraph.removeNode(id);
+        const rest = undoStack.slice(0, -1);
+        set({ undoStack: rest, canUndo: rest.length > 0 });
+      } else {
+        get().pushUndo(sceneGraph);
+        sceneGraph.removeNode(id);
+      }
+      get().setSelection([]);
+      return;
+    }
+    if (content === node.content) return; // nothing typed: no edit, no step
+    if (!created) get().pushUndo(sceneGraph);
+    // The box grows from where it is, as in Figma, rather than about its center
+    const edited: TextNode = { ...node, content };
+    sceneGraph.updateNode(id, {
+      content,
+      transform: { ...node.transform, position: keepTextInPlace(node, edited) },
+    } as Partial<Node>);
+  },
 
   // Selection state
   selectedNodeIds: new Set<string>(),

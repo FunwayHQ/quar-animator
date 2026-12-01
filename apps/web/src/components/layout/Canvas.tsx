@@ -9,7 +9,6 @@ import {
   TransformHandles,
   importSvg,
   createGroupNode,
-  keepTextInPlace,
   gridColorsFor,
   toGlColor,
   inTimelineScope,
@@ -266,7 +265,6 @@ export function Canvas({
   const removeGuide = useEditorStore((state) => state.removeGuide);
   const updateGuidePosition = useEditorStore((state) => state.updateGuidePosition);
   const editingTextNodeId = useEditorStore((state) => state.editingTextNodeId);
-  const setEditingTextNodeId = useEditorStore((state) => state.setEditingTextNodeId);
   const activeTool = useEditorStore((state) => state.activeTool);
   const createBrushProfileFromSelection = useEditorStore(
     (state) => state.createBrushProfileFromSelection
@@ -2863,26 +2861,7 @@ export function Canvas({
               camera={cameraRef.current}
               worldTransform={sceneGraph.getWorldTransform(editingTextNodeId)}
               onCommit={(content: string) => {
-                if (content === textNode.content && content.trim() !== '') {
-                  // Nothing typed: no edit, no undo step
-                } else if (content.trim() === '') {
-                  // Empty text — remove the node instead of keeping an invisible node
-                  useEditorStore.getState().pushUndo(sceneGraph);
-                  sceneGraph.removeNode(editingTextNodeId);
-                  useEditorStore.getState().setSelection([]);
-                } else {
-                  useEditorStore.getState().pushUndo(sceneGraph);
-                  // The box grows from where it is, as in Figma, rather than about its center
-                  const edited = { ...textNode, content };
-                  sceneGraph.updateNode(editingTextNodeId, {
-                    content,
-                    transform: {
-                      ...textNode.transform,
-                      position: keepTextInPlace(textNode, edited),
-                    },
-                  });
-                }
-                setEditingTextNodeId(null);
+                useEditorStore.getState().commitTextEdit(sceneGraph, content);
                 useEditorStore.getState().setActiveTool('selection');
               }}
             />

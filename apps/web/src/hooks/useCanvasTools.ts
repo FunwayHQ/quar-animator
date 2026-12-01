@@ -530,8 +530,8 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
           useEditorStore.getState().enterGroup(id);
         }
       },
-      onEnterTextEdit: (nodeId: string) => {
-        useEditorStore.getState().setEditingTextNodeId(nodeId);
+      onEnterTextEdit: (nodeId: string, created?: boolean) => {
+        useEditorStore.getState().setEditingTextNodeId(nodeId, { created });
       },
       getTessellatedVertices: (nodeId: string) => {
         return getTessellatedVertices?.(nodeId) ?? null;

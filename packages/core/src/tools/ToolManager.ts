@@ -63,7 +63,7 @@ export interface ToolManagerOptions {
   getGridSize?: () => number;
   getEnteredGroupId?: () => string | null;
   setEnteredGroupId?: (id: string | null) => void;
-  onEnterTextEdit?: (nodeId: string) => void;
+  onEnterTextEdit?: (nodeId: string, created?: boolean) => void;
   convertShapeToPath?: (nodeId: string) => string | null;
   getTessellatedVertices?: (nodeId: string) => Float32Array | null;
   /** A bound node's vertices as its bones pose them, in world space */

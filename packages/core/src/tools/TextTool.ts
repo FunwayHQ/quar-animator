@@ -56,8 +56,8 @@ export class TextTool extends BaseTool {
     this.addDrawnNode(node);
     this.context.setSelectedIds([node.id]);
 
-    // Trigger inline text editing
-    this.context.onEnterTextEdit?.(node.id);
+    // Trigger inline text editing: its words go into the step just pushed
+    this.context.onEnterTextEdit?.(node.id, true);
 
     // Stay on the text tool — don't switch to selection
     this.reset();

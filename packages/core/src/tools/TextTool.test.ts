@@ -116,7 +116,8 @@ describe('TextTool', () => {
       tool.onPointerDown(createMockPointerEvent({ worldPosition: { x: 0, y: 0 }, button: 0 }));
       tool.onPointerUp(createMockPointerEvent({ worldPosition: { x: 0, y: 0 } }));
 
-      expect(onEnterTextEdit).toHaveBeenCalledWith(context.sceneGraph.getRootNodes()[0]!.id);
+      // As text it just made: its words go into the step it pushed
+      expect(onEnterTextEdit).toHaveBeenCalledWith(context.sceneGraph.getRootNodes()[0]!.id, true);
     });
 
     it('should select the created text node', () => {
