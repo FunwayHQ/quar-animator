@@ -6,7 +6,6 @@
 import type {
   CanvasPointerEvent,
   PathNode,
-  PathPoint,
   Vector2,
   Node,
   Rect,
@@ -15,10 +14,7 @@ import type {
 } from '@quar/types';
 import { BaseTool, artboardLabelAt, type ToolContext } from './BaseTool';
 import { vec2, mat3, rect } from '../math';
-import {
-  convertPointType as convertPointTypeUtil,
-  updateHandleWithSymmetry,
-} from '../path/pointUtils';
+import { convertPointType as convertPointTypeUtil } from '../path/pointUtils';
 import {
   getPolygonBounds,
   getPathBounds,
@@ -26,7 +22,6 @@ import {
   getSubpathBoundaries,
   setAllPoints,
   getContourRange,
-  bendSegment,
 } from '../path/pathUtils';
 import {
   deletePathPoints,
@@ -34,81 +29,20 @@ import {
   nearestPathSegment,
   pointFrameLookup,
   type PathSkinPose,
-  segmentEndIndex,
 } from '../path/pathEditing';
 import { getTextLocalBounds } from '../font/textPlacement';
 import { isEffectivelyLocked } from '../SceneGraph';
-
-// ============================================================================
-// Image Vertex Helpers
-// ============================================================================
-
-/** Get the 4 corner positions of an image node as virtual PathPoints [BL, BR, TL, TR]. */
-function getImagePoints(node: ImageNode): PathPoint[] {
-  const ax = node.transform.anchor.x;
-  const ay = node.transform.anchor.y;
-  const x0 = -node.width * ax;
-  const y0 = -node.height * ay;
-  const x1 = x0 + node.width;
-  const y1 = y0 + node.height;
-  /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return */
-  const vo = node.vertexOffsets;
-  const ox = (i: number): number => (vo ? (vo[i]?.x ?? 0) : 0);
-  const oy = (i: number): number => (vo ? (vo[i]?.y ?? 0) : 0);
-  /* eslint-enable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return */
-  return [
-    {
-      position: { x: x0 + ox(0), y: y0 + oy(0) },
-      handleIn: null,
-      handleOut: null,
-      type: 'corner' as const,
-    },
-    {
-      position: { x: x1 + ox(1), y: y0 + oy(1) },
-      handleIn: null,
-      handleOut: null,
-      type: 'corner' as const,
-    },
-    {
-      position: { x: x0 + ox(2), y: y1 + oy(2) },
-      handleIn: null,
-      handleOut: null,
-      type: 'corner' as const,
-    },
-    {
-      position: { x: x1 + ox(3), y: y1 + oy(3) },
-      handleIn: null,
-      handleOut: null,
-      type: 'corner' as const,
-    },
-  ];
-}
-
-/** Convert absolute point positions back to vertexOffsets for an image node. */
-function imagePointsToOffsets(
-  node: ImageNode,
-  points: PathPoint[]
-): [Vector2, Vector2, Vector2, Vector2] {
-  const ax = node.transform.anchor.x;
-  const ay = node.transform.anchor.y;
-  const x0 = -node.width * ax;
-  const y0 = -node.height * ay;
-  const x1 = x0 + node.width;
-  const y1 = y0 + node.height;
-  // Base positions: BL, BR, TL, TR
-  const bases = [
-    { x: x0, y: y0 },
-    { x: x1, y: y0 },
-    { x: x0, y: y1 },
-    { x: x1, y: y1 },
-  ];
-  return [
-    { x: points[0]!.position.x - bases[0]!.x, y: points[0]!.position.y - bases[0]!.y },
-    { x: points[1]!.position.x - bases[1]!.x, y: points[1]!.position.y - bases[1]!.y },
-    { x: points[2]!.position.x - bases[2]!.x, y: points[2]!.position.y - bases[2]!.y },
-    { x: points[3]!.position.x - bases[3]!.x, y: points[3]!.position.y - bases[3]!.y },
-  ];
-}
+import {
+  type DirectGesture,
+  MarqueeGesture,
+  linearPart,
+  offsetToLocal,
+  localOffset,
+} from './direct/DirectGesture';
+import { PointDragGesture } from './direct/PointDragGesture';
+import { HandleDragGesture } from './direct/HandleDragGesture';
+import { BendGesture } from './direct/BendGesture';
+import { editablePoints, getImagePoints, withPoints } from './direct/vertexSource';
 
 // ============================================================================
 // Types
@@ -141,8 +75,6 @@ interface SelectedPoint {
   pointIndex: number;
 }
 
-type DragMode = 'idle' | 'dragging-point' | 'dragging-handle' | 'bending-segment' | 'marquee';
-
 // ============================================================================
 // DirectSelectionTool Class
 // ============================================================================
@@ -157,33 +89,9 @@ export class DirectSelectionTool extends BaseTool {
   // Current hover state
   private currentHover: Hit = null;
 
-  // Drag state
-  private dragMode: DragMode = 'idle';
+  // The drag held now (T2.6), and where it was pressed
+  private gesture: DirectGesture | null = null;
   private dragStartPoint: Vector2 | null = null;
-  private dragHandle: HandleHit | null = null;
-  private dragHandleFrame: Matrix3 | null = null;
-  private initialPointPositions: Map<string, Vector2> = new Map();
-  /** Where each dragged point was drawn from at the start (pointFrames) */
-  private initialPointFrames: Map<string, Matrix3> = new Map();
-  private hasDragged: boolean = false;
-  /** The dragged layers' points as they were, for Escape to put back */
-  private dragOriginals: Map<string, Partial<Node>> = new Map();
-  /** The point pressed to start a point drag, where it was: it decides the snap. */
-  private grabbed: { nodeId: string; pointIndex: number; world: Vector2 } | null = null;
-
-  // Segment bend: the segment pressed, its ends as they were, and whether the click adds
-  private bend: {
-    hit: SegmentHit;
-    endIndex: number;
-    start: PathPoint;
-    end: PathPoint;
-    frame: Matrix3;
-    additive: boolean;
-  } | null = null;
-
-  // Marquee: a drag from off the path's points picks the points inside
-  private marqueeRect: Rect | null = null;
-  private marqueeAdditive = false;
 
   // Arrow-key nudges: one undo step per run of presses
   private nudgeUndoPushed = false;
@@ -248,15 +156,11 @@ export class DirectSelectionTool extends BaseTool {
 
     // Hit test for handles first (higher priority), then points
     const handleHit = this.hitTestHandle(worldPos);
-    if (handleHit) {
-      // Start dragging handle (its undo step comes with the first move)
-      this.dragMode = 'dragging-handle';
-      this.dragHandle = handleHit;
-      const handleNode = this.context.sceneGraph.getNode(handleHit.nodeId);
-      this.dragHandleFrame = handleNode ? this.pointFrames(handleNode)(handleHit.pointIndex) : null;
-      if (handleNode) this.rememberPoints(handleNode);
-      this.state.isDragging = true;
-      this.hasDragged = false;
+    const handleNode = handleHit && this.context.sceneGraph.getNode(handleHit.nodeId);
+    if (handleHit && handleNode) {
+      // A handle drag (its undo step comes with the first move)
+      const frame = this.pointFrames(handleNode)(handleHit.pointIndex);
+      this.beginGesture(new HandleDragGesture(this.context, this.changeStarter, handleHit, frame));
       return;
     }
 
@@ -279,85 +183,68 @@ export class DirectSelectionTool extends BaseTool {
         this.selectPoint(pointHit.nodeId, pointHit.pointIndex, false);
       }
 
-      // Start dragging selected points (their undo step comes with the first move)
-      this.dragMode = 'dragging-point';
-      this.state.isDragging = true;
-      this.hasDragged = false;
-
-      // The pressed point snaps; the rest of the picked points move with it
+      // A drag of the picked points (their undo step comes with the first
+      // move): the pressed point snaps, the rest move with it
       const pressed = this.context.sceneGraph.getNode(pointHit.nodeId);
-      const pressedPoints =
-        pressed?.type === 'image'
-          ? getImagePoints(pressed)
-          : pressed?.type === 'path'
-            ? getAllPoints(pressed)
-            : [];
-      const pressedPoint = pressedPoints[pointHit.pointIndex];
-      this.grabbed =
+      const pressedPoint = editablePoints(pressed)?.[pointHit.pointIndex];
+      const grabbed =
         pressed && pressedPoint
-          ? {
-              nodeId: pointHit.nodeId,
-              pointIndex: pointHit.pointIndex,
-              world: mat3.transformPoint(
-                this.pointFrames(pressed)(pointHit.pointIndex),
-                pressedPoint.position
-              ),
-            }
+          ? mat3.transformPoint(
+              this.pointFrames(pressed)(pointHit.pointIndex),
+              pressedPoint.position
+            )
           : null;
-
-      // Store initial positions of all selected points
-      this.initialPointPositions.clear();
-      this.initialPointFrames.clear();
-      const framesOf = new Map<string, (index: number) => Matrix3>();
-      for (const sel of this.selectedPoints) {
-        const node = this.context.sceneGraph.getNode(sel.nodeId);
-        if (node) {
-          const allPts =
-            node.type === 'image' ? getImagePoints(node) : getAllPoints(node as PathNode);
-          if (allPts[sel.pointIndex]) {
-            const key = `${sel.nodeId}:${sel.pointIndex}`;
-            this.initialPointPositions.set(key, { ...allPts[sel.pointIndex]!.position });
-            let frames = framesOf.get(node.id);
-            if (!frames) {
-              frames = this.pointFrames(node);
-              framesOf.set(node.id, frames);
-            }
-            this.initialPointFrames.set(key, frames(sel.pointIndex));
-          }
-          this.rememberPoints(node);
-        }
-      }
+      this.beginGesture(
+        new PointDragGesture(
+          this.context,
+          this.changeStarter,
+          this.selectedPoints,
+          (node) => this.pointFrames(node),
+          worldPos,
+          (delta) => (grabbed ? this.snapDragDelta(delta, grabbed) : delta)
+        )
+      );
       return;
     }
 
     // On a segment: a drag bends it (a click still picks the layer, on release)
     const segmentHit = this.hitTestSegment(worldPos);
-    if (segmentHit) {
-      const node = this.context.sceneGraph.getNode(segmentHit.nodeId) as PathNode;
-      const allPts = getAllPoints(node);
-      const endIndex = segmentEndIndex(node, segmentHit.segmentIndex);
-      this.bend = {
-        hit: segmentHit,
-        endIndex,
-        start: allPts[segmentHit.segmentIndex]!,
-        end: allPts[endIndex]!,
-        frame: this.pointFrames(node)(segmentHit.segmentIndex),
-        additive: this.addsToSelection(event),
-      };
-      this.rememberPoints(node);
-      this.dragMode = 'bending-segment';
-      this.state.isDragging = true;
-      this.hasDragged = false;
+    const segmentNode = segmentHit && this.context.sceneGraph.getNode(segmentHit.nodeId);
+    if (segmentHit && segmentNode?.type === 'path') {
+      this.beginGesture(
+        new BendGesture(
+          this.context,
+          this.changeStarter,
+          segmentNode,
+          segmentHit.segmentIndex,
+          segmentHit.t,
+          this.pointFrames(segmentNode)(segmentHit.segmentIndex),
+          worldPos,
+          this.addsToSelection(event),
+          // A bend picks its layer, if it isn't picked already
+          (nodeId) => {
+            if (this.context.getSelectedIds().has(nodeId)) return;
+            this.clearPointSelection();
+            this.context.setSelectedIds([nodeId]);
+          }
+        )
+      );
       return;
     }
 
     // Nothing of a path here: a drag draws a marquee to pick points, and a
     // click picks a layer (handled on release, once it's clearly a click)
-    this.dragMode = 'marquee';
-    this.marqueeRect = null;
-    this.marqueeAdditive = this.addsToSelection(event);
+    this.beginGesture(new MarqueeGesture(this.context, worldPos, this.addsToSelection(event)));
+  }
+
+  /** A drag starts: the tool is busy until its release or Escape. */
+  private beginGesture(gesture: DirectGesture): void {
+    this.gesture = gesture;
     this.state.isDragging = true;
   }
+
+  /** What a gesture calls at its first change: the undo step begins (T2.2). */
+  private readonly changeStarter = (): void => this.beginChange();
 
   /** A click off any point or handle: select, enter or convert the layer there. */
   private handleNodeClick(worldPos: Vector2, additive: boolean): void {
@@ -467,182 +354,28 @@ export class DirectSelectionTool extends BaseTool {
       return;
     }
 
-    if (!this.dragStartPoint) return;
-
-    if (this.dragMode === 'bending-segment' && this.bend) {
-      const worldDelta = vec2.subtract(worldPos, this.dragStartPoint);
-      if (!this.hasDragged && vec2.length(worldDelta) <= 3 / this.context.camera.zoom) return;
-      const node = this.context.sceneGraph.getNode(this.bend.hit.nodeId);
-      if (node?.type !== 'path') return;
-      if (!this.hasDragged) {
-        this.hasDragged = true;
-        this.beginChange();
-        if (!this.context.getSelectedIds().has(node.id)) {
-          this.clearPointSelection();
-          this.context.setSelectedIds([node.id]);
-        }
-      }
-      const invLinear = mat3.invert(linearPart(this.bend.frame));
-      const localDelta = invLinear ? mat3.transformPoint(invLinear, worldDelta) : worldDelta;
-      const bent = bendSegment(this.bend.start, this.bend.end, this.bend.hit.t, localDelta);
-      const allPts = [...getAllPoints(node)];
-      allPts[this.bend.hit.segmentIndex] = bent.start;
-      allPts[this.bend.endIndex] = bent.end;
-      const split = setAllPoints(node, allPts);
-      this.context.sceneGraph.updateNode(node.id, {
-        points: split.points,
-        subpaths: split.subpaths,
-      });
-      return;
-    }
-
-    if (this.dragMode === 'marquee') {
-      // A few pixels of movement before it's a marquee rather than a click
-      if (
-        this.marqueeRect ||
-        vec2.distance(worldPos, this.dragStartPoint) > 3 / this.context.camera.zoom
-      ) {
-        this.marqueeRect = rect.fromPoints(this.dragStartPoint, worldPos);
-      }
-      return;
-    }
-
-    if (this.dragMode === 'dragging-point') {
-      this.beginChange();
-      this.hasDragged = true;
-      // Move selected points — convert world-space delta to local-space
-      const worldDelta = this.snapDragDelta(vec2.subtract(worldPos, this.dragStartPoint));
-
-      for (const sel of this.selectedPoints) {
-        const node = this.context.sceneGraph.getNode(sel.nodeId);
-        if (!node) continue;
-
-        const key = `${sel.nodeId}:${sel.pointIndex}`;
-        const initialPos = this.initialPointPositions.get(key);
-        if (!initialPos) continue;
-
-        // Convert world delta to local delta via inverse linear transform
-        const frame = this.initialPointFrames.get(key) ?? this.getNodeWorldMatrix(node);
-        const invLinear = mat3.invert(linearPart(frame));
-        const localDelta = invLinear ? mat3.transformPoint(invLinear, worldDelta) : worldDelta;
-
-        if (node.type === 'image') {
-          // Image vertex editing — update vertexOffsets
-          const imgNode = node;
-          const pts = getImagePoints(imgNode);
-          pts[sel.pointIndex] = {
-            ...pts[sel.pointIndex]!,
-            position: vec2.add(initialPos, localDelta),
-          };
-          const offsets = imagePointsToOffsets(imgNode, pts);
-          // eslint-disable-next-line @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-explicit-any
-          this.context.sceneGraph.updateNode(sel.nodeId, { vertexOffsets: offsets } as any);
-        } else {
-          const pathNode = node as PathNode;
-          const allPts = getAllPoints(pathNode);
-          const newAll = [...allPts];
-          newAll[sel.pointIndex] = {
-            ...newAll[sel.pointIndex]!,
-            position: vec2.add(initialPos, localDelta),
-          };
-
-          const split = setAllPoints(pathNode, newAll);
-          this.context.sceneGraph.updateNode(sel.nodeId, {
-            points: split.points,
-            subpaths: split.subpaths,
-          });
-        }
-      }
-    } else if (this.dragMode === 'dragging-handle' && this.dragHandle) {
-      this.beginChange();
-      this.hasDragged = true;
-      // Move handle — convert world position to local-space handle offset
-      const node = this.context.sceneGraph.getNode(this.dragHandle.nodeId) as PathNode;
-      if (!node) return;
-
-      const allPts = getAllPoints(node);
-      const point = allPts[this.dragHandle.pointIndex]!;
-      // Get the point's world position and compute handle offset in world space
-      const frame = this.dragHandleFrame ?? this.getNodeWorldMatrix(node);
-      const pointWorldPos = mat3.transformPoint(frame, point.position);
-      const worldHandleOffset = vec2.subtract(worldPos, pointWorldPos);
-
-      // Convert world handle offset to local-space via inverse linear transform
-      const invLinear = mat3.invert(linearPart(frame));
-      const localHandleOffset = invLinear
-        ? mat3.transformPoint(invLinear, worldHandleOffset)
-        : worldHandleOffset;
-
-      const handleType = this.dragHandle.type === 'handle-out' ? 'out' : 'in';
-
-      const newAll = [...allPts];
-      // Alt-drag (as in Illustrator and Figma; Ctrl too, though on a Mac
-      // Ctrl-click is a right-click): break symmetry, move only this handle
-      if (event.altKey || event.ctrlKey) {
-        const updated = { ...point };
-        if (handleType === 'out') {
-          updated.handleOut = localHandleOffset;
-        } else {
-          updated.handleIn = localHandleOffset;
-        }
-        // Convert to corner point since handles are now independent
-        updated.type = 'corner';
-        newAll[this.dragHandle.pointIndex] = updated;
-      } else {
-        newAll[this.dragHandle.pointIndex] = updateHandleWithSymmetry(
-          point,
-          handleType,
-          localHandleOffset
-        );
-      }
-      const split = setAllPoints(node, newAll);
-      this.context.sceneGraph.updateNode(this.dragHandle.nodeId, {
-        points: split.points,
-        subpaths: split.subpaths,
-      });
-    }
+    if (!this.dragStartPoint || !this.gesture) return;
+    this.gesture.update(worldPos, event.altKey || event.ctrlKey);
   }
 
   onPointerUp(_event: CanvasPointerEvent): void {
     this.prunePoints();
-    if (this.dragMode === 'bending-segment' && this.bend) {
-      if (this.hasDragged) {
-        this.context.onTransformComplete?.(new Set([this.bend.hit.nodeId]), 'vertex-move');
-      } else if (this.dragStartPoint) {
-        this.handleNodeClick(this.dragStartPoint, this.bend.additive);
+    const gesture = this.gesture;
+    const pressed = this.dragStartPoint;
+    if (gesture) {
+      gesture.commit();
+      // A marquee picks the points in its box; a click (a marquee or a bend
+      // that never moved far) picks the layer there
+      if (gesture instanceof MarqueeGesture && gesture.rect) {
+        this.selectPointsInRect(gesture.rect, gesture.additive);
+      } else if (
+        pressed &&
+        (gesture instanceof MarqueeGesture || (gesture instanceof BendGesture && !gesture.changed))
+      ) {
+        this.handleNodeClick(pressed, gesture.additive);
       }
-      this.bend = null;
     }
-
-    if (this.dragMode === 'marquee' && this.dragStartPoint) {
-      if (this.marqueeRect) this.selectPointsInRect(this.marqueeRect, this.marqueeAdditive);
-      else this.handleNodeClick(this.dragStartPoint, this.marqueeAdditive);
-      this.marqueeRect = null;
-    }
-
-    // Notify about vertex transform completion (for auto-keyframe)
-    if (
-      this.hasDragged &&
-      (this.dragMode === 'dragging-point' || this.dragMode === 'dragging-handle')
-    ) {
-      const nodeIds = new Set(this.selectedPoints.map((sp) => sp.nodeId));
-      this.context.onTransformComplete?.(nodeIds, 'vertex-move');
-    }
-
     this.endDrag();
-  }
-
-  /** Keep a layer's points as they are before a drag changes them. */
-  private rememberPoints(node: Node): void {
-    if (this.dragOriginals.has(node.id)) return;
-    if (node.type === 'path') {
-      this.dragOriginals.set(
-        node.id,
-        structuredClone({ points: node.points, subpaths: node.subpaths })
-      );
-    } else if (node.type === 'image') {
-      this.dragOriginals.set(node.id, structuredClone({ vertexOffsets: node.vertexOffsets }));
-    }
   }
 
   /**
@@ -650,9 +383,7 @@ export class DirectSelectionTool extends BaseTool {
    * were and the release changes nothing; the picked points stay picked.
    */
   private cancelDrag(): void {
-    for (const [id, points] of this.dragOriginals) {
-      this.context.sceneGraph.updateNode(id, points);
-    }
+    this.gesture?.cancel();
     this.revertBegunChange();
     this.endDrag();
   }
@@ -660,17 +391,8 @@ export class DirectSelectionTool extends BaseTool {
   /** Forget the drag in progress (on release, Escape or leaving the tool). */
   private endDrag(): void {
     this.endChange();
-    this.dragMode = 'idle';
+    this.gesture = null;
     this.dragStartPoint = null;
-    this.dragHandle = null;
-    this.dragHandleFrame = null;
-    this.grabbed = null;
-    this.bend = null;
-    this.marqueeRect = null;
-    this.hasDragged = false;
-    this.initialPointPositions.clear();
-    this.initialPointFrames.clear();
-    this.dragOriginals.clear();
     this.state.isDragging = false;
   }
 
@@ -679,15 +401,14 @@ export class DirectSelectionTool extends BaseTool {
    * onto another point within reach (always), else onto guides and the grid
    * when those snap settings are on (a guide wins on its axis when close).
    */
-  private snapDragDelta(delta: Vector2): Vector2 {
-    if (!this.grabbed) return delta;
-    const target = vec2.add(this.grabbed.world, delta);
+  private snapDragDelta(delta: Vector2, grabbed: Vector2): Vector2 {
+    const target = vec2.add(grabbed, delta);
     const zoom = this.context.camera.zoom;
 
     let nearest: Vector2 | null = null;
     let nearestDistance = 6 / zoom;
     for (const node of [...this.getPathNodes(), ...this.getImageNodes()]) {
-      const points = node.type === 'image' ? getImagePoints(node) : getAllPoints(node);
+      const points = editablePoints(node) ?? [];
       const frames = this.pointFrames(node);
       points.forEach((point, pointIndex) => {
         if (this.isPointSelected(node.id, pointIndex)) return; // they're moving too
@@ -699,7 +420,7 @@ export class DirectSelectionTool extends BaseTool {
         }
       });
     }
-    if (nearest) return vec2.subtract(nearest, this.grabbed.world);
+    if (nearest) return vec2.subtract(nearest, grabbed);
 
     const grid = this.context.getSnapToGrid?.() ? (this.context.getGridSize?.() ?? 20) : null;
     const guides = this.context.getSnapToGuides?.() ? (this.context.getGuides?.() ?? []) : [];
@@ -717,10 +438,7 @@ export class DirectSelectionTool extends BaseTool {
       if (best !== null) return best;
       return grid ? Math.round(value / grid) * grid : value;
     };
-    return vec2.subtract(
-      { x: snapAxis(target.x, 'x'), y: snapAxis(target.y, 'y') },
-      this.grabbed.world
-    );
+    return vec2.subtract({ x: snapAxis(target.x, 'x'), y: snapAxis(target.y, 'y') }, grabbed);
   }
 
   // --------------------------------------------------------------------------
@@ -802,27 +520,17 @@ export class DirectSelectionTool extends BaseTool {
     }
     for (const [nodeId, indices] of byNode) {
       const node = this.context.sceneGraph.getNode(nodeId);
-      if (!node || (node.type !== 'path' && node.type !== 'image')) continue;
+      const current = editablePoints(node);
+      if (!node || !current) continue;
       const frames = this.pointFrames(node);
-      const points = node.type === 'image' ? getImagePoints(node) : [...getAllPoints(node)];
+      const points = [...current];
       for (const index of indices) {
         const point = points[index];
         if (!point) continue;
-        const invLinear = mat3.invert(linearPart(frames(index)));
-        const localDelta = invLinear ? mat3.transformPoint(invLinear, worldDelta) : worldDelta;
-        points[index] = { ...point, position: vec2.add(point.position, localDelta) };
+        const offset = localOffset(offsetToLocal(frames(index)), worldDelta);
+        points[index] = { ...point, position: vec2.add(point.position, offset) };
       }
-      if (node.type === 'image') {
-        this.context.sceneGraph.updateNode(nodeId, {
-          vertexOffsets: imagePointsToOffsets(node, points),
-        });
-      } else {
-        const split = setAllPoints(node, points);
-        this.context.sceneGraph.updateNode(nodeId, {
-          points: split.points,
-          subpaths: split.subpaths,
-        });
-      }
+      this.context.sceneGraph.updateNode(nodeId, withPoints(node, points));
     }
   }
 
@@ -968,7 +676,7 @@ export class DirectSelectionTool extends BaseTool {
     const picked: SelectedPoint[] = additive ? [...this.selectedPoints] : [];
     const layers = [...this.getPathNodes(), ...this.getImageNodes()];
     for (const node of layers) {
-      const points = node.type === 'image' ? getImagePoints(node) : getAllPoints(node);
+      const points = editablePoints(node) ?? [];
       const frames = this.pointFrames(node);
       points.forEach((point, pointIndex) => {
         const world = mat3.transformPoint(frames(pointIndex), point.position);
@@ -988,7 +696,7 @@ export class DirectSelectionTool extends BaseTool {
 
   /** The marquee being dragged, in world space (null when there isn't one). */
   getMarqueeRect(): Rect | null {
-    return this.marqueeRect;
+    return this.gesture instanceof MarqueeGesture ? this.gesture.rect : null;
   }
 
   private selectAllPointsInSelectedPaths(): void {
@@ -1350,7 +1058,7 @@ export class DirectSelectionTool extends BaseTool {
   private pointFrames(node: Node): (index: number) => Matrix3 {
     const world = this.getNodeWorldMatrix(node);
     if (node.type !== 'path' && node.type !== 'image') return () => world;
-    const points = node.type === 'image' ? getImagePoints(node) : getAllPoints(node);
+    const points = editablePoints(node) ?? [];
     return pointFrameLookup(points, world, this.skinPose(node));
   }
 
@@ -1440,12 +1148,12 @@ export class DirectSelectionTool extends BaseTool {
   }
 
   isBusy(): boolean {
-    return this.dragMode !== 'idle';
+    return this.gesture !== null;
   }
 
   /** Escape mid-drag: the points, handles or box go back (T2.1). */
   cancel(): boolean {
-    if (this.dragMode === 'idle') return false;
+    if (!this.gesture) return false;
     this.cancelDrag();
     return true;
   }
@@ -1456,6 +1164,8 @@ export class DirectSelectionTool extends BaseTool {
   }
 
   onDeactivate(): void {
+    // A drag left mid-way goes back, as Escape would have it (as Selection's, S28)
+    this.cancel();
     this.clearPointSelection();
     this.context.setEnteredGroupId?.(null);
     this.endDrag();
@@ -1463,9 +1173,4 @@ export class DirectSelectionTool extends BaseTool {
     this.lastClickPosition = null;
     this.currentHover = null;
   }
-}
-
-/** A matrix's linear part (rotation, scale, skew): how it maps offsets such as handles. */
-function linearPart(m: Matrix3): Matrix3 {
-  return { a: m.a, b: m.b, c: m.c, d: m.d, tx: 0, ty: 0 };
 }

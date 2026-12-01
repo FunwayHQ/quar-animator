@@ -226,7 +226,7 @@ _Every drag gets one owner from press to release: it ends cleanly however the po
   - Behaviour-preserving; the T1 tests guard it.
   - **Files:** `SelectionTool.ts` split into `tools/selection/{MoveGesture,ResizeGesture,RotateGesture,resizeAdapters}.ts`
 
-- [ ] **T2.6 — Direct Selection gestures** [P18, P17 part] · M · risk medium
+- [x] **T2.6 — Direct Selection gestures** [P18, P17 part] · M · risk medium
   - **Approach:** point drag, handle drag, bend and marquee become gesture objects sharing one undo-on-first-change helper. Each node is written once per move, as the nudge already is, not once per picked point.
   - **Test:** a 200-point drag makes one `updateNode` per node per move.
   - **Files:** `DirectSelectionTool.ts` → `tools/direct/*`
@@ -523,3 +523,19 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - `resizeKeyedProperties` for every kind;
   - a canvas resize keys a rectangle's and a warped picture's place and size, the warp keyed stretched.
 - Guide: unchanged. Nothing the user can do changed: tool keys are ignored mid-drag (T2.1), and the canvas holds the pointer.
+- 2026-12-01: T2.6. Direct Selection's four drags are gesture objects under `packages/core/src/tools/direct/`. `DirectSelectionTool.ts` went from 1471 lines to about 1180.
+  - `DirectGesture` has `update` / `commit` / `cancel` and `changed`. The pieces:
+    - `PointsEdit`, the shared base of the three that edit points. It keeps each layer's points for Escape, and its first write calls the tool's `beginChange` (one undo-on-first-change helper);
+    - `PointDragGesture`, `HandleDragGesture`, `BendGesture`;
+    - `MarqueeGesture`, which writes nothing.
+  - The tool holds one gesture: `isBusy`, Escape and `getMarqueeRect` read it, and about 15 loose drag fields are gone.
+  - On release, a marquee picks the points in its box, and a click (a marquee or a bend that never moved past 3 px) picks the layer, as before.
+- A point drag writes each layer once per move, as the nudge already did (P17 part). It used to write once per picked point, each write rebuilding the whole path.
+  - Each point's page-to-layer map is inverted once, at the press.
+  - Measured by the new test: 200 picked points, one `updateNode` per move; two paths of 100 points, one each.
+- `direct/vertexSource.ts` says which points a layer has and the change that sets them, so path-or-picture branching isn't repeated (P18 part): `editablePoints`, `withPoints`, `pointsSnapshot`, and `getImagePoints`/`imagePointsToOffsets` moved here. The drag, nudge, snap, marquee and `pointFrames` use it.
+- Departures:
+  - a handle drag keys the layer whose handle moved. Before, it keyed the layers of the picked points;
+  - `onDeactivate` cancels a live drag, as T2.5 made Selection's do;
+  - the rest of P18 waits: the shared path hit-tester is T3.4, and the overlay's copied helpers, `getNodeWorldMatrix`, and `hitTestNode` missing symbol instances and videos remain. The rest of P17 (`skinPose` uncached, `pointFrames` per hit test) is T3.4 and T4.4.
+- Guide: unchanged. Nothing the user sees changed.
