@@ -92,9 +92,9 @@ before it discards them.
    select it (see [The Layers panel](selecting-and-arranging.md#layers)). The
    symbols you make are listed below. Drag the panel's right edge to make it
    wider or narrower.
-4. **The canvas**, where you draw and arrange. Scroll to zoom in and out
-   around the pointer, and hold [[Space]] and drag to move around (or drag
-   with the middle mouse button). That works wherever you click to start,
+4. **The canvas**, where you draw and arrange. Scroll to move around (or hold
+   [[Space]] and drag, or drag with the middle mouse button), and pinch or
+   hold [[Mod]] and scroll to zoom in and out around the pointer. That works wherever you click to start,
    even on a handle or a ruler, and with the pointer over the canvas,
    whatever you last clicked elsewhere.
    [[Mod+0]] fits the artwork in the window, [[Mod+1]] shows it at 100%. The

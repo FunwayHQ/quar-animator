@@ -385,7 +385,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
 
 **Canvas**
 
-- [ ] **T6.23 — Trackpad pan and zoom** [C15] · M · Q1
+- [x] **T6.23 — Trackpad pan and zoom** [C15] · M · Q1
   - Two-finger scroll pans; pinch and Ctrl/Cmd+scroll zoom on T1.17's curve; Safari's `gesturestart`/`gesturechange` handled. A mouse wheel without Ctrl zooms only if the owner wants to keep that for mice.
 - [ ] **T6.24 — Zoom to selection; auto-pan near the edge** [C18] · S + M
   - Shift+2 zooms to the selection; dragging near the canvas edge scrolls it.
@@ -1112,3 +1112,11 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
 - 2026-12-02: T6.20 follow-up. Ctrl/Cmd+A in Direct Selection picks a shape's points:
   - The canvas sent Ctrl/Cmd+A to the tool only when a selected layer was a `path`. Since T6.20 a shape stays a shape while its points show, so the keys selected every layer instead. It now asks `outlinePath`, as the tool does.
   - Test in `Canvas.test.tsx` (fails on the old code). Browser: Cmd+A picked a rectangle's four corners, its layer alone still selected; a click on one of them then picked it alone (T6.22).
+- 2026-12-02: T6.23. Trackpad pan and zoom (C15, Q1):
+  - A scroll pans the canvas in both directions, as two fingers on a trackpad move, in Figma's way. With a mouse wheel, Shift scrolls sideways. Lines and pages are counted in pixels, each axis by its own page size.
+  - A pinch (which Chrome and Firefox send as Ctrl+wheel) or Ctrl/Cmd+scroll zooms toward the pointer, on T1.17's pinch curve: 0.01 a pixel, at most 1.25× an event. The plain-wheel zoom rate is gone, since a plain wheel no longer zooms.
+  - Safari's `gesturestart`/`gesturechange`/`gestureend` zoom by the change in `scale` at the pointer. They are prevented, so the page doesn't zoom. While a gesture runs, a Ctrl+wheel doesn't zoom it a second time.
+  - Owner's call left open (the plan's note): a plain mouse wheel now pans as in Figma, rather than zooming. If mice should keep wheel zoom, that would need a setting, since browsers can't reliably tell a wheel from a trackpad.
+  - Tests in `Canvas.test.tsx` (6): two-finger pan both ways with the zoom kept; Shift+wheel sideways (a guard); line-mode wheels pan as far as pixels; pinch and Ctrl/Cmd+scroll zoom, a notch in and out coming back (a guard); a big Ctrl+wheel event capped (a guard); Safari pinch by scale, prevented, not doubled by a Ctrl+wheel. 3 fail on the old code. `wheelZoom.test.ts` is now about the zoom curve alone, its exact pinch step failing on the old code. The Magic Mouse and hook tests now expect both axes, and Ctrl for zoom.
+  - Guide: selecting-and-arranging.md (Move around the canvas), getting-started.md, shortcuts.md. Help › Keyboard Shortcuts gains Scroll (pan) and Ctrl/⌘+Scroll (zoom, or pinch).
+  - Browser (Chromium, my scratch project, checked first): a scroll of (60, 80) moved the view so the point under the middle went from (0, 0) to (60, −80), the zoom unchanged. Ctrl+scroll stepped 125% → 156% and back. 0 console errors.

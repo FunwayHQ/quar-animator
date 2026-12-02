@@ -1,8 +1,8 @@
 /**
  * Moving the view about (T5.2, C21): panning with a middle press or a left
  * one with Space held (a gesture of its own, T2.4), Space itself, the wheel
- * (zoom toward the pointer, a sideways swipe or Shift pans), and the View
- * menu's zoom and fit. The canvas's own keys (Ctrl/Cmd+0/1/=/−) are its
+ * and the trackpad (a scroll pans, a pinch or Ctrl/Cmd+scroll zooms toward
+ * the pointer, T6.23), and the View menu's zoom and fit. The canvas's own keys (Ctrl/Cmd+0/1/=/−) are its
  * keymap's (canvasKeys); from elsewhere, useViewShortcuts'.
  */
 
@@ -152,29 +152,59 @@ export function useCanvasNavigation(options: CanvasNavigationOptions): CanvasNav
     if (e.button === 1) e.preventDefault();
   }, []);
 
-  // The wheel zooms toward the pointer; a sideways swipe, or Shift, pans. Its
-  // listener isn't passive, so Ctrl+wheel doesn't zoom the page instead
+  // A scroll pans, both ways, as two fingers on a trackpad move (Shift turns
+  // a mouse wheel's sideways); a pinch or Ctrl/Cmd+scroll zooms toward the
+  // pointer (Q1, T6.23). Safari sends a trackpad pinch as gesture events of
+  // its own. The listeners aren't passive, so the page doesn't scroll or
+  // zoom instead.
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const at = (e: { clientX: number; clientY: number }) => {
+      const rect = canvas.getBoundingClientRect();
+      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    };
+    // Safari's pinch: its scale counts from the gesture's start
+    let gestureScale: number | null = null;
     const onWheel = (e: WheelEvent) => {
       const camera = cameraRef.current;
       if (!camera) return;
       e.preventDefault();
-      const sideways =
-        !e.ctrlKey && !e.metaKey && (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY));
-      if (sideways) {
-        const delta = e.deltaX !== 0 ? e.deltaX : e.deltaY;
-        camera.pan({ x: -wheelPixels(delta, e.deltaMode, canvas.clientWidth), y: 0 });
+      if (e.ctrlKey || e.metaKey) {
+        // Zoomed by Safari's gesture events while they come
+        if (gestureScale === null) camera.zoomBy(wheelZoomFactor(e, canvas.clientHeight), at(e));
         return;
       }
-      const rect = canvas.getBoundingClientRect();
-      const at = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-      // By a factor (lines and pages counted in pixels)
-      camera.zoomBy(wheelZoomFactor(e, canvas.clientHeight), at);
+      let dx = wheelPixels(e.deltaX, e.deltaMode, canvas.clientWidth);
+      let dy = wheelPixels(e.deltaY, e.deltaMode, canvas.clientHeight);
+      if (e.shiftKey && dx === 0) [dx, dy] = [dy, 0];
+      camera.pan({ x: -dx, y: -dy });
+    };
+    const onGesture = (e: Event) => {
+      e.preventDefault();
+      const camera = cameraRef.current;
+      const { scale, clientX, clientY } = e as Event & {
+        scale?: number;
+        clientX?: number;
+        clientY?: number;
+      };
+      if (e.type === 'gestureend') {
+        gestureScale = null;
+        return;
+      }
+      if (typeof scale !== 'number' || !(scale > 0)) return;
+      if (e.type === 'gesturechange' && camera && gestureScale !== null) {
+        camera.zoomBy(scale / gestureScale, at({ clientX: clientX ?? 0, clientY: clientY ?? 0 }));
+      }
+      gestureScale = scale;
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
-    return () => canvas.removeEventListener('wheel', onWheel);
+    const gestures = ['gesturestart', 'gesturechange', 'gestureend'];
+    for (const type of gestures) canvas.addEventListener(type, onGesture);
+    return () => {
+      canvas.removeEventListener('wheel', onWheel);
+      for (const type of gestures) canvas.removeEventListener(type, onGesture);
+    };
   }, [canvasRef, cameraRef]);
 
   // The View menu's Zoom In, Zoom Out, Actual Size and Fit to Window

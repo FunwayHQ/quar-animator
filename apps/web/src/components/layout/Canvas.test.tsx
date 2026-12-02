@@ -107,7 +107,8 @@ describe('Canvas', () => {
     expect(canvas).toBeInTheDocument();
     fireEvent.wheel(canvas!, { deltaX: 72, deltaY: 2 });
 
-    expect(pan).toHaveBeenCalledWith({ x: -72, y: 0 });
+    // Both ways, as the fingers moved (T6.23, Q1)
+    expect(pan).toHaveBeenCalledWith({ x: -72, y: -2 });
     pan.mockRestore();
   });
 
@@ -178,33 +179,84 @@ describe('Canvas', () => {
     });
   });
 
-  describe('wheel zoom (C11)', () => {
-    const wheel = (init: WheelEventInit) => {
-      const canvas = document.querySelector('canvas');
-      fireEvent.wheel(canvas!, init);
+  describe('trackpad and wheel (C11, T6.23, Q1)', () => {
+    const canvasEl = () => document.querySelector('canvas')!;
+    const wheel = (init: WheelEventInit) => fireEvent.wheel(canvasEl(), init);
+    const zoomText = () => screen.getByText(/^\d+%$/).textContent;
+    /** A Safari trackpad pinch event: `scale` counts from the gesture's start. */
+    const gesture = (type: string, scale: number) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.assign(event, { scale, clientX: 100, clientY: 100 });
+      act(() => {
+        canvasEl().dispatchEvent(event);
+      });
+      return event;
     };
 
-    it('comes back to the same zoom, a notch in then out', () => {
+    it('a two-finger scroll pans both ways, the zoom kept', () => {
       renderCanvas();
-      wheel({ deltaY: -100 });
-      expect(screen.queryByText('100%')).not.toBeInTheDocument();
-      wheel({ deltaY: 100 });
-      expect(screen.getByText('100%')).toBeInTheDocument();
+      const before = canvasViewCenter()!;
+      act(() => {
+        wheel({ deltaX: 30, deltaY: 40 });
+      });
+      const after = canvasViewCenter()!;
+      // Scrolling right and down shows what's right of and below the view (Y up)
+      expect(after.x - before.x).toBeCloseTo(30);
+      expect(after.y - before.y).toBeCloseTo(-40);
+      expect(zoomText()).toBe('100%');
     });
 
-    it("doesn't drop to the floor on one big wheel event", () => {
+    it('Shift turns a mouse wheel’s scroll sideways', () => {
       renderCanvas();
-      wheel({ deltaY: 1200 });
-      expect(screen.getByText('50%')).toBeInTheDocument();
+      const before = canvasViewCenter()!;
+      act(() => {
+        wheel({ deltaY: 100, shiftKey: true });
+      });
+      const after = canvasViewCenter()!;
+      expect(after.x - before.x).toBeCloseTo(100);
+      expect(after.y).toBeCloseTo(before.y);
     });
 
-    it('zooms as far for a line-mode wheel as for a pixel one', () => {
+    it('a wheel scrolling by lines pans as far as one by pixels', () => {
       renderCanvas();
-      wheel({ deltaY: 120 });
-      const byPixels = screen.getByText(/^\d+%$/).textContent;
-      wheel({ deltaY: -120 });
-      wheel({ deltaY: 3, deltaMode: 1 }); // three lines
-      expect(screen.getByText(/^\d+%$/).textContent).toBe(byPixels);
+      const before = canvasViewCenter()!;
+      act(() => {
+        wheel({ deltaY: 3, deltaMode: 1 });
+      });
+      expect(canvasViewCenter()!.y - before.y).toBeCloseTo(-120);
+    });
+
+    it('a pinch or Ctrl/Cmd+scroll zooms, and a notch in then out comes back', () => {
+      renderCanvas();
+      wheel({ deltaY: -100, ctrlKey: true });
+      expect(zoomText()).toBe('125%');
+      wheel({ deltaY: 100, ctrlKey: true });
+      expect(zoomText()).toBe('100%');
+      wheel({ deltaY: -100, metaKey: true });
+      expect(zoomText()).toBe('125%');
+    });
+
+    it('doesn’t jump on one big Ctrl+wheel event', () => {
+      renderCanvas();
+      wheel({ deltaY: 1200, ctrlKey: true });
+      expect(zoomText()).toBe('80%');
+    });
+
+    it('a Safari pinch zooms by its scale, and keeps the page from zooming', () => {
+      renderCanvas();
+      const start = gesture('gesturestart', 1);
+      expect(start.defaultPrevented).toBe(true);
+      const change = gesture('gesturechange', 1.5);
+      expect(change.defaultPrevented).toBe(true);
+      expect(zoomText()).toBe('150%');
+      gesture('gesturechange', 2);
+      expect(zoomText()).toBe('200%');
+      // A Ctrl+wheel sent with it doesn't zoom it twice
+      wheel({ deltaY: -10, ctrlKey: true });
+      expect(zoomText()).toBe('200%');
+      gesture('gestureend', 2);
+      wheel({ deltaY: -10, ctrlKey: true });
+      expect(zoomText()).not.toBe('200%');
     });
   });
 

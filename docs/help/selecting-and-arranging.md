@@ -271,12 +271,13 @@ browser doesn't let it, a message says so: press [[Mod+V]] instead.
 
 ## Move around the canvas {#view}
 
-- **Pan:** hold [[Space]] and drag, drag with the middle mouse button, or use
-  the Hand tool ([[H]]) and drag. Scrolling sideways (or with [[Shift]] held)
-  pans left and right.
-- **Zoom:** scroll to zoom in and out around the pointer. The bar along the
-  bottom of the canvas shows the zoom, from 10% to 3200%, and where the pointer
-  is.
+- **Pan:** scroll, or move two fingers on a trackpad, in any direction. Or
+  hold [[Space]] and drag, drag with the middle mouse button, or use the Hand
+  tool ([[H]]) and drag. With a mouse wheel, hold [[Shift]] to scroll left and
+  right.
+- **Zoom:** pinch on a trackpad, or hold [[Mod]] and scroll, to zoom in and out
+  around the pointer. The bar along the bottom of the canvas shows the zoom,
+  from 10% to 3200%, and where the pointer is.
 
 | Choose                   | Shortcut  | To                               |
 | ------------------------ | --------- | -------------------------------- |

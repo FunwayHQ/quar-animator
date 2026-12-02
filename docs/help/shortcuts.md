@@ -167,7 +167,9 @@ switches to Direct Selection), or double-click text to edit it.
 | [[Mod+1]]              | Zoom to 100%                     |
 | [[Mod+0]]              | Fit to Window                    |
 | [[Space]]+drag         | pan the canvas (pointer over it) |
+| scroll                 | pan the canvas, any direction    |
 | [[Shift]]+scroll       | pan left and right               |
+| [[Mod]]+scroll, pinch  | zoom around the pointer          |
 | [[Shift+R]]            | Show Rulers                      |
 | [[Shift+G]]            | Show Guides                      |
 | [[Delete]], on a guide | removes the guide you clicked    |

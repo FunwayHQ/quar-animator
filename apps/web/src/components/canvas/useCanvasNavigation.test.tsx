@@ -1,8 +1,9 @@
 /**
  * Moving the view about, in a hook of its own (T5.2, C21): pans, Space, the
- * wheel and the View menu's zoom, out of Canvas.tsx. Canvas.gestures.test.tsx
- * and Canvas.test.tsx still check them through the canvas (a pan from a
- * handle, across a ruler, Magic Mouse swipes, wheel zoom's steps).
+ * wheel and trackpad, and the View menu's zoom, out of Canvas.tsx.
+ * Canvas.gestures.test.tsx and Canvas.test.tsx still check them through the
+ * canvas (a pan from a handle, across a ruler, Magic Mouse swipes, a pinch,
+ * zoom steps).
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -205,7 +206,7 @@ describe('useCanvasNavigation', () => {
     expect(left.defaultPrevented).toBe(false);
   });
 
-  it('zooms toward the pointer with the wheel, and pans on a sideways swipe or Shift', () => {
+  it('zooms toward the pointer on a pinch or Ctrl/Cmd+scroll, and pans on a scroll (T6.23)', () => {
     const { canvas } = mount();
     const wheel = (init: WheelEventInit) => {
       const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init });
@@ -216,7 +217,7 @@ describe('useCanvasNavigation', () => {
     };
 
     const under = camera.screenToWorld({ x: 200, y: 150 });
-    const zoomed = wheel({ deltaY: -100, clientX: 200, clientY: 150 });
+    const zoomed = wheel({ deltaY: -100, clientX: 200, clientY: 150, ctrlKey: true });
     expect(zoomed.defaultPrevented).toBe(true);
     expect(camera.zoom).toBeGreaterThan(1);
     // The point under the pointer stays under it
@@ -226,9 +227,12 @@ describe('useCanvasNavigation', () => {
 
     const zoom = camera.zoom;
     const x = camera.position.x;
+    const y0 = camera.position.y;
     wheel({ deltaX: 80, deltaY: 5 });
     expect(camera.zoom).toBe(zoom);
     expect(camera.position.x).not.toBe(x);
+    // Both ways, as two fingers move
+    expect(camera.position.y).not.toBe(y0);
     const y = camera.position.y;
     const x2 = camera.position.x;
     wheel({ deltaY: 40, shiftKey: true });
