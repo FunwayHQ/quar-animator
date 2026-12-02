@@ -8,7 +8,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { Camera, SceneGraph, createDefaultTransform } from '@quar/core';
 import type { SelectionTool } from '@quar/core';
-import type { Node, Rect, ToolType } from '@quar/types';
+import type { Node, ToolType } from '@quar/types';
 import { useEditorStore } from '../../stores/editorStore';
 import {
   rectOnScreen,
@@ -78,7 +78,6 @@ describe('useSelectionOverlay', () => {
       handles: [],
       unseen: false,
       pivot: null,
-      marquee: null,
     });
   });
 
@@ -135,15 +134,6 @@ describe('useSelectionOverlay', () => {
     rerender({ ...baseProps(), ...props, activeTool: 'rectangle' });
     expect(result.current.pivot).toBeNull();
   });
-
-  it('puts the marquee on screen while it has an area', () => {
-    const marqueeRect: Rect = { x: 0, y: 0, width: 50, height: 30 };
-    const { result, rerender } = mount({ marqueeRect });
-    expect(result.current.marquee?.width).toBeCloseTo(50);
-    expect(result.current.marquee?.height).toBeCloseTo(30);
-    rerender({ ...baseProps(), marqueeRect: { x: 0, y: 0, width: 50, height: 0 } });
-    expect(result.current.marquee).toBeNull();
-  });
 });
 
 /** The inputs mount() starts from, for rerenders that change a few. */
@@ -157,7 +147,6 @@ function baseProps(): SelectionOverlayInputs {
     cameraRef: { current: camera },
     cameraVersion: 0,
     activeTool: 'selection',
-    marqueeRect: null,
     getSelectionTool: () => null,
   };
 }

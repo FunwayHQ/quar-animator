@@ -2,8 +2,9 @@
  * What the selection overlay draws, on screen (T5.2, C21): the selection's
  * frame (T3.3: the one box the Selection tool takes hold of too, turned with
  * what's drawn, bound meshes where their bones pose them), its handles, a
- * faint box for what shows nothing now, the rotate pivot, and the marquee.
- * Out of Canvas.tsx, where each was a memo of its own.
+ * faint box for what shows nothing now, and the rotate pivot. Out of
+ * Canvas.tsx, where each was a memo of its own. (The marquee is the tool's:
+ * ToolOverlays.)
  */
 
 import { useMemo, useRef } from 'react';
@@ -44,8 +45,6 @@ export interface SelectionOverlayInputs {
   /** Counts the camera's moves: the camera pans and zooms in place. */
   cameraVersion: number;
   activeTool: ToolType;
-  /** The marquee being dragged, on the page. */
-  marqueeRect: Rect | null;
   /** The Selection tool, which knows where its rotate handle turns the selection. */
   getSelectionTool: () => SelectionTool | null | undefined;
 }
@@ -61,8 +60,6 @@ export interface SelectionOverlayGeometry {
   unseen: boolean;
   /** Where the rotate handle turns it, on screen (the Selection tool's only). */
   pivot: Vector2 | null;
-  /** The marquee on screen, while it has an area. */
-  marquee: Rect | null;
 }
 
 export function useSelectionOverlay(inputs: SelectionOverlayInputs): SelectionOverlayGeometry {
@@ -75,7 +72,6 @@ export function useSelectionOverlay(inputs: SelectionOverlayInputs): SelectionOv
     cameraRef,
     cameraVersion,
     activeTool,
-    marqueeRect,
   } = inputs;
   const handlesRef = useRef(new TransformHandles());
   const getSelectionToolRef = useRef(inputs.getSelectionTool);
@@ -131,13 +127,5 @@ export function useSelectionOverlay(inputs: SelectionOverlayInputs): SelectionOv
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the camera pans and zooms in place, the tool's drag state lives in the tool
   }, [activeTool, worldBounds, cameraVersion, gestureActive]);
 
-  const marquee = useMemo(() => {
-    const camera = cameraRef.current;
-    if (!marqueeRect || !camera) return null;
-    const rect = rectOnScreen(camera, marqueeRect);
-    return rect.width > 0 && rect.height > 0 ? rect : null;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the camera pans and zooms in place: cameraVersion says when
-  }, [marqueeRect, cameraVersion]);
-
-  return { bounds, rotation: frame?.rotation ?? 0, handles, unseen, pivot, marquee };
+  return { bounds, rotation: frame?.rotation ?? 0, handles, unseen, pivot };
 }

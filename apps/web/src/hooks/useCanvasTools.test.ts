@@ -99,13 +99,13 @@ describe('useCanvasTools', () => {
     it('should return default cursor', () => {
       const { result } = renderHook(() => useCanvasTools({ camera, sceneGraph }));
 
-      expect(result.current.cursor).toBe('default');
+      expect(result.current.overlay.get().cursor).toBe('default');
     });
 
     it('should have null previewNode initially', () => {
       const { result } = renderHook(() => useCanvasTools({ camera, sceneGraph }));
 
-      expect(result.current.previewNode).toBeNull();
+      expect(result.current.overlay.get().preview).toBeNull();
     });
   });
 
@@ -131,7 +131,7 @@ describe('useCanvasTools', () => {
         useEditorStore.getState().setActiveTool('rectangle');
       });
 
-      expect(result.current.cursor).toBe('crosshair');
+      expect(result.current.overlay.get().cursor).toBe('crosshair');
     });
 
     it('should sync pen tool', () => {
@@ -225,8 +225,8 @@ describe('useCanvasTools', () => {
         );
       });
 
-      expect(result.current.previewNode).not.toBeNull();
-      expect(result.current.previewNode?.type).toBe('rectangle');
+      expect(result.current.overlay.get().preview).not.toBeNull();
+      expect(result.current.overlay.get().preview?.type).toBe('rectangle');
     });
 
     it('should clear preview node on pointer up', () => {
@@ -260,7 +260,7 @@ describe('useCanvasTools', () => {
         );
       });
 
-      expect(result.current.previewNode).toBeNull();
+      expect(result.current.overlay.get().preview).toBeNull();
     });
   });
 
@@ -1082,12 +1082,10 @@ describe('useCanvasTools', () => {
       expect(useEditorStore.getState().directSelectionPoints).toEqual([
         { nodeId: 'a', pointIndex: 1 },
       ]);
-      expect(result.current.directSelectionPoints).toEqual([{ nodeId: 'a', pointIndex: 1 }]);
 
       for (const step of ['undo', 'redo'] as const) {
         act(() => useEditorStore.getState()[step](sceneGraph));
         expect(useEditorStore.getState().directSelectionPoints).toEqual([]);
-        expect(result.current.directSelectionPoints).toEqual([]);
         expect(tool().getSelectedPoints()).toEqual([]);
         act(() => result.current.handleKeyDown(createMockKeyboardEvent('Delete')));
         expect((sceneGraph.getNode('a') as { points: unknown[] }).points).toHaveLength(4);
@@ -1104,7 +1102,8 @@ describe('useCanvasTools', () => {
       act(() =>
         useEditorStore.getState().setDirectSelectionPoints([{ nodeId: 'a', pointIndex: 3 }])
       );
-      expect(result.current.directSelectionPoints).toEqual([{ nodeId: 'a', pointIndex: 3 }]);
+      // (The points overlay reads them from the store: ToolOverlays.test.tsx)
+      expect(result.current.overlay.get().pointsTool).toBe(true);
       act(() => result.current.handleKeyDown(createMockKeyboardEvent('Delete')));
       expect((sceneGraph.getNode('a') as { points: unknown[] }).points).toHaveLength(3);
       expect(useEditorStore.getState().directSelectionPoints).toEqual([]);
@@ -1156,7 +1155,7 @@ describe('useCanvasTools', () => {
           createMockPointerEvent()
         )
       );
-      expect(result.current.directSelectionPathNodes.map((n) => n.id)).toEqual(['tri']);
+      expect(result.current.overlay.get().pointPaths.map((n) => n.id)).toEqual(['tri']);
 
       const before = renders;
       // Each move its own event, as a browser sends them
@@ -1675,11 +1674,11 @@ describe('useCanvasTools', () => {
       act(() => useEditorStore.getState().setActiveTool('rectangle'));
       down(result, { x: 0, y: 0 });
       move(result, { x: 80, y: -60 });
-      expect(result.current.previewNode).not.toBeNull();
+      expect(result.current.overlay.get().preview).not.toBeNull();
 
       escape(result);
 
-      expect(result.current.previewNode).toBeNull();
+      expect(result.current.overlay.get().preview).toBeNull();
     });
 
     it('says the tool is busy while a drag is live, for keys handled elsewhere', () => {
@@ -1709,7 +1708,7 @@ describe('useCanvasTools', () => {
 
       act(() => undoEdit(sceneGraph));
 
-      const preview = result.current.previewNode as { points: unknown[] } | null;
+      const preview = result.current.overlay.get().preview as { points: unknown[] } | null;
       expect(preview?.points).toHaveLength(2);
       expect(useEditorStore.getState().undoStack).toHaveLength(steps);
       expect(sceneGraph.getNode('kept')).toBeDefined();

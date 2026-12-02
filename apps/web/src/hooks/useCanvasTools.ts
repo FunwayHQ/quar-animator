@@ -15,22 +15,13 @@ import {
   PointMagnetTool,
   BrushTool,
   EraserTool,
-  type SmartGuide,
-  type PenTarget,
 } from '@quar/core';
 import { compactMorphOffsets } from '@quar/rigging';
 import type { MorphVertexOffset } from '@quar/types';
-import type {
-  CanvasPointerEvent,
-  Node,
-  PathNode,
-  ImageNode,
-  PathPoint,
-  Rect,
-  Vector2,
-} from '@quar/types';
+import type { CanvasPointerEvent, Node, PathNode, ImageNode, Rect, Vector2 } from '@quar/types';
 import { useEditorStore } from '../stores/editorStore';
 import { createToolHost, type ToolHost, type ToolHostCanvas } from '../stores/toolHost';
+import { createToolOverlay, type ToolOverlay } from '../stores/toolOverlay';
 import { setCanvasTool } from '../services/canvasTool';
 import { toast } from '../components/common/Toast';
 
@@ -79,32 +70,14 @@ export interface UseCanvasToolsReturn {
   handleKeyDown: (event: React.KeyboardEvent | KeyboardEvent) => void;
   /** Handle key up event on canvas (or a key let go elsewhere meant for it) */
   handleKeyUp: (event: React.KeyboardEvent | KeyboardEvent) => void;
-  /** Current preview node from active tool (null when not dragging) */
-  previewNode: Node | null;
-  /** Current cursor for active tool */
-  cursor: string;
-  /** Current path points when using PenTool */
-  penToolPath: PathPoint[];
-  /** The Pen's line to the pointer, and whether a click would close the path */
-  penRubberBand: { to: Vector2; closing: boolean } | null;
-  /** Dynamic alignment and spacing guides shown while moving a selection */
-  smartGuides: SmartGuide[];
-  /** Whether PenTool is currently drawing */
-  isPenToolDrawing: boolean;
-  /** The point or handle end of the Pen's path that a press would take hold of */
-  penHover: PenTarget | null;
-  /** Whether DirectSelectionTool is currently active */
-  isDirectSelectionActive: boolean;
-  /** Selected point indices when DirectSelectionTool is active */
-  directSelectionPoints: Array<{ nodeId: string; pointIndex: number }>;
+  /**
+   * What the tool shows over the canvas (its preview, cursor, marquee, the
+   * Pen's path, smart guides, the layers it shows points on), read by the
+   * overlays that draw each (`useToolOverlay`) so the canvas isn't drawn again.
+   */
+  overlay: ToolOverlay;
   /** Delete selected points in DirectSelectionTool */
   deleteDirectSelectionPoints: () => void;
-  /** All visible path nodes (for DirectSelection overlay) */
-  directSelectionPathNodes: PathNode[];
-  /** All visible image nodes with vertex editing (for DirectSelection overlay) */
-  directSelectionImageNodes: ImageNode[];
-  /** Current marquee selection rectangle in world coordinates (null when not marquee-selecting) */
-  marqueeRect: Rect | null;
 }
 
 // ============================================================================
@@ -150,14 +123,6 @@ function isShown(sceneGraph: SceneGraph, node: Node): boolean {
 /** Whether two lists hold the same nodes, in the same order. */
 function sameNodes(a: readonly Node[], b: readonly Node[]): boolean {
   return a.length === b.length && a.every((node, i) => node === b[i]);
-}
-
-/**
- * State updater that empties a list, keeping it as it is when already empty:
- * a new empty list each pointer move would redraw the canvas every time.
- */
-function emptied<T>(list: T[]): T[] {
-  return list.length === 0 ? list : [];
 }
 
 // ============================================================================
@@ -228,28 +193,9 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
   sceneGraphRef.current = sceneGraph;
   const toolManagerRef = useRef<ToolManager | null>(null);
 
-  // Track preview node for rendering
-  const [previewNode, setPreviewNode] = useState<Node | null>(null);
-  const [cursor, setCursor] = useState<string>('default');
-  const [smartGuides, setSmartGuides] = useState<SmartGuide[]>([]);
-
-  // Track PenTool state for overlay
-  const [penToolPath, setPenToolPath] = useState<PathPoint[]>([]);
-  const [penRubberBand, setPenRubberBand] = useState<{ to: Vector2; closing: boolean } | null>(
-    null
-  );
-  const [isPenToolDrawing, setIsPenToolDrawing] = useState(false);
-  const [penHover, setPenHover] = useState<PenTarget | null>(null);
-
-  // Track marquee selection rect for overlay
-  const [marqueeRect, setMarqueeRect] = useState<Rect | null>(null);
-
-  // Track DirectSelectionTool state for overlay
-  const [isDirectSelectionActive, setIsDirectSelectionActive] = useState(false);
-  // The picked points: the store's (Direct Selection keeps them there, T3.5)
-  const directSelectionPoints = useEditorStore((state) => state.directSelectionPoints);
-  const [directSelectionPathNodes, setDirectSelectionPathNodes] = useState<PathNode[]>([]);
-  const [directSelectionImageNodes, setDirectSelectionImageNodes] = useState<ImageNode[]>([]);
+  // What the tool shows over the canvas, outside React state: only the
+  // overlays reading a part of it are drawn again as it changes (T5.3)
+  const [overlay] = useState(createToolOverlay);
 
   // The tool picked in the toolbar (or by a key): the manager follows it
   const activeTool = useEditorStore((state) => state.activeTool);
@@ -274,8 +220,8 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
       sceneGraph: sceneGraphRef.current,
       camera,
       getCanvas: () => measuresRef.current,
-      onToolChange: () => setCursor(toolManagerRef.current?.getCursor() ?? 'default'),
-      onSmartGuidesChange: setSmartGuides,
+      onToolChange: () => overlay.set({ cursor: toolManagerRef.current?.getCursor() ?? 'default' }),
+      onSmartGuidesChange: (smartGuides) => overlay.set({ smartGuides }),
     });
     const manager = new ToolManager(host.options);
 
@@ -284,7 +230,7 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
 
     hostRef.current = host;
     toolManagerRef.current = manager;
-    setCursor(manager.getCursor());
+    overlay.set({ cursor: manager.getCursor() });
 
     return () => {
       manager.dispose();
@@ -295,56 +241,42 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camera]);
 
-  // Sync marquee rect state for overlay
+  // The marquee being dragged, if the tool drags one
   const syncMarqueeState = useCallback(() => {
-    if (!toolManagerRef.current) {
-      setMarqueeRect(null);
-      return;
+    const tool = toolManagerRef.current?.getActiveTool();
+    let marquee: Rect | null = null;
+    if (tool?.type === 'selection') marquee = (tool as SelectionTool).getMarqueeRect();
+    else if (tool?.type === 'direct-selection') {
+      marquee = (tool as DirectSelectionTool).getMarqueeRect();
     }
-    const tool = toolManagerRef.current.getActiveTool();
-    if (tool?.type === 'selection') {
-      setMarqueeRect((tool as SelectionTool).getMarqueeRect());
-    } else if (tool?.type === 'direct-selection') {
-      setMarqueeRect((tool as DirectSelectionTool).getMarqueeRect());
-    } else {
-      setMarqueeRect(null);
-    }
-  }, []);
+    overlay.set({ marquee });
+  }, [overlay]);
 
-  // Sync PenTool path state for overlay
+  // The Pen's path, its line to the pointer, and what a press would take hold of
   const syncPenToolState = useCallback(() => {
     if (!toolManagerRef.current) return;
-
     const tool = toolManagerRef.current.getActiveTool();
     if (tool?.type === 'pen') {
       const penTool = tool as PenTool;
-      setPenToolPath(penTool.getCurrentPath());
-      setIsPenToolDrawing(penTool.isCurrentlyDrawing());
-      setPenRubberBand(penTool.getRubberBand());
-      // A new object only when it changes, so a hover doesn't redraw the overlay
+      // A new hover only when it changes, so a hover doesn't redraw the overlay
       const hover = penTool.getHoverTarget();
-      setPenHover((was) =>
-        was?.kind === hover?.kind && was?.index === hover?.index ? was : hover
-      );
+      const was = overlay.get().penHover;
+      overlay.set({
+        penPath: penTool.getCurrentPath(),
+        penDrawing: penTool.isCurrentlyDrawing(),
+        penRubberBand: penTool.getRubberBand(),
+        penHover: was?.kind === hover?.kind && was?.index === hover?.index ? was : hover,
+      });
     } else {
-      setPenToolPath(emptied);
-      setIsPenToolDrawing(false);
-      setPenRubberBand(null);
-      setPenHover(null);
+      overlay.set({ penDrawing: false, penRubberBand: null, penHover: null });
+      if (overlay.get().penPath.length > 0) overlay.set({ penPath: [] });
     }
-  }, []);
+  }, [overlay]);
 
-  // Sync DirectSelectionTool state for overlay
+  // Direct Selection's layers to show points on
   const syncDirectSelectionState = useCallback(() => {
-    if (!toolManagerRef.current) {
-      setIsDirectSelectionActive(false);
-      return;
-    }
-
-    const tool = toolManagerRef.current.getActiveTool();
+    const tool = toolManagerRef.current?.getActiveTool();
     if (tool?.type === 'direct-selection') {
-      setIsDirectSelectionActive(true);
-
       // The selected paths and pictures that are shown, for the overlay (the
       // selection as it is now: a ref could be a render behind). Found from
       // the selection, not a walk of the scene, and kept the same while they
@@ -359,25 +291,33 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
         if (node.type === 'path') paths.push(node);
         else if (node.type === 'image') images.push(node);
       }
-      setDirectSelectionPathNodes((was) => (sameNodes(was, paths) ? was : paths));
-      setDirectSelectionImageNodes((was) => (sameNodes(was, images) ? was : images));
+      const shown = overlay.get();
+      overlay.set({
+        pointsTool: true,
+        pointPaths: sameNodes(shown.pointPaths, paths) ? shown.pointPaths : paths,
+        pointImages: sameNodes(shown.pointImages, images) ? shown.pointImages : images,
+      });
     } else {
-      setIsDirectSelectionActive(false);
-      setDirectSelectionPathNodes(emptied);
-      setDirectSelectionImageNodes(emptied);
+      overlay.set({ pointsTool: false });
+      const shown = overlay.get();
+      if (shown.pointPaths.length > 0 || shown.pointImages.length > 0) {
+        overlay.set({ pointPaths: [], pointImages: [] });
+      }
       // Panels showing the points needn't redraw either
       const store = useEditorStore.getState();
       if (store.directSelectionPoints.length > 0) store.setDirectSelectionPoints([]);
     }
-  }, []);
+  }, [overlay]);
 
   // Sync active tool with ToolManager when it changes
   useEffect(() => {
     if (toolManagerRef.current) {
       toolManagerRef.current.setActiveTool(activeTool);
-      setCursor(toolManagerRef.current.getCursor());
       // The last tool's preview goes with it (D10)
-      setPreviewNode(toolManagerRef.current.getPreviewNode());
+      overlay.set({
+        cursor: toolManagerRef.current.getCursor(),
+        preview: toolManagerRef.current.getPreviewNode(),
+      });
       syncMarqueeState();
       syncDirectSelectionState();
 
@@ -403,7 +343,7 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
         }
       }
     }
-  }, [activeTool, syncDirectSelectionState, syncMarqueeState]);
+  }, [activeTool, overlay, syncDirectSelectionState, syncMarqueeState]);
 
   // Bridge Smart Bone recording: load existing offsets on start, save on stop
   useEffect(() => {
@@ -485,17 +425,12 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
 
       const canvasEvent = createCanvasPointerEvent(screenPos, worldPos, event, clickCount);
       toolManagerRef.current?.handlePointerDown(canvasEvent);
-
-      // Update preview
-      const preview = toolManagerRef.current.getPreviewNode();
-      setPreviewNode(preview);
-
-      // Sync tool overlay state
+      overlay.set({ preview: toolManagerRef.current.getPreviewNode() });
       syncPenToolState();
       syncDirectSelectionState();
       syncMarqueeState();
     },
-    [syncPenToolState, syncDirectSelectionState, syncMarqueeState]
+    [overlay, syncPenToolState, syncDirectSelectionState, syncMarqueeState]
   );
 
   const handlePointerMove = useCallback(
@@ -504,20 +439,16 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
 
       const canvasEvent = createCanvasPointerEvent(screenPos, worldPos, event);
       toolManagerRef.current?.handlePointerMove(canvasEvent);
-
-      // Update preview
-      const preview = toolManagerRef.current.getPreviewNode();
-      setPreviewNode(preview);
-
-      // Update cursor (for dynamic cursors like resize handles)
-      setCursor(toolManagerRef.current.getCursor());
-
-      // Sync tool overlay state during drag
+      // Its preview, and its cursor (over a resize handle, say)
+      overlay.set({
+        preview: toolManagerRef.current.getPreviewNode(),
+        cursor: toolManagerRef.current.getCursor(),
+      });
       syncPenToolState();
       syncDirectSelectionState();
       syncMarqueeState();
     },
-    [syncPenToolState, syncDirectSelectionState, syncMarqueeState]
+    [overlay, syncPenToolState, syncDirectSelectionState, syncMarqueeState]
   );
 
   const handlePointerUp = useCallback(
@@ -526,16 +457,12 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
 
       const canvasEvent = createCanvasPointerEvent(screenPos, worldPos, event);
       toolManagerRef.current?.handlePointerUp(canvasEvent);
-
-      // Clear preview
-      setPreviewNode(null);
-
-      // Sync tool overlay state
+      overlay.set({ preview: null });
       syncPenToolState();
       syncDirectSelectionState();
       syncMarqueeState();
     },
-    [syncPenToolState, syncDirectSelectionState, syncMarqueeState]
+    [overlay, syncPenToolState, syncDirectSelectionState, syncMarqueeState]
   );
 
   // The picked points need no handing over: Direct Selection reads and
@@ -599,12 +526,11 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
   const refreshToolState = useCallback(() => {
     const manager = toolManagerRef.current;
     if (!manager) return;
-    setPreviewNode(manager.getPreviewNode());
-    setCursor(manager.getCursor());
+    overlay.set({ preview: manager.getPreviewNode(), cursor: manager.getCursor() });
     syncPenToolState();
     syncDirectSelectionState();
     syncMarqueeState();
-  }, [syncPenToolState, syncDirectSelectionState, syncMarqueeState]);
+  }, [overlay, syncPenToolState, syncDirectSelectionState, syncMarqueeState]);
 
   // Keys handled outside the canvas (tool keys, undo) reach its tool (T2.1)
   useEffect(() => {
@@ -689,18 +615,7 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
     cancelTool,
     handleKeyDown,
     handleKeyUp,
-    previewNode,
-    cursor,
-    penToolPath,
-    penRubberBand,
-    smartGuides,
-    isPenToolDrawing,
-    penHover,
-    isDirectSelectionActive,
-    directSelectionPoints,
-    directSelectionPathNodes,
-    directSelectionImageNodes,
+    overlay,
     deleteDirectSelectionPoints,
-    marqueeRect,
   };
 }

@@ -1,16 +1,15 @@
 import { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import { SelectionManager } from '@quar/core';
 import type { SelectionTool } from '@quar/core';
-import type { ArtboardNode, Node, Vector2 } from '@quar/types';
+import type { ArtboardNode, Vector2 } from '@quar/types';
 import { useCanvasTools } from '../../hooks/useCanvasTools';
 import { useToolShortcuts } from '../../hooks/useToolShortcuts';
 import { useEditShortcuts } from '../../hooks/useEditShortcuts';
 import { useEditorStore } from '../../stores/editorStore';
+import { useToolOverlay, type ToolOverlay } from '../../stores/toolOverlay';
 import { useSceneGraph } from '../../contexts/SceneGraphContext';
 import { SelectionOverlay } from '../canvas/SelectionOverlay';
 import { idsOfType, useListedNodes } from '../canvas/listedNodes';
-import { PenToolOverlay } from '../canvas/PenToolOverlay';
-import { DirectSelectionOverlay } from '../canvas/DirectSelectionOverlay';
 import { GradientHandleOverlay } from '../canvas/GradientHandleOverlay';
 import { CanvasRuler, RULER_SIZE } from '../canvas/CanvasRuler';
 import { TextEditOverlay } from '../canvas/TextEditOverlay';
@@ -20,7 +19,7 @@ import { deleteKeyTarget } from '../canvas/deleteKeyTarget';
 import { ArtboardOverlay } from '../canvas/ArtboardOverlay';
 import { SequenceBadgesOverlay } from '../canvas/SequenceBadgesOverlay';
 import { GuideOverlay } from '../canvas/GuideOverlay';
-import { SmartGuidesOverlay } from '../canvas/SmartGuidesOverlay';
+import { ToolMarquee, ToolPenPath, ToolPoints, ToolSmartGuides } from '../canvas/ToolOverlays';
 import { WeightPaintOverlay } from '../canvas/WeightPaintOverlay';
 import { PointMagnetOverlay } from '../canvas/PointMagnetOverlay';
 import { EraserCursorOverlay } from '../canvas/EraserCursorOverlay';
@@ -93,8 +92,8 @@ export function Canvas({
   // A press still followed is let go when the canvas goes
   useEffect(() => () => gestureRef.current?.dispose(), []);
 
-  // What a tool is drawing, for the frame loop (set below, once the tools say)
-  const previewNodeRef = useRef<Node | null>(null);
+  // What the tool shows, for the frame loop (set below, once the tools are made)
+  const toolOverlayRef = useRef<ToolOverlay | null>(null);
 
   // WebGL, the camera and the frame loop: drawn when something shown changed
   const {
@@ -113,7 +112,7 @@ export function Canvas({
     containerRef,
     sceneGraph,
     selectedNodeIds,
-    getPreviewNode: () => previewNodeRef.current,
+    getPreviewNode: () => toolOverlayRef.current?.get().preview ?? null,
     // The tools come next (they need the camera); asked only as frames are drawn
     getToolManager: () => _toolManagerRef.current,
   });
@@ -128,19 +127,8 @@ export function Canvas({
     cancelTool,
     handleKeyDown: toolKeyDown,
     handleKeyUp: toolKeyUp,
-    previewNode,
-    cursor: toolCursor,
-    penToolPath,
-    penRubberBand,
-    isPenToolDrawing,
-    penHover,
-    isDirectSelectionActive,
-    directSelectionPoints,
-    directSelectionPathNodes,
-    directSelectionImageNodes,
+    overlay: toolOverlay,
     deleteDirectSelectionPoints,
-    marqueeRect,
-    smartGuides,
   } = useCanvasTools({
     camera: cameraReady ? cameraRef.current : null,
     sceneGraph,
@@ -202,10 +190,30 @@ export function Canvas({
     };
   }, [sceneGraphRef]);
 
+  // What the tool shows over the canvas, read by the overlays that draw each
+  // part (ToolOverlays): its changes don't draw the canvas again (T5.3). The
+  // canvas reads only whether Direct Selection shows points
+  toolOverlayRef.current = toolOverlay;
+  const pointsTool = useToolOverlay(toolOverlay, (state) => state.pointsTool);
+  const pointsShown = useToolOverlay(
+    toolOverlay,
+    (state) => state.pointsTool && (state.pointPaths.length > 0 || state.pointImages.length > 0)
+  );
+
   // The tool's preview, drawn on the next frame; its cached shape goes when it ends
-  previewNodeRef.current = previewNode;
-  useEffect(() => invalidate(), [previewNode, invalidate]);
-  usePreviewRelease(previewNode?.id ?? null, shapeRendererRef);
+  useEffect(() => {
+    let shown = toolOverlay.get().preview;
+    return toolOverlay.subscribe(() => {
+      const preview = toolOverlay.get().preview;
+      if (preview === shown) return;
+      shown = preview;
+      invalidate();
+    });
+  }, [toolOverlay, invalidate]);
+  usePreviewRelease(
+    useToolOverlay(toolOverlay, (state) => state.preview?.id ?? null),
+    shapeRendererRef
+  );
 
   // Enable tool shortcuts
   useToolShortcuts();
@@ -220,7 +228,6 @@ export function Canvas({
     cameraRef,
     cameraVersion,
     activeTool,
-    marqueeRect,
     getSelectionTool: () => _toolManagerRef.current?.getTool<SelectionTool>('selection'),
   });
 
@@ -313,8 +320,6 @@ export function Canvas({
   );
 
   // Panning (a middle press, Space held), the wheel and the View menu's zoom
-  const toolCursorRef = useRef(toolCursor);
-  toolCursorRef.current = toolCursor;
   const navigation = useCanvasNavigation({
     canvasRef,
     containerRef,
@@ -322,8 +327,20 @@ export function Canvas({
     cameraReady,
     sceneGraph,
     gestureRef,
-    getToolCursor: () => toolCursorRef.current,
+    getToolCursor: () => toolOverlay.get().cursor,
   });
+
+  // The tool's cursor on the canvas as it changes (over a handle, say), unless
+  // a pan's hand shows: set on the element, so the canvas isn't drawn again
+  const { isPanning, isSpaceHeld } = navigation;
+  useEffect(() => {
+    const show = () => {
+      const canvas = canvasRef.current;
+      if (canvas && !isSpaceHeld() && !isPanning()) canvas.style.cursor = toolOverlay.get().cursor;
+    };
+    show();
+    return toolOverlay.subscribe(show);
+  }, [toolOverlay, isPanning, isSpaceHeld]);
 
   const handlePointerMove = useCallback(
     (e: React.PointerEvent) => {
@@ -344,11 +361,8 @@ export function Canvas({
       if (!gestureRef.current?.active) {
         toolPointerMove(positions.screenPos, positions.worldPos, e.nativeEvent);
       }
-
-      // Update cursor based on state
-      if (!navigation.isSpaceHeld()) canvas.style.cursor = toolCursor;
     },
-    [getCanvasPositions, toolPointerMove, toolCursor, cameraRef, navigation]
+    [getCanvasPositions, toolPointerMove, cameraRef, navigation]
   );
 
   // Pasted and dropped onto the canvas: layers, SVGs, pictures, videos, sounds, projects
@@ -379,9 +393,10 @@ export function Canvas({
       if (command === 'browser') return;
       if (command === 'delete') {
         // Unless the tool has something of its own to remove (a Pen point, picked points)
+        const shown = toolOverlay.get();
         const target = deleteKeyTarget({
-          penDrawing: isPenToolDrawing,
-          directSelectionActive: isDirectSelectionActive,
+          penDrawing: shown.penDrawing,
+          directSelectionActive: shown.pointsTool,
           directSelectionPointCount: state.directSelectionPoints.length,
         });
         if (target === 'tool') toolKeyDown(e);
@@ -412,7 +427,7 @@ export function Canvas({
         case 'select-all': {
           // Editing a path's points: all its points, not all layers
           const editingPath =
-            isDirectSelectionActive &&
+            toolOverlay.get().pointsTool &&
             [...state.selectedNodeIds].some((id) => sceneGraph.getNode(id)?.type === 'path');
           if (editingPath) toolKeyDown(e);
           else state.selectAll(sceneGraph);
@@ -451,7 +466,7 @@ export function Canvas({
           return;
       }
     },
-    [toolKeyDown, cancelTool, sceneGraph, isPenToolDrawing, isDirectSelectionActive, cameraRef]
+    [toolKeyDown, cancelTool, sceneGraph, toolOverlay, cameraRef]
   );
 
   const handleKeyUp = useCallback(
@@ -481,7 +496,7 @@ export function Canvas({
       const state = useEditorStore.getState();
       const canvas = canvasRef.current;
       const camera = cameraRef.current;
-      const pickedPoints = isDirectSelectionActive && state.directSelectionPoints.length > 0;
+      const pickedPoints = toolOverlay.get().pointsTool && state.directSelectionPoints.length > 0;
       if (canvas && camera && !state.gestureActive && !pickedPoints) {
         const box = canvas.getBoundingClientRect();
         const screen = { x: e.clientX - box.left, y: e.clientY - box.top };
@@ -497,7 +512,7 @@ export function Canvas({
       setContextMenu({ x: e.clientX, y: e.clientY });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the tool manager is a ref
-    [isDirectSelectionActive]
+    [toolOverlay]
   );
 
   // A guide dragged out of a ruler (kept the same, so the rulers aren't redrawn for each move, T4.1)
@@ -514,12 +529,16 @@ export function Canvas({
   );
 
   // Built as the menu opens, and again while it's open if what it acts on
-  // changes (not for each move of a drag: it walks the scene, T4.1)
+  // changes (not for each move of a drag: it walks the scene, T4.1). The
+  // picked points only while it's open: a box picking points draws nothing again
+  const pickedForMenu = useEditorStore((state) =>
+    contextMenu ? state.directSelectionPoints : null
+  );
   const contextMenuItems = useMemo(
     (): ContextMenuEntry[] =>
       contextMenu
         ? buildCanvasMenu(useEditorStore.getState(), sceneGraph, {
-            directSelection: isDirectSelectionActive,
+            directSelection: pointsTool,
             deletePickedPoints: deleteDirectSelectionPoints,
             paste: pasteFromMenus,
             bindVertices: (node) => shapeRendererRef.current?.getBindVertices(node),
@@ -531,9 +550,9 @@ export function Canvas({
       sceneGraphVersion,
       selectedNodeIds,
       ikChains,
-      directSelectionPoints,
+      pickedForMenu,
       sceneGraph,
-      isDirectSelectionActive,
+      pointsTool,
       deleteDirectSelectionPoints,
       pasteFromMenus,
     ]
@@ -602,41 +621,27 @@ export function Canvas({
         onKeyDown={handleKeyDown}
         onKeyUp={handleKeyUp}
         onContextMenu={handleContextMenu}
-        style={{ cursor: toolCursor }}
       />
-      {!editingTextNodeId &&
-        (!isDirectSelectionActive ||
-          (directSelectionPathNodes.length === 0 && directSelectionImageNodes.length === 0)) && (
-          <SelectionOverlay
-            bounds={selectionOverlay.bounds}
-            // Path tools edit points: no resize/rotate handles in their way
-            handles={
-              isDirectSelectionActive || activeTool === 'pen' ? [] : selectionOverlay.handles
-            }
-            rotation={selectionOverlay.rotation}
-            unseen={selectionOverlay.unseen}
-            pivot={selectionOverlay.pivot}
-            onHandlePointerDown={
-              isDirectSelectionActive || activeTool === 'pen' ? undefined : handleOverlayPointerDown
-            }
-          />
-        )}
-      {selectionOverlay.marquee && (
-        <svg className={styles.marqueeOverlay}>
-          <rect
-            x={selectionOverlay.marquee.x}
-            y={selectionOverlay.marquee.y}
-            width={selectionOverlay.marquee.width}
-            height={selectionOverlay.marquee.height}
-            fill="rgba(59, 130, 246, 0.1)"
-            stroke="#3b82f6"
-            strokeWidth="1"
-            strokeDasharray="4 4"
-          />
-        </svg>
+      {!editingTextNodeId && !pointsShown && (
+        <SelectionOverlay
+          bounds={selectionOverlay.bounds}
+          // Path tools edit points: no resize/rotate handles in their way
+          handles={pointsTool || activeTool === 'pen' ? [] : selectionOverlay.handles}
+          rotation={selectionOverlay.rotation}
+          unseen={selectionOverlay.unseen}
+          pivot={selectionOverlay.pivot}
+          onHandlePointerDown={
+            pointsTool || activeTool === 'pen' ? undefined : handleOverlayPointerDown
+          }
+        />
       )}
-      <SmartGuidesOverlay
-        guides={smartGuides}
+      <ToolMarquee
+        overlay={toolOverlay}
+        camera={cameraRef.current}
+        className={styles.marqueeOverlay}
+      />
+      <ToolSmartGuides
+        overlay={toolOverlay}
         camera={cameraRef.current}
         viewportWidth={viewportSize.width}
         viewportHeight={viewportSize.height}
@@ -654,24 +659,20 @@ export function Canvas({
             />
           ) : null;
         })()}
-      {isDirectSelectionActive && (
-        <DirectSelectionOverlay
-          pathNodes={directSelectionPathNodes}
-          imageNodes={directSelectionImageNodes}
-          selectedPoints={directSelectionPoints}
-          camera={cameraRef.current}
-          sceneGraph={sceneGraph}
-          getSkinPose={(nodeId) => {
-            const renderer = shapeRendererRef.current;
-            const node = sceneGraph.getNode(nodeId);
-            if (!renderer || !node) return null;
-            const vertices = renderer.getTessellatedVertices(nodeId);
-            const deformed = renderer.getDeformedVertices(node, sceneGraph);
-            const linear = renderer.getVertexSkinMatrices(node, sceneGraph);
-            return vertices && deformed && linear ? { vertices, deformed, linear } : null;
-          }}
-        />
-      )}
+      <ToolPoints
+        overlay={toolOverlay}
+        camera={cameraRef.current}
+        sceneGraph={sceneGraph}
+        getSkinPose={(nodeId) => {
+          const renderer = shapeRendererRef.current;
+          const node = sceneGraph.getNode(nodeId);
+          if (!renderer || !node) return null;
+          const vertices = renderer.getTessellatedVertices(nodeId);
+          const deformed = renderer.getDeformedVertices(node, sceneGraph);
+          const linear = renderer.getVertexSkinMatrices(node, sceneGraph);
+          return vertices && deformed && linear ? { vertices, deformed, linear } : null;
+        }}
+      />
       {artboardNodes.length > 0 && (
         <ArtboardOverlay
           artboardNodes={artboardNodes}
@@ -718,14 +719,7 @@ export function Canvas({
           toolManager={_toolManagerRef.current}
         />
       )}
-      {isPenToolDrawing && (
-        <PenToolOverlay
-          points={penToolPath}
-          rubberBand={penRubberBand}
-          camera={cameraRef.current}
-          hover={penHover}
-        />
-      )}
+      <ToolPenPath overlay={toolOverlay} camera={cameraRef.current} />
       {showGuides && (
         <GuideOverlay
           guides={guides}

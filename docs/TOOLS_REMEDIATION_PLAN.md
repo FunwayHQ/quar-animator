@@ -324,7 +324,7 @@ _Behaviour-preserving. The suite and the T1–T4 tests guard them._
   - **Approach:** core exports the table; `ToolManager`, `useToolShortcuts`, `Toolbar` and `components/common/shortcuts.ts` use it.
 - [x] **T5.2 — Split Canvas.tsx** [C21] · M
   - **Approach:** split out `useCanvasRenderer` (WebGL, frame loop, lost context, DPR), the gesture machine (T2.3), a pure `buildCanvasMenu(state, sceneGraph)` (T1.5b), `useCanvasImport` (paste and drop), and one canvas keymap with one focus check. Canvas.tsx should end up under ~800 lines.
-- [ ] **T5.3 — One tool/store adapter** [C22, C23] · M
+- [x] **T5.3 — One tool/store adapter** [C22, C23] · M
   - **Approach:** `stores/toolHost.ts` implements `ToolContext` from the store: begin/end/cancel gesture, batched keyframes, removeLayers. `useCanvasTools` reads `getState()` at call time instead of mirroring the store into refs. Overlay state (preview, marquee, pen path, picked points) lives in a small tool store read with `useSyncExternalStore`.
 
 ---
@@ -894,3 +894,23 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - Removing the sequence check fails one of them. Reverting twice can't be told apart from once (the store reverts only the step on top).
   - useCanvasTools.test.ts and the canvas tests pass unchanged.
 - Browser (new project, never saved), 0 console errors: a rectangle drawn hands back to Selection; with auto-keyframe on, a move at frame 10 keys it there; Escape mid-drag leaves it where it was.
+- 2026-12-02: T5.3b. What the tool shows over the canvas lives in a small store outside React, `stores/toolOverlay` (C22): the preview, cursor, marquee, smart guides, the Pen's path, line to the pointer and hover, and the layers Direct Selection shows points on.
+  - `createToolOverlay()` keeps it and tells its readers of a change only when a value isn't the same object. `useToolOverlay(overlay, pick)` reads one part with `useSyncExternalStore`, so a component is drawn again for that part only.
+  - The overlays that draw each part read it themselves (`components/canvas/ToolOverlays`): `ToolMarquee`, `ToolSmartGuides`, `ToolPenPath`, and `ToolPoints` (which reads the picked points from the store).
+  - Canvas reads only whether Direct Selection is the tool and shows points. Its keys and right-click menu read the overlay when they're used. The cursor is set on the canvas element by a subscription, unless a pan's hand shows. The renderer reads the preview as each frame is drawn, and a new preview draws the next one.
+  - Before, these were eleven `useState`s of useCanvasTools, so any change redrew Canvas and all of its children: 9 times for a 9-move marquee drag, 10 for 10 Pen hovers.
+  - Also: the marquee moved out of `useSelectionOverlay` into `ToolMarquee`. The right-click menu follows the picked points only while it's open, so a box picking points doesn't draw the canvas again.
+  - useCanvasTools 705 → 621 lines; Canvas.tsx 788 → 782.
+- Tests:
+  - `Canvas.overlayRenders.test.tsx` (4) counts Canvas's draws, through a hook it calls once each time. A marquee drag's moves draw it 0 times and the box grows. Ten Pen moves draw it 0 times and its line follows. A rectangle being drawn is drawn on each frame at its current width and the canvas isn't drawn again. A cursor that changes over a handle draws nothing.
+    - On the committed code three of them fail (9, 10 and 2 draws). The rectangle test passes there too (its preview is one object, changed in place) and is kept as a guard.
+  - `toolOverlay.test.tsx` (3): it starts empty; readers hear only real changes, and none once they stop listening; a component reading the cursor isn't drawn again for the marquee or the Pen.
+  - `ToolOverlays.test.tsx` (5): the marquee on screen while it has an area (Y up turned to Y down), nothing without a camera; the Pen's path only while it draws, its line following; the points only with Direct Selection, the store's picked ones passed on; the smart guides passed on.
+  - `useCanvasTools.test.ts` reads the overlay (`overlay.get()`). Its two checks of the hook's copy of the picked points are gone, since there's no copy now. `useSelectionOverlay.test.tsx` loses its marquee test, now in ToolOverlays.
+- Browser (new project, never saved), 0 console errors:
+  - a rectangle's preview grows mid-drag;
+  - over a corner the handle shows `nwse-resize` (the canvas keeps `default` under it, as before);
+  - Space shows the hand and gives the tool's cursor back;
+  - a marquee shows and goes;
+  - the Pen's dashed line follows the pointer, and a click on the first point closes the path;
+  - Direct Selection shows its points, with the selection box out of the way.
