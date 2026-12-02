@@ -1050,6 +1050,65 @@ describe('useCanvasTools', () => {
       expect((sceneGraph.getNode('a') as { points: unknown[] }).points).toHaveLength(4);
       expect((sceneGraph.getNode('b') as { points: unknown[] }).points).toHaveLength(4);
     });
+
+    it('are the store’s alone: undo and redo leave none picked to act on (T3.5)', () => {
+      square('a', 0);
+      const { result } = renderHook(() => useCanvasTools({ camera, sceneGraph }));
+      act(() => {
+        useEditorStore.getState().setActiveTool('direct-selection');
+        useEditorStore.getState().setSelection(['a']);
+      });
+      const tool = () =>
+        result.current.toolManagerRef.current!.getActiveTool() as unknown as {
+          getSelectedPoints(): unknown[];
+        };
+
+      // a's second point, picked and dragged: an undo step
+      const from = { x: 100, y: 0 };
+      const to = { x: 140, y: 20 };
+      act(() => {
+        result.current.handlePointerDown(
+          camera.worldToScreen(from),
+          from,
+          createMockPointerEvent()
+        );
+        result.current.handlePointerMove(camera.worldToScreen(to), to, createMockPointerEvent());
+        result.current.handlePointerUp(
+          camera.worldToScreen(to),
+          to,
+          createMockPointerEvent({ buttons: 0 })
+        );
+      });
+      expect(useEditorStore.getState().directSelectionPoints).toEqual([
+        { nodeId: 'a', pointIndex: 1 },
+      ]);
+      expect(result.current.directSelectionPoints).toEqual([{ nodeId: 'a', pointIndex: 1 }]);
+
+      for (const step of ['undo', 'redo'] as const) {
+        act(() => useEditorStore.getState()[step](sceneGraph));
+        expect(useEditorStore.getState().directSelectionPoints).toEqual([]);
+        expect(result.current.directSelectionPoints).toEqual([]);
+        expect(tool().getSelectedPoints()).toEqual([]);
+        act(() => result.current.handleKeyDown(createMockKeyboardEvent('Delete')));
+        expect((sceneGraph.getNode('a') as { points: unknown[] }).points).toHaveLength(4);
+      }
+    });
+
+    it('show the points a panel picks, and act on them (T3.5)', () => {
+      square('a', 0);
+      const { result } = renderHook(() => useCanvasTools({ camera, sceneGraph }));
+      act(() => {
+        useEditorStore.getState().setActiveTool('direct-selection');
+        useEditorStore.getState().setSelection(['a']);
+      });
+      act(() =>
+        useEditorStore.getState().setDirectSelectionPoints([{ nodeId: 'a', pointIndex: 3 }])
+      );
+      expect(result.current.directSelectionPoints).toEqual([{ nodeId: 'a', pointIndex: 3 }]);
+      act(() => result.current.handleKeyDown(createMockKeyboardEvent('Delete')));
+      expect((sceneGraph.getNode('a') as { points: unknown[] }).points).toHaveLength(3);
+      expect(useEditorStore.getState().directSelectionPoints).toEqual([]);
+    });
   });
   describe('layers a tool removes whole (T1.7)', () => {
     const transform = (x: number) => ({

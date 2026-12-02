@@ -75,8 +75,8 @@ export class DirectSelectionTool extends BaseTool {
   readonly type = 'direct-selection' as const;
   readonly cursor = 'default';
 
-  // Selection state - which points are selected
-  private selectedPoints: SelectedPoint[] = [];
+  // The picked points when the app keeps none (a bare context): else its own
+  private ownPoints: readonly SelectedPoint[] = [];
 
   // Current hover state
   private currentHover: Hit = null;
@@ -286,9 +286,7 @@ export class DirectSelectionTool extends BaseTool {
         const newNode = this.context.sceneGraph.getNode(newId);
         if (newNode && newNode.type === 'path') {
           const allPts = getAllPoints(newNode);
-          for (let i = 0; i < allPts.length; i++) {
-            this.selectedPoints.push({ nodeId: newId, pointIndex: i });
-          }
+          this.selectedPoints = allPts.map((_, pointIndex) => ({ nodeId: newId, pointIndex }));
         }
         return;
       }
@@ -557,14 +555,9 @@ export class DirectSelectionTool extends BaseTool {
   // --------------------------------------------------------------------------
 
   private selectPoint(nodeId: string, pointIndex: number, additive: boolean): void {
-    if (!additive) {
-      this.selectedPoints = [];
-    }
-
-    // Check if already selected
-    if (!this.isPointSelected(nodeId, pointIndex)) {
-      this.selectedPoints.push({ nodeId, pointIndex });
-    }
+    const kept = additive ? this.selectedPoints : [];
+    const already = kept.some((p) => p.nodeId === nodeId && p.pointIndex === pointIndex);
+    this.selectedPoints = already ? [...kept] : [...kept, { nodeId, pointIndex }];
 
     // Also select the node in the scene
     if (!additive) {
@@ -624,18 +617,14 @@ export class DirectSelectionTool extends BaseTool {
   }
 
   private selectAllPointsInSelectedPaths(): void {
-    const selectedNodeIds = this.context.getSelectedIds();
-    this.selectedPoints = [];
-
-    for (const nodeId of selectedNodeIds) {
+    const picked: SelectedPoint[] = [];
+    for (const nodeId of this.context.getSelectedIds()) {
       const node = this.context.sceneGraph.getNode(nodeId);
       if (node?.type === 'path') {
-        const allPts = getAllPoints(node);
-        for (let i = 0; i < allPts.length; i++) {
-          this.selectedPoints.push({ nodeId, pointIndex: i });
-        }
+        getAllPoints(node).forEach((_, pointIndex) => picked.push({ nodeId, pointIndex }));
       }
     }
+    this.selectedPoints = picked;
   }
 
   // --------------------------------------------------------------------------
@@ -874,12 +863,35 @@ export class DirectSelectionTool extends BaseTool {
    */
   getSelectedPoints(): SelectedPoint[] {
     this.prunePoints();
-    return [...this.selectedPoints];
+    return this.selectedPoints.map((point) => ({ ...point }));
   }
 
-  /** Pick these points: the app's, after it changed the paths (a cut, say). */
+  /** Pick these points (the app's own, on a context that doesn't keep them). */
   setSelectedPoints(points: SelectedPoint[]): void {
-    this.selectedPoints = points.map((point) => ({ ...point }));
+    this.selectedPoints = points;
+  }
+
+  /**
+   * The picked points: the app's, read each time (its store is the only
+   * copy, T3.5), or the tool's own on a context without them.
+   */
+  private get selectedPoints(): readonly SelectedPoint[] {
+    return this.context.getPickedPoints?.() ?? this.ownPoints;
+  }
+
+  /**
+   * Pick these points: written to the app (copies, so nothing is shared),
+   * unless they're the ones picked already (the panels needn't redraw).
+   */
+  private set selectedPoints(points: readonly SelectedPoint[]) {
+    const now = this.selectedPoints;
+    const same =
+      points.length === now.length &&
+      points.every((p, i) => p.nodeId === now[i]?.nodeId && p.pointIndex === now[i]?.pointIndex);
+    if (same) return;
+    const copy = points.map((point) => ({ ...point }));
+    if (this.context.setPickedPoints) this.context.setPickedPoints(copy);
+    else this.ownPoints = copy;
   }
 
   /**

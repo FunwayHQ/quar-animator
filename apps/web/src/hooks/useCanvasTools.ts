@@ -218,16 +218,6 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
 
   // Use the externally-provided SceneGraph
   const sceneGraphRef = useRef<SceneGraph>(sceneGraph);
-  // While a tool handles an event, the store's changes are its own doing
-  const toolEventDepth = useRef(0);
-  const inToolEvent = useCallback((handle: () => void) => {
-    toolEventDepth.current += 1;
-    try {
-      handle();
-    } finally {
-      toolEventDepth.current -= 1;
-    }
-  }, []);
   sceneGraphRef.current = sceneGraph;
   const toolManagerRef = useRef<ToolManager | null>(null);
 
@@ -249,15 +239,13 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
 
   // Track DirectSelectionTool state for overlay
   const [isDirectSelectionActive, setIsDirectSelectionActive] = useState(false);
-  const [directSelectionPoints, setDirectSelectionPoints] = useState<
-    Array<{ nodeId: string; pointIndex: number }>
-  >([]);
+  // The picked points: the store's (Direct Selection keeps them there, T3.5)
+  const directSelectionPoints = useEditorStore((state) => state.directSelectionPoints);
   const [directSelectionPathNodes, setDirectSelectionPathNodes] = useState<PathNode[]>([]);
   const [directSelectionImageNodes, setDirectSelectionImageNodes] = useState<ImageNode[]>([]);
 
   // Get store methods and state
   const activeTool = useEditorStore((state) => state.activeTool);
-  const selectedNodeIds = useEditorStore((state) => state.selectedNodeIds);
   const setSelection = useEditorStore((state) => state.setSelection);
   const addToSelection = useEditorStore((state) => state.addToSelection);
   const clearSelection = useEditorStore((state) => state.clearSelection);
@@ -276,8 +264,6 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
 
   // Keep state values in refs for stable callbacks
   // This prevents ToolManager from being recreated on every state change
-  const selectedNodeIdsRef = useRef(selectedNodeIds);
-  selectedNodeIdsRef.current = selectedNodeIds;
   const defaultFillRef = useRef(defaultFill);
   defaultFillRef.current = defaultFill;
   const defaultStrokeRef = useRef(defaultStroke);
@@ -566,6 +552,9 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
         return getVertexSkinMatrices?.(nodeId) ?? null;
       },
       posedBounds: (nodeId: string) => getPosedBounds?.(nodeId) ?? null,
+      // The store keeps the picked points, the tool reads and writes them there (T3.5)
+      getPickedPoints: () => useEditorStore.getState().directSelectionPoints,
+      setPickedPoints: (points) => useEditorStore.getState().setDirectSelectionPoints(points),
       convertShapeToPath: (nodeId: string) => {
         return useEditorStore.getState().convertShapeToPath(sceneGraphRef.current, nodeId);
       },
@@ -643,16 +632,11 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
 
     const tool = toolManagerRef.current.getActiveTool();
     if (tool?.type === 'direct-selection') {
-      const dsTool = tool as DirectSelectionTool;
       setIsDirectSelectionActive(true);
-      const selPts = dsTool.getSelectedPoints();
-      setDirectSelectionPoints(selPts);
 
-      // Push to editor store so PropertiesPanel can access vertex selection
-      useEditorStore.getState().setDirectSelectionPoints(selPts);
-
-      // Collect only selected path/image nodes for overlay rendering
-      const selected = selectedNodeIdsRef.current;
+      // Collect only selected path/image nodes for overlay rendering (the
+      // selection as it is now: a ref could be a render behind)
+      const selected = useEditorStore.getState().selectedNodeIds;
       const paths: PathNode[] = [];
       const images: ImageNode[] = [];
       sceneGraphRef.current.traverseVisible((node: Node) => {
@@ -666,7 +650,6 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
       setDirectSelectionImageNodes(images);
     } else {
       setIsDirectSelectionActive(false);
-      setDirectSelectionPoints(emptied);
       setDirectSelectionPathNodes(emptied);
       setDirectSelectionImageNodes(emptied);
       // Panels showing the points needn't redraw either
@@ -788,7 +771,7 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
       if (!toolManagerRef.current) return;
 
       const canvasEvent = createCanvasPointerEvent(screenPos, worldPos, event, clickCount);
-      inToolEvent(() => toolManagerRef.current?.handlePointerDown(canvasEvent));
+      toolManagerRef.current?.handlePointerDown(canvasEvent);
 
       // Update preview
       const preview = toolManagerRef.current.getPreviewNode();
@@ -799,7 +782,7 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
       syncDirectSelectionState();
       syncMarqueeState();
     },
-    [inToolEvent, syncPenToolState, syncDirectSelectionState, syncMarqueeState]
+    [syncPenToolState, syncDirectSelectionState, syncMarqueeState]
   );
 
   const handlePointerMove = useCallback(
@@ -807,7 +790,7 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
       if (!toolManagerRef.current) return;
 
       const canvasEvent = createCanvasPointerEvent(screenPos, worldPos, event);
-      inToolEvent(() => toolManagerRef.current?.handlePointerMove(canvasEvent));
+      toolManagerRef.current?.handlePointerMove(canvasEvent);
 
       // Update preview
       const preview = toolManagerRef.current.getPreviewNode();
@@ -821,7 +804,7 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
       syncDirectSelectionState();
       syncMarqueeState();
     },
-    [inToolEvent, syncPenToolState, syncDirectSelectionState, syncMarqueeState]
+    [syncPenToolState, syncDirectSelectionState, syncMarqueeState]
   );
 
   const handlePointerUp = useCallback(
@@ -829,7 +812,7 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
       if (!toolManagerRef.current) return;
 
       const canvasEvent = createCanvasPointerEvent(screenPos, worldPos, event);
-      inToolEvent(() => toolManagerRef.current?.handlePointerUp(canvasEvent));
+      toolManagerRef.current?.handlePointerUp(canvasEvent);
 
       // Clear preview
       setPreviewNode(null);
@@ -839,26 +822,18 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
       syncDirectSelectionState();
       syncMarqueeState();
     },
-    [inToolEvent, syncPenToolState, syncDirectSelectionState, syncMarqueeState]
+    [syncPenToolState, syncDirectSelectionState, syncMarqueeState]
   );
 
-  // Points picked by the app (none, after a cut, a join, an undo, or fewer
-  // when the selection changes) reach Direct Selection. Not while the tool
-  // handles an event: it picks points, then selects their layers, and its
-  // points go to the store when it's done
+  // The picked points need no handing over: Direct Selection reads and
+  // writes the store's, its only copy (T3.5), and the overlay redraws as
+  // they change. The layers it shows points on follow the selection, made
+  // anywhere (the Layers panel, an undo)
   useEffect(
     () =>
       useEditorStore.subscribe((state, prev) => {
-        if (state.directSelectionPoints === prev.directSelectionPoints) return;
-        if (toolEventDepth.current > 0) return;
-        const tool = toolManagerRef.current?.getActiveTool();
-        if (tool?.type !== 'direct-selection') return;
-        const dsTool = tool as DirectSelectionTool;
-        const key = (points: Array<{ nodeId: string; pointIndex: number }>) =>
-          points.map((p) => `${p.nodeId}:${p.pointIndex}`).join(',');
-        if (key(dsTool.getSelectedPoints()) === key(state.directSelectionPoints)) return;
-        dsTool.setSelectedPoints(state.directSelectionPoints);
-        selectedNodeIdsRef.current = state.selectedNodeIds;
+        if (state.selectedNodeIds === prev.selectedNodeIds) return;
+        if (toolManagerRef.current?.getActiveTool()?.type !== 'direct-selection') return;
         syncDirectSelectionState();
       }),
     [syncDirectSelectionState]
@@ -961,24 +936,24 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
     (event: React.KeyboardEvent | KeyboardEvent) => {
       if (!toolManagerRef.current) return;
       const keyDown = 'nativeEvent' in event ? event.nativeEvent : event;
-      inToolEvent(() => toolManagerRef.current?.handleKeyDown(keyDown));
+      toolManagerRef.current?.handleKeyDown(keyDown);
       // Brush keys ([ ] X) change the tool's brush, [ ] the Eraser's size: show it in the panel
       const tool = toolManagerRef.current.getActiveTool();
       if (tool?.type === 'weight-paint') reportWeightPaintSettings(tool as WeightPaintTool);
       if (tool?.type === 'eraser') reportEraserSettings(tool as EraserTool);
       refreshToolState();
     },
-    [inToolEvent, refreshToolState]
+    [refreshToolState]
   );
 
   const handleKeyUp = useCallback(
     (event: React.KeyboardEvent | KeyboardEvent) => {
       if (!toolManagerRef.current) return;
       const keyUp = 'nativeEvent' in event ? event.nativeEvent : event;
-      inToolEvent(() => toolManagerRef.current?.handleKeyUp(keyUp));
+      toolManagerRef.current?.handleKeyUp(keyUp);
       refreshToolState();
     },
-    [inToolEvent, refreshToolState]
+    [refreshToolState]
   );
 
   // Delete selected points in DirectSelectionTool (for context menu)
@@ -987,12 +962,10 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
     const activeTool = toolManagerRef.current.getActiveTool();
     if (activeTool?.type === 'direct-selection') {
       // Dispatch a synthetic Delete key event to the tool
-      inToolEvent(() =>
-        toolManagerRef.current?.handleKeyDown(new KeyboardEvent('keydown', { key: 'Delete' }))
-      );
+      toolManagerRef.current?.handleKeyDown(new KeyboardEvent('keydown', { key: 'Delete' }));
       syncDirectSelectionState();
     }
-  }, [inToolEvent, syncDirectSelectionState]);
+  }, [syncDirectSelectionState]);
 
   return {
     toolManagerRef,

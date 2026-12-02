@@ -21,7 +21,7 @@ import type { Camera } from '../Camera';
 import type { SmartGuide } from './smartGuides';
 import { SelectionManager } from '../selection';
 import { mat3, screenTolerance } from '../math';
-import { PathHitTester } from '../path/PathHitTester';
+import { PathHitTester, type PickedPoint } from '../path/PathHitTester';
 import type { PathSkinPose } from '../path/pathEditing';
 
 // ============================================================================
@@ -125,6 +125,14 @@ export interface ToolContext {
    * canvas draws its selection round (T3.3). Null for the rest.
    */
   posedBounds?: (nodeId: string) => Rect | null;
+  /**
+   * The points Direct Selection has picked, kept by the app (its store is
+   * the only copy, T3.5): the tool reads them here each time and writes
+   * them back here, so what the app shows is what the tool acts on. Without
+   * them the tool keeps its own.
+   */
+  getPickedPoints?: () => readonly PickedPoint[];
+  setPickedPoints?: (points: PickedPoint[]) => void;
   convertShapeToPath?: (nodeId: string) => string | null;
   getGuides?: () => { id: string; axis: 'x' | 'y'; position: number }[];
   getSnapToGuides?: () => boolean;

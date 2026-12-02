@@ -38,6 +38,7 @@ import { ArtboardTool } from './ArtboardTool';
 import type { SceneGraph } from '../SceneGraph';
 import type { Camera } from '../Camera';
 import type { SmartGuide } from './smartGuides';
+import type { PickedPoint } from '../path/PathHitTester';
 
 // ============================================================================
 // Types
@@ -75,6 +76,9 @@ export interface ToolManagerOptions {
   getVertexSkinMatrices?: (nodeId: string) => Float32Array | null;
   /** See `ToolContext.posedBounds`. */
   posedBounds?: (nodeId: string) => Rect | null;
+  /** See `ToolContext.getPickedPoints`. */
+  getPickedPoints?: () => readonly PickedPoint[];
+  setPickedPoints?: (points: PickedPoint[]) => void;
   getGuides?: () => { id: string; axis: 'x' | 'y'; position: number }[];
   getSnapToGuides?: () => boolean;
   getSymbolDefinitions?: () => SymbolDefinition[];
@@ -326,6 +330,8 @@ export class ToolManager {
       isHiddenOnCanvas: options.isHiddenOnCanvas,
       getVertexSkinMatrices: options.getVertexSkinMatrices,
       posedBounds: options.posedBounds,
+      getPickedPoints: options.getPickedPoints,
+      setPickedPoints: options.setPickedPoints,
       getGuides: options.getGuides,
       getSnapToGuides: options.getSnapToGuides,
       getSymbolDefinitions: options.getSymbolDefinitions,

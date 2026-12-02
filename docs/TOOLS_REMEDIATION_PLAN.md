@@ -277,7 +277,7 @@ _Every drag gets one owner from press to release: it ends cleanly however the po
   - **Test:** a click at x=6 between points at 0 and 6 picks 6; overlapping paths → the top one's point; a smooth point with 3-unit handles drags as a point; Alt-click on a Pen point toggles it; a 2-point path closes; 100 picked points on a 500-vertex mesh → one deform per move.
   - **Files:** new `packages/core/src/path/PathHitTester.ts`, `DirectSelectionTool.ts`, `PenTool.ts`, `PenToolOverlay.tsx`, `DirectSelectionOverlay.tsx`, `Canvas.tsx`
 
-- [ ] **T3.5 — Picked points live in the store** [P1 full, C22 part] · M · risk medium
+- [x] **T3.5 — Picked points live in the store** [P1 full, C22 part] · M · risk medium
   - **Approach:** Direct Selection reads and writes picked points through its context; the store holds the only copy (pruned as in T1.6). The overlay and Properties read the store.
   - **Test:** T1.6's tests; undo/redo and page switches never show a point of another layer.
   - **Files:** `DirectSelectionTool.ts`, `useCanvasTools.ts`, `editorStore.ts`
@@ -648,3 +648,18 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - `PenToolOverlay.test.tsx` checks the hover highlight (in place of the old pointer-move test). The Pen's degenerate-path test clicks twice on one spot, not four times, since a third click there now closes the path.
 - Left: the Pen's "carry on" at an open path's end still tests the path at rest; a bound open path is continued from where it rests (not in the findings).
 - Guide: paths.md (two points close; placed points and handle ends drag; Alt on the first point; + and − on bound shapes; Direct Selection takes the nearest point). No picture shows the change.
+- 2026-12-02: T3.5. Direct Selection's picked points are the store's alone (P1 in full, part of C22).
+  - The tool reads and writes them through its context, with two new fields: `ToolContext.getPickedPoints`/`setPickedPoints`, passed on by `ToolManagerOptions`. `useCanvasTools` hands it the store's `directSelectionPoints`.
+  - `selectedPoints` is now a getter/setter over them. Every edit writes a fresh list, never changing one in place (the type is `readonly`). A write that changes nothing is skipped, so idle moves don't redraw the panels. On a context without them (core's tests, a bare ToolManager) the tool keeps its own, as before.
+  - Gone: the hook's copy (`useState` of the points; the overlay now reads the store), the subscription that handed the store's points to the tool, `toolEventDepth`/`inToolEvent` (only that subscription needed them), the push of the tool's points to the store after each event, and the `selectedNodeIds` ref.
+  - What prunes the points stays where T1.6 put it: `setSelection` and its siblings, undo/redo and `graphReplaced` in the store; the tool's `prunePoints` for a layer let go of.
+  - The overlay's layers follow the selection made anywhere, through a store subscription; it reads the selection from the store, not a ref a render behind.
+- Tests: `tools/direct/pickedPoints.test.ts`. Four of its five fail on the old code: a picked point written to the app; Delete acting on the app's points; none once the app lets them go; the app's points dropped for a layer no longer selected. The fifth, no write on idle moves, stays as a guard.
+  - The hook's T1.6 tests pass unchanged. Two new ones are guards: undo and redo leave none picked to act on, and points a panel picks show and are deleted.
+- Browser:
+  - a click picks a point, and the drag moves it;
+  - an undo leaves no point picked;
+  - picking the other layer in the Layers panel drops the point;
+  - the Vertex section shows for a picked point and goes with it.
+- Guide: no change (what you see is the same).
+- T3 done: suggest a deploy.
