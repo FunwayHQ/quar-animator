@@ -97,12 +97,38 @@ describe('useEditShortcuts', () => {
     ]);
   });
 
-  it('leaves other keys alone: tool letters, Ctrl+Shift+D, Alt', () => {
+  it('leaves other keys alone: tool letters, the view’s keys, cut, copy, paste, Alt', () => {
     press('a');
     press('v');
-    press('d', { ctrlKey: true, shiftKey: true });
+    press('0', { ctrlKey: true, code: 'Digit0' });
+    press('c', { ctrlKey: true });
+    press('v', { metaKey: true });
     press('ArrowLeft', { altKey: true });
     expect(onKeyDown).not.toHaveBeenCalled();
+  });
+
+  it('sends Group, Join, the booleans, Convert to Path, Outline Stroke and Create Symbol too (T5.2)', () => {
+    const events = [
+      press('g', { ctrlKey: true }),
+      press('G', { ctrlKey: true, shiftKey: true }),
+      press('j', { metaKey: true }),
+      press('U', { ctrlKey: true, shiftKey: true }),
+      press('D', { ctrlKey: true, shiftKey: true }),
+      press('P', { metaKey: true, shiftKey: true }),
+      press('O', { ctrlKey: true, shiftKey: true }),
+      press('K', { ctrlKey: true, shiftKey: true }),
+    ];
+    expect(onKeyDown.mock.calls.map(([event]) => (event as KeyboardEvent).key)).toEqual([
+      'g',
+      'G',
+      'j',
+      'U',
+      'D',
+      'P',
+      'O',
+      'K',
+    ]);
+    expect(events.every((event) => event.defaultPrevented)).toBe(true);
   });
 
   it('leaves keys typed in a field, a dialog, a menu or a place with keys of its own', () => {

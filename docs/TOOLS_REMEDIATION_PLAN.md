@@ -796,3 +796,26 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - Unmounted, it stops listening.
   - Canvas.test.tsx's paste and drop tests pass unchanged.
 - Browser (new project): an SVG file dropped 200 px right of the middle lands at x 200, as an Imported SVG group. Copy and paste make a second one, offset. The menu opens. 0 console errors.
+- 2026-12-02: T5.2c. The canvas's keys are in one keymap with one focus check (C21): `components/canvas/canvasKeys`.
+  - Before: the canvas's key handler and three window listeners, each with its own keys and focus check:
+    - the editing keys (`useEditShortcuts`' `isCanvasEditKey`);
+    - group and join;
+    - the booleans, Convert to Path, Outline Stroke and Create Symbol.
+  - `canvasCommand(event, editingSymbol)` names what a key does on the canvas (fit, zoom, order, group, join, duplicate, select all, delete, the booleans… or the tool's).
+  - `canvasTakesKey(event, tool)` names which keys the canvas takes with the focus elsewhere. The same keys as before: Ctrl+Alt still groups and makes booleans (AltGr), and Delete only without modifiers.
+  - Canvas.tsx's handler runs the command, else the tool's. The one window listener (`useEditShortcuts`) asks `keyStaysThere` (the one focus check), then sends the canvas what `canvasTakesKey` names.
+  - Gone:
+    - the two extra window listeners;
+    - the handler's dead `document.activeElement` input check (its events come from the canvas itself or past `keyStaysThere`);
+    - 14 store selectors.
+  - Canvas.tsx: 1,949 → 1,799 lines.
+  - Departure: fit and zoom, which need the camera, are the only keys that wait for it. The rest no longer need a camera (they did on the focused canvas).
+- Tests:
+  - `canvasKeys.test.ts` (7): every command's keys; Escape in a symbol; which keys work from elsewhere (commands, arrows, brush keys per tool; the view's keys, cut, copy, paste, Space and letters left alone; Alt as before).
+  - `useEditShortcuts.test.ts`: group, join, the booleans and the rest now come through it. Its "leaves other keys alone" case no longer counts Ctrl+Shift+D: that's Subtract, which another listener did before.
+  - `Canvas.test.tsx`: Ctrl+G on the canvas groups once (one undo step). From a layer row, Ctrl+Shift+G ungroups and Ctrl+Shift+U makes one union. It passes on the old code too.
+- Browser (new project), all once each, 0 console errors:
+  - two rectangles: Cmd+A then Cmd+G on the canvas make one group;
+  - from a layer row: Cmd+Shift+G ungroups, Cmd+A then Cmd+Shift+U make a Boolean Union, Cmd+Z undoes it;
+  - Cmd+= zooms to 125% and Cmd+1 back to 100%;
+  - Space picks no tool.

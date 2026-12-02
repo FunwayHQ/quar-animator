@@ -499,6 +499,36 @@ describe('Canvas', () => {
       // Only the copy is selected after duplicating: nudged one unit, once
       expect(roots[1]!.transform.position.x - roots[0]!.transform.position.x).toBe(21);
     });
+
+    it('group and make booleans once, on the canvas or with focus elsewhere (T5.2)', () => {
+      const sceneGraph = renderCanvasWithScene();
+      selectedRectangle(sceneGraph);
+      act(() => {
+        useEditorStore.getState().duplicateSelection(sceneGraph);
+        useEditorStore.getState().selectAll(sceneGraph);
+      });
+      const canvas = document.querySelector('canvas')!;
+      canvas.focus();
+      const steps = () => useEditorStore.getState().undoStack.length;
+      const before = steps();
+
+      // On the canvas: one group (a second would wrap it in another)
+      fireEvent.keyDown(canvas, { key: 'g', ctrlKey: true });
+      expect(sceneGraph.getRootNodes().map((n) => n.type)).toEqual(['group']);
+      expect(steps()).toBe(before + 1);
+
+      // Elsewhere: ungrouped once, then one union of the two
+      const row = focusElsewhere();
+      fireEvent.keyDown(row, { key: 'G', ctrlKey: true, shiftKey: true });
+      expect(sceneGraph.getRootNodes().map((n) => n.type)).toEqual(['rectangle', 'rectangle']);
+      act(() => useEditorStore.getState().selectAll(sceneGraph));
+      fireEvent.keyDown(row, { key: 'U', ctrlKey: true, shiftKey: true });
+      const [union] = sceneGraph.getRootNodes();
+      expect(sceneGraph.getRootNodes()).toHaveLength(1);
+      expect(union?.type === 'group' && union.booleanOp).toBe('union');
+      expect(steps()).toBe(before + 3);
+      row.remove();
+    });
   });
 
   it('offers Bind to Bones for a group only when it holds shapes or pictures, as the Rigging menu', () => {

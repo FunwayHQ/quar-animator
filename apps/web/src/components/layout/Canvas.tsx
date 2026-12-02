@@ -37,7 +37,7 @@ import type { DynamicChainState } from '@quar/types';
 import type { PointMagnetTool, SelectionTool, WeightPaintTool } from '@quar/core';
 import { useCanvasTools } from '../../hooks/useCanvasTools';
 import { useToolShortcuts } from '../../hooks/useToolShortcuts';
-import { keyStaysThere, useEditShortcuts } from '../../hooks/useEditShortcuts';
+import { useEditShortcuts } from '../../hooks/useEditShortcuts';
 import { useEditorStore } from '../../stores/editorStore';
 import { useSceneGraph } from '../../contexts/SceneGraphContext';
 import { SelectionOverlay } from '../canvas/SelectionOverlay';
@@ -71,6 +71,7 @@ import { CanvasUnavailable, type CanvasProblem } from '../canvas/CanvasUnavailab
 import { ContextMenu } from '../common/ContextMenu';
 import { buildCanvasMenu } from '../canvas/canvasMenu';
 import { useCanvasImport } from '../canvas/useCanvasImport';
+import { canvasCommand } from '../canvas/canvasKeys';
 import type { ContextMenuEntry } from '../common/ContextMenu';
 import styles from './Canvas.module.css';
 import { releaseVideoFrames } from '../../services/videoFrames';
@@ -203,20 +204,6 @@ export function Canvas({
     (state) => state.sequenceWindowOpen && state.editingSymbolId === null
   );
   const sequenceSteps = useEditorStore((state) => state.animationSequence.steps);
-  const duplicateSelection = useEditorStore((state) => state.duplicateSelection);
-  const deleteSelection = useEditorStore((state) => state.deleteSelection);
-  const selectAll = useEditorStore((state) => state.selectAll);
-  const groupSelection = useEditorStore((state) => state.groupSelection);
-  const ungroupSelection = useEditorStore((state) => state.ungroupSelection);
-  const bringForward = useEditorStore((state) => state.bringForward);
-  const sendBackward = useEditorStore((state) => state.sendBackward);
-  const bringToFront = useEditorStore((state) => state.bringToFront);
-  const sendToBack = useEditorStore((state) => state.sendToBack);
-  const booleanUnion = useEditorStore((state) => state.booleanUnion);
-  const booleanSubtract = useEditorStore((state) => state.booleanSubtract);
-  const booleanIntersect = useEditorStore((state) => state.booleanIntersect);
-  const booleanExclude = useEditorStore((state) => state.booleanExclude);
-  const outlineStroke = useEditorStore((state) => state.outlineStroke);
   const editingGradient = useEditorStore((state) => state.editingGradient);
   const showRulers = useEditorStore((state) => state.showRulers);
   const guides = useEditorStore((state) => state.guides);
@@ -375,81 +362,6 @@ export function Canvas({
 
   // Enable tool shortcuts
   useToolShortcuts();
-
-  // Global keyboard shortcuts for group/ungroup and join (work regardless of focus)
-  useEffect(() => {
-    const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      // The focused canvas handler already ran group/ungroup and called
-      // preventDefault; bail so we don't toggle a second time (F009).
-      if (e.defaultPrevented) return;
-      if (!(e.ctrlKey || e.metaKey)) return;
-      const key = e.key.toLowerCase();
-      if (key !== 'g' && key !== 'j') return;
-      if (key === 'j' && (e.shiftKey || e.altKey)) return;
-
-      // Not while typing, nor in a dialog, a menu or the presentation (C14)
-      if (keyStaysThere(e)) return;
-
-      e.preventDefault();
-      if (key === 'j') {
-        useEditorStore.getState().joinSelectedPaths(sceneGraph);
-        return;
-      }
-      if (e.shiftKey) {
-        ungroupSelection(sceneGraph);
-      } else {
-        groupSelection(sceneGraph);
-      }
-    };
-
-    window.addEventListener('keydown', handleGlobalKeyDown);
-    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [sceneGraph, groupSelection, ungroupSelection]);
-
-  // Global keyboard shortcuts for boolean operations (Ctrl+Shift+U/D/I/X)
-  useEffect(() => {
-    const handleBooleanKeyDown = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || !e.shiftKey) return;
-
-      // Not while typing, nor in a dialog, a menu or the presentation (C14)
-      if (keyStaysThere(e)) return;
-
-      const key = e.key.toLowerCase();
-      switch (key) {
-        case 'u':
-          e.preventDefault();
-          booleanUnion(sceneGraph);
-          break;
-        case 'd':
-          e.preventDefault();
-          booleanSubtract(sceneGraph);
-          break;
-        case 'i':
-          e.preventDefault();
-          booleanIntersect(sceneGraph);
-          break;
-        case 'x':
-          e.preventDefault();
-          booleanExclude(sceneGraph);
-          break;
-        case 'p':
-          e.preventDefault();
-          useEditorStore.getState().convertSelectionToPaths(sceneGraph);
-          break;
-        case 'o':
-          e.preventDefault();
-          outlineStroke(sceneGraph);
-          break;
-        case 'k':
-          e.preventDefault();
-          useEditorStore.getState().createSymbol(sceneGraph);
-          break;
-      }
-    };
-
-    window.addEventListener('keydown', handleBooleanKeyDown);
-    return () => window.removeEventListener('keydown', handleBooleanKeyDown);
-  }, [sceneGraph, booleanUnion, booleanSubtract, booleanIntersect, booleanExclude, outlineStroke]);
 
   // The selection's frame (T3.3): the one box the Selection tool takes hold
   // of too — turned with what's drawn, bound meshes where their bones pose
@@ -1420,156 +1332,94 @@ export function Canvas({
   // Keyboard Handlers
   // --------------------------------------------------------------------------
 
-  // Keys pressed on the canvas, and its editing keys pressed elsewhere
-  // (useEditShortcuts), which do the same here
+  // Keys pressed on the canvas, and its keys pressed elsewhere (useEditShortcuts),
+  // which do the same here: the keymap's command (canvasKeys), else the tool's
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent | KeyboardEvent) => {
+      const state = useEditorStore.getState();
       const camera = cameraRef.current;
-      const canvas = canvasRef.current;
-      if (!camera || !canvas) return;
-
-      // Skip clipboard shortcuts if active element is an input
-      const tag = (document.activeElement as HTMLElement)?.tagName;
-      const isInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
-
-      // Space is the pan key (held: see the Space effect), not a tool's
-      if (e.code === 'Space') {
-        e.preventDefault();
+      const command = canvasCommand(e, state.editingSymbolId !== null);
+      if (command === null) {
+        toolKeyDown(e);
         return;
       }
-
-      // Escape gives up the tool's drag or half-drawn path first (C4); with
-      // nothing to give up, it leaves the symbol being edited
-      if (e.key === 'Escape' && useEditorStore.getState().editingSymbolId) {
-        e.preventDefault();
-        if (cancelTool()) return;
-        useEditorStore.getState().exitSymbolEdit(sceneGraph);
-        return;
-      }
-
-      // Ctrl+0: Fit to window (frame all the artwork)
-      if (e.code === 'Digit0' && (e.ctrlKey || e.metaKey)) {
-        e.preventDefault();
-        fitViewToArtwork(camera, sceneGraph, useEditorStore.getState().symbols);
-        return;
-      }
-
-      // Ctrl+1: Zoom to 100%
-      if (e.code === 'Digit1' && (e.ctrlKey || e.metaKey)) {
-        e.preventDefault();
-        camera.zoomTo(1);
-        return;
-      }
-
-      // Ctrl+Plus: Zoom in
-      if ((e.code === 'Equal' || e.code === 'NumpadAdd') && (e.ctrlKey || e.metaKey)) {
-        e.preventDefault();
-        camera.zoomTo(camera.zoom * 1.25);
-        return;
-      }
-
-      // Ctrl+Minus: Zoom out
-      if ((e.code === 'Minus' || e.code === 'NumpadSubtract') && (e.ctrlKey || e.metaKey)) {
-        e.preventDefault();
-        camera.zoomTo(camera.zoom * 0.8);
-        return;
-      }
-
-      // Z-order shortcuts (Ctrl+]/[, Ctrl+Shift+]/[)
-      if (!isInput && (e.ctrlKey || e.metaKey) && (e.key === ']' || e.key === '[')) {
-        e.preventDefault();
-        if (e.shiftKey) {
-          if (e.key === ']') bringToFront(sceneGraph);
-          else sendToBack(sceneGraph);
-        } else {
-          if (e.key === ']') bringForward(sceneGraph);
-          else sendBackward(sceneGraph);
-        }
-        return;
-      }
-
-      // Undo/redo are global (useUndoShortcuts), so they work wherever focus is
-      // Cut and copy go through the browser's cut/copy events (useSystemClipboard),
-      // which put the layers on the system clipboard too
-      if (!isInput && (e.ctrlKey || e.metaKey) && (e.key === 'x' || e.key === 'c') && !e.shiftKey) {
-        return;
-      }
-
-      // Clipboard shortcuts (skip if active element is an input)
-      if (!isInput && (e.ctrlKey || e.metaKey)) {
-        if (e.key === 'g' || e.key === 'G') {
-          e.preventDefault();
-          if (e.shiftKey) {
-            ungroupSelection(sceneGraph);
-          } else {
-            groupSelection(sceneGraph);
-          }
-          return;
-        }
-        if (e.key === 'v') {
-          // Handled by document-level keydown listener (Clipboard API + fallback)
-          return;
-        }
-        if ((e.key === 'j' || e.key === 'J') && !e.shiftKey && !e.altKey) {
-          e.preventDefault();
-          useEditorStore.getState().joinSelectedPaths(sceneGraph);
-          return;
-        }
-        if (e.key === 'd' && !e.shiftKey) {
-          e.preventDefault();
-          duplicateSelection(sceneGraph);
-          return;
-        }
-        if (e.key === 'a') {
-          e.preventDefault();
-          // Editing a path's points: all its points, not all layers
-          const editingPath =
-            isDirectSelectionActive &&
-            [...useEditorStore.getState().selectedNodeIds].some(
-              (id) => sceneGraph.getNode(id)?.type === 'path'
-            );
-          if (editingPath) toolKeyDown(e);
-          else selectAll(sceneGraph);
-          return;
-        }
-      }
-
-      // Delete/Backspace: delete selection (skip if input), unless the tool has
-      // something of its own to remove (a Pen point, Direct Selection points)
-      if (!isInput && (e.key === 'Delete' || e.key === 'Backspace')) {
+      // Cut, copy and paste: the browser's events do them, with what's on its clipboard
+      if (command === 'browser') return;
+      if (command === 'delete') {
+        // Unless the tool has something of its own to remove (a Pen point, picked points)
         const target = deleteKeyTarget({
           penDrawing: isPenToolDrawing,
           directSelectionActive: isDirectSelectionActive,
-          directSelectionPointCount: directSelectionPoints.length,
+          directSelectionPointCount: state.directSelectionPoints.length,
         });
-        if (target === 'tool') {
-          toolKeyDown(e);
-          return;
-        }
-        deleteSelection(sceneGraph);
+        if (target === 'tool') toolKeyDown(e);
+        else state.deleteSelection(sceneGraph);
         return;
       }
-
-      // Pass to tool system
-      toolKeyDown(e);
+      e.preventDefault();
+      switch (command) {
+        case 'pan-key':
+          // Held: see the Space effect
+          return;
+        case 'leave-symbol':
+          // Escape gives up the tool's drag or half-drawn path first (C4)
+          if (!cancelTool()) state.exitSymbolEdit(sceneGraph);
+          return;
+        case 'fit':
+          if (camera) fitViewToArtwork(camera, sceneGraph, state.symbols);
+          return;
+        case 'zoom-100':
+          camera?.zoomTo(1);
+          return;
+        case 'zoom-in':
+          if (camera) camera.zoomTo(camera.zoom * 1.25);
+          return;
+        case 'zoom-out':
+          if (camera) camera.zoomTo(camera.zoom * 0.8);
+          return;
+        case 'select-all': {
+          // Editing a path's points: all its points, not all layers
+          const editingPath =
+            isDirectSelectionActive &&
+            [...state.selectedNodeIds].some((id) => sceneGraph.getNode(id)?.type === 'path');
+          if (editingPath) toolKeyDown(e);
+          else state.selectAll(sceneGraph);
+          return;
+        }
+        case 'bring-to-front':
+          return state.bringToFront(sceneGraph);
+        case 'bring-forward':
+          return state.bringForward(sceneGraph);
+        case 'send-backward':
+          return state.sendBackward(sceneGraph);
+        case 'send-to-back':
+          return state.sendToBack(sceneGraph);
+        case 'group':
+          return state.groupSelection(sceneGraph);
+        case 'ungroup':
+          return state.ungroupSelection(sceneGraph);
+        case 'join':
+          return state.joinSelectedPaths(sceneGraph);
+        case 'duplicate':
+          return state.duplicateSelection(sceneGraph);
+        case 'union':
+          return state.booleanUnion(sceneGraph);
+        case 'subtract':
+          return state.booleanSubtract(sceneGraph);
+        case 'intersect':
+          return state.booleanIntersect(sceneGraph);
+        case 'exclude':
+          return state.booleanExclude(sceneGraph);
+        case 'convert-to-path':
+          return state.convertSelectionToPaths(sceneGraph);
+        case 'outline-stroke':
+          return state.outlineStroke(sceneGraph);
+        case 'create-symbol':
+          state.createSymbol(sceneGraph);
+          return;
+      }
     },
-    [
-      toolKeyDown,
-      cancelTool,
-      sceneGraph,
-      duplicateSelection,
-      deleteSelection,
-      selectAll,
-      groupSelection,
-      ungroupSelection,
-      bringForward,
-      sendBackward,
-      bringToFront,
-      sendToBack,
-      isPenToolDrawing,
-      isDirectSelectionActive,
-      directSelectionPoints,
-    ]
+    [toolKeyDown, cancelTool, sceneGraph, isPenToolDrawing, isDirectSelectionActive]
   );
 
   const handleKeyUp = useCallback(
@@ -1582,8 +1432,9 @@ export function Canvas({
     [toolKeyUp]
   );
 
-  // Delete, nudge, duplicate, select all, order and the brush keys work with
-  // the focus anywhere (after a click in the Layers panel, say), not only here
+  // The keys that act on the selection, the arrows and the brush keys work with
+  // the focus anywhere (after a click in the Layers panel, say), not only here:
+  // the one window listener for them, which asks the keymap (canvasTakesKey)
   useEditShortcuts({ canvasRef, onKeyDown: handleKeyDown, onKeyUp: handleKeyUp });
 
   // --------------------------------------------------------------------------
