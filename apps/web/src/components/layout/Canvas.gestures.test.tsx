@@ -70,6 +70,47 @@ describe('keys mid-drag (T2.1)', () => {
   });
 });
 
+describe('Escape and Enter from anywhere (T6.25)', () => {
+  /** A row of a panel, focused, as after a click on it. */
+  function focusRow() {
+    const row = document.createElement('div');
+    row.tabIndex = 0;
+    document.body.append(row);
+    row.focus();
+    return row;
+  }
+
+  it('Enter finishes the Pen’s path with the focus out of the canvas', () => {
+    const h = renderCanvasHarness({ tool: 'pen' });
+    h.click({ x: 0, y: 0 });
+    h.click({ x: 100, y: 0 });
+    h.click({ x: 100, y: 100 });
+    expect(h.sceneGraph.getRootNodes()).toHaveLength(0);
+    (document.activeElement as HTMLElement | null)?.blur();
+
+    h.key('Enter', { target: document.body });
+    const [path] = h.sceneGraph.getRootNodes();
+    expect(path?.type).toBe('path');
+    expect(path?.type === 'path' && path.points).toHaveLength(3);
+  });
+
+  it('Escape too, from a focused row in a panel; and with nothing drawn, it clears the selection', () => {
+    const h = renderCanvasHarness({ tool: 'pen' });
+    h.click({ x: 0, y: 0 });
+    h.click({ x: 100, y: 0 });
+    const row = focusRow();
+    h.key('Escape', { target: row });
+    expect(h.sceneGraph.getRootNodes()).toHaveLength(1);
+
+    useEditorStore.setState({ activeTool: 'selection' });
+    h.sceneGraph.addNode(rectangle('r'));
+    useEditorStore.setState({ selectedNodeIds: new Set(['r']) });
+    h.key('Escape', { target: row });
+    expect(useEditorStore.getState().selectedNodeIds.size).toBe(0);
+    row.remove();
+  });
+});
+
 describe('the undo step comes with the first change (T2.2)', () => {
   /** A selected square, and an edit undone, so there's a redo to keep. */
   function withRedo() {

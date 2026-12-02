@@ -199,4 +199,53 @@ describe('useEditShortcuts', () => {
 
     expect(onKeyDown.mock.calls.map(([event]) => (event as KeyboardEvent).key)).toEqual(['d']);
   });
+
+  describe('Escape and Enter reach the canvas from anywhere (T6.25)', () => {
+    it('from a panel: the canvas has them, the browser not', () => {
+      const events = [press('Escape'), press('Enter')];
+      expect(onKeyDown.mock.calls.map(([event]) => (event as KeyboardEvent).key)).toEqual([
+        'Escape',
+        'Enter',
+      ]);
+      expect(events.every((event) => event.defaultPrevented)).toBe(true);
+    });
+
+    it('Enter stays on what it presses (a button, a link, a row), Escape doesn’t', () => {
+      const button = document.createElement('button');
+      const link = document.createElement('a');
+      link.href = '#x';
+      const row = document.createElement('div');
+      row.tabIndex = 0;
+      const tab = document.createElement('span');
+      tab.setAttribute('role', 'tab');
+      document.body.append(button, link, row, tab);
+      for (const target of [button, link, row, tab]) {
+        expect(press('Enter', {}, target).defaultPrevented).toBe(false);
+      }
+      expect(onKeyDown).not.toHaveBeenCalled();
+      press('Escape', {}, button);
+      press('Escape', {}, row);
+      expect(onKeyDown).toHaveBeenCalledTimes(2);
+    });
+
+    it('Escape closes an open popover, menu or list instead, wherever the focus is', () => {
+      for (const role of ['dialog', 'menu', 'listbox']) {
+        const open = document.createElement('div');
+        open.setAttribute('role', role);
+        document.body.append(open);
+        press('Escape');
+        open.remove();
+      }
+      expect(onKeyDown).not.toHaveBeenCalled();
+    });
+
+    it('but not a window kept open beside the canvas (the guide, the Animation Sequence)', () => {
+      const window = document.createElement('div');
+      window.setAttribute('role', 'dialog');
+      window.setAttribute('data-floating-window', '');
+      document.body.append(window);
+      press('Escape');
+      expect(onKeyDown).toHaveBeenCalledTimes(1);
+    });
+  });
 });

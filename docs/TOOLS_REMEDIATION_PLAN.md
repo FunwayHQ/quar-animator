@@ -389,7 +389,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
   - Two-finger scroll pans; pinch and Ctrl/Cmd+scroll zoom on T1.17's curve; Safari's `gesturestart`/`gesturechange` handled. A mouse wheel without Ctrl zooms only if the owner wants to keep that for mice.
 - [x] **T6.24 — Zoom to selection; auto-pan near the edge** [C18] · S + M
   - Shift+2 zooms to the selection; dragging near the canvas edge scrolls it.
-- [ ] **T6.25 — Escape and Enter reach the canvas from anywhere** [C19] · S
+- [x] **T6.25 — Escape and Enter reach the canvas from anywhere** [C19] · S
   - Unless they stay where they were pressed (`keyStaysThere`).
 
 ---
@@ -1128,3 +1128,19 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - Tests: `edgePan.test.ts` (8: the speed by distance, past the edge and its cap, only toward the edge, the frame loop and its time cap, restarting, stopping on Escape and release); `fitView.test.ts` (3); `canvasKeys.test.ts` (Shift+2 alone); `Canvas.view.test.tsx` (6, through the harness with frames run by hand: Shift+2 on the canvas and from elsewhere, not in a field or with nothing selected; a layer dragged to the right edge with the view scrolling and the layer under the pointer, stopping on release; faster past the edge; Escape stops it; an inward drag from the band scrolls nothing); `MenuBar.test.tsx` (the item, greyed then sending its event); `useCanvasNavigation.test.tsx` (the menu's event frames the selected layer). All new ones fail on the old code except the guards (Escape, inward, a field, nothing selected).
   - Guide: selecting-and-arranging.md (Move around the canvas: "While you drag", the View table), shortcuts.md.
   - Browser (my scratch project, checked first): a rectangle held 5 px from the right edge scrolled the view about 475 px a second with the rectangle under the pointer, and stopped on release. Shift+2 framed it at 421%. 0 console errors.
+- 2026-12-02: T6.25. Escape and Enter reach the canvas from anywhere (C19):
+  - `canvasTakesKey` takes plain Escape and Enter. So after a click in the Layers panel or the timeline, Escape leaves the symbol being edited (as its banner says), goes up out of a group, gives up a drag or clears the selection, and Escape or Enter finishes the Pen's path.
+  - `keyStaysThere` keeps Enter on what it presses when that has the focus: a button, a link, a summary, a `[tabindex]` element, or a role of button, link, tab, menu item, option, checkbox, switch, radio or tree item. It keeps Escape while a popover, menu or list is open. The Help window and the Animation Sequence window stay open beside the canvas, so they are marked `data-floating-window` and don't count.
+  - In a browser, React commits a popover's closing between the document's listeners and the window's, so the open-popover check alone can't be trusted. Each Escape closer now marks the key as taken (`preventDefault`): the menu bar's open menu, the colour picker, the easing editor, the sound and video clip cards, the gradient handles, the beta card and the Animation Sequence window. The context menu, font picker, prompts and dialogs already did.
+  - Tests:
+    - `canvasKeys.test.ts`: Escape and Enter taken, not with modifiers.
+    - `useEditShortcuts.test.ts` (4): from a panel; Enter staying on a button, link, row or tab while Escape goes; Escape staying while a dialog, menu or list is open (a guard); a floating window not counting.
+    - `Canvas.gestures.test.tsx` (2, through the harness): Enter on the page body finishes a Pen path; Escape from a focused row finishes one, then clears the selection.
+    - Taken-Escape checks in the ColorPicker, EasingEditor, MenuBar, SoundLane, VideoClipBar, GradientHandleOverlay and BetaBadge tests.
+    - All fail on the old code except the guard.
+  - Guide: shortcuts.md (Escape and Enter from anywhere; Escape closes an open menu or popup first; Enter presses a focused button). getting-started.md was rewrapped.
+  - Browser (my scratch project, checked first):
+    - Escape with a Layers row focused finished a Pen path, and Enter with the focus on the page finished another.
+    - With a menu open, the first Escape closed only the menu and kept the selection; a second cleared the selection.
+    - A first try without the closers marking the key had cleared the selection, which is why they mark it now.
+    - 0 console errors.

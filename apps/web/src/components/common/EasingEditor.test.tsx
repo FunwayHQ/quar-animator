@@ -47,7 +47,8 @@ describe('EasingEditor', () => {
 
   it('calls onClose on Escape key', () => {
     render(<EasingEditor {...defaultProps} />);
-    fireEvent.keyDown(document, { key: 'Escape' });
+    // Taken, so the canvas doesn't act on it too (T6.25)
+    expect(fireEvent.keyDown(document, { key: 'Escape' })).toBe(false);
     expect(defaultProps.onClose).toHaveBeenCalledOnce();
   });
 

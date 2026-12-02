@@ -111,7 +111,8 @@ export const ARROWS: ReadonlySet<string> = new Set([
 /**
  * Whether the canvas takes this key when the focus is elsewhere, with this
  * tool active: the commands that act on the selection (as the menus do),
- * Delete and the arrows, Shift+2, and the tool's brush keys. The view's Ctrl
+ * Delete and the arrows, Escape and Enter, Shift+2, and the tool's brush
+ * keys. The view's Ctrl
  * zoom keys aren't here (useViewShortcuts), nor cut, copy and paste (the
  * browser's).
  */
@@ -147,5 +148,8 @@ export function canvasTakesKey(event: KeyPress, activeTool: ToolType): boolean {
   }
   if (ctrl || event.altKey) return false;
   if (ARROWS.has(event.key)) return true;
+  // Escape (out of a symbol, a group, a drag) and Enter (the Pen's path
+  // done), as the symbol banner says, wherever the focus is (T6.25)
+  if ((event.key === 'Escape' || event.key === 'Enter') && !event.shiftKey) return true;
   return !event.shiftKey && (BRUSH_KEYS[activeTool]?.includes(event.key) ?? false);
 }

@@ -574,9 +574,13 @@ export function AnimationSequenceWindow() {
       className={styles.window}
       role="dialog"
       aria-label="Animation Sequence"
+      data-floating-window
       style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
       onKeyDown={(e) => {
-        if (e.key === 'Escape') close();
+        if (e.key !== 'Escape') return;
+        // Taken: the canvas doesn't act on it too (T6.25)
+        e.preventDefault();
+        close();
       }}
       data-testid="animation-sequence-window"
     >

@@ -264,6 +264,7 @@ export function HelpWindow() {
       className={`${styles.window} ${dragging ? styles.dragging : ''}`}
       role="dialog"
       aria-label="User Guide"
+      data-floating-window
       style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
       onKeyDown={handleKeyDown}
       data-own-keys

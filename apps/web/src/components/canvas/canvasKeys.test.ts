@@ -119,8 +119,19 @@ describe('canvasTakesKey: the keys the canvas takes with the focus elsewhere', (
       { ctrl: true, key: 'v' },
       { key: ' ', code: 'Space' },
       { key: 'v' },
-      { key: 'Escape' },
-      { key: 'Enter' },
+    ]) {
+      expect([keys, takes(keys)]).toEqual([keys, false]);
+    }
+  });
+
+  it('takes Escape and Enter, plain, from anywhere (T6.25)', () => {
+    expect(takes({ key: 'Escape' })).toBe(true);
+    expect(takes({ key: 'Enter' })).toBe(true);
+    for (const keys of [
+      { key: 'Escape', shiftKey: true },
+      { key: 'Enter', ctrl: true },
+      { key: 'Enter', altKey: true },
+      { key: 'Enter', shiftKey: true },
     ]) {
       expect([keys, takes(keys)]).toEqual([keys, false]);
     }

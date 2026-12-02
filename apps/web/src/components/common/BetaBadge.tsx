@@ -105,7 +105,10 @@ export function BetaBadge() {
         focused === document.body ||
         cardRef.current?.contains(focused) ||
         badgeRef.current?.contains(focused);
-      if (ours) close();
+      if (!ours) return;
+      // Taken: the canvas doesn't act on it too (T6.25)
+      event.preventDefault();
+      close();
     };
     const onPointer = (event: PointerEvent) => {
       const target = event.target as Node;

@@ -373,7 +373,10 @@ export function MenuBar({ projectActions, toolbar }: MenuBarProps) {
     };
 
     const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenMenu(null);
+      if (e.key !== 'Escape') return;
+      // Taken: the canvas doesn't act on it too (T6.25)
+      e.preventDefault();
+      setOpenMenu(null);
     };
 
     document.addEventListener('mousedown', handleClick);

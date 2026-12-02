@@ -39,7 +39,8 @@ describe('BetaBadge', () => {
     expect(screen.getByTestId('beta-notice')).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByTestId('beta-notice-done'));
 
-    fireEvent.keyDown(window, { key: 'Escape' });
+    // Taken, so the canvas doesn't act on it too (T6.25)
+    expect(fireEvent.keyDown(window, { key: 'Escape' })).toBe(false);
     expect(screen.queryByTestId('beta-notice')).toBeNull();
     expect(document.activeElement).toBe(badge);
 

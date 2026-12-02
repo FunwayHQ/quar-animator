@@ -15,8 +15,11 @@ same groups as this chapter.
 
 Shortcuts work wherever you are in the editor, but not while you're typing in
 a field: there, keys type. After a click on the timeline, [[Delete]], the
-arrow keys, [[Mod+C]] and [[Mod+V]] are the timeline's. [[Esc]], to select nothing or give up on what
-you're drawing, goes to the canvas: it works once you've clicked on it.
+arrow keys, [[Mod+C]] and [[Mod+V]] are the timeline's. [[Esc]] and [[Enter]]
+go to the canvas from anywhere too: [[Esc]] to select nothing, leave a symbol
+or a group, or give up on a drag, and either to finish a path you're drawing
+with the Pen. While a menu, a list or a popup is open, [[Esc]] closes it
+instead, and [[Enter]] on a button presses the button.
 
 > [!NOTE]
 > A browser may keep some keys for itself: Chrome, for one, opens a new

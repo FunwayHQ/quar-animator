@@ -219,6 +219,8 @@ export function GradientHandleOverlay({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        // Taken: the canvas doesn't act on it too (T6.25)
+        e.preventDefault();
         endDragRef.current?.();
         useEditorStore.getState().clearEditingGradient();
       }

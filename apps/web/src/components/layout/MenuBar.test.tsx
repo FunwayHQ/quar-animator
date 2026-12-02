@@ -233,6 +233,14 @@ describe('MenuBar', () => {
     useEditorStore.setState({ selectedNodeIds: new Set() });
   });
 
+  it('closes an open menu on Escape, which the canvas then doesn’t act on (T6.25)', () => {
+    render(<MenuBar />);
+    fireEvent.click(screen.getByTestId('menu-view'));
+    expect(screen.getByTestId('view-menu-dropdown')).toBeInTheDocument();
+    expect(fireEvent.keyDown(document, { key: 'Escape' })).toBe(false);
+    expect(screen.queryByTestId('view-menu-dropdown')).not.toBeInTheDocument();
+  });
+
   it('toggles the Animation Sequence window from the View menu', () => {
     useEditorStore.setState({ sequenceWindowOpen: false });
     render(<MenuBar />);

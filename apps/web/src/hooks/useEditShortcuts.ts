@@ -42,12 +42,37 @@ function editsPicked(event: KeyboardEvent): boolean {
   return event.key === 'Delete' || event.key === 'Backspace' || ARROWS.has(event.key);
 }
 
+/**
+ * What's open and closes on Escape: a popover or card (not the windows kept
+ * open beside the canvas, `data-floating-window`), a menu, a list.
+ */
+const OPEN_POPOVERS =
+  '[role="dialog"]:not([data-floating-window]), [role="menu"], [role="listbox"]';
+
+/** What Enter presses when it has the focus. */
+const PRESSED_BY_ENTER = [
+  'button',
+  'a[href]',
+  'summary',
+  '[tabindex]',
+  ...['button', 'link', 'tab', 'menuitem', 'option', 'checkbox', 'switch', 'radio', 'treeitem'].map(
+    (role) => `[role="${role}"]`
+  ),
+].join(', ');
+
 /** Whether a key is for where it was pressed (or something has taken it already). */
 export function keyStaysThere(event: KeyboardEvent): boolean {
   if (event.defaultPrevented) return true;
   if (document.querySelector('[aria-modal="true"]')) return true;
+  // Escape closes an open popover, menu or list, wherever the focus is,
+  // rather than leaving a symbol or clearing the selection too (T6.25)
+  if (event.key === 'Escape' && document.querySelector(OPEN_POPOVERS)) return true;
   const target = event.target;
   if (!(target instanceof HTMLElement)) return false;
+  // Enter presses what has the focus: a button, a link, a row
+  if (event.key === 'Enter' && target !== document.body && target.closest(PRESSED_BY_ENTER)) {
+    return true;
+  }
   const tag = target.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) {
     return true;

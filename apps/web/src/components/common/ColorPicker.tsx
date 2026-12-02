@@ -345,7 +345,10 @@ export function ColorPicker({
   // Escape to close
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key !== 'Escape') return;
+      // Taken: the canvas doesn't act on it too (T6.25)
+      e.preventDefault();
+      onClose();
     };
     document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);

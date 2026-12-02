@@ -278,7 +278,8 @@ describe('the sound lane', () => {
     fireEvent.blur(fadeIn);
     expect(fadeIn).toHaveValue(1.5);
 
-    fireEvent.keyDown(document, { key: 'Escape' });
+    // Taken, so the canvas doesn't act on it too (T6.25)
+    expect(fireEvent.keyDown(document, { key: 'Escape' })).toBe(false);
     expect(screen.queryByTestId('sound-clip-settings')).not.toBeInTheDocument();
   });
 

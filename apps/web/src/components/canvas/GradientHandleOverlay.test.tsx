@@ -83,7 +83,8 @@ describe('GradientHandleOverlay drag', () => {
   it('Escape ends a drag in progress (F066)', () => {
     const { at, gradientNow } = setup();
     fireEvent.pointerDown(screen.getByTestId('gradient-handle-center'));
-    fireEvent.keyDown(document, { key: 'Escape' });
+    // Taken, so the canvas doesn't act on it too (T6.25)
+    expect(fireEvent.keyDown(document, { key: 'Escape' })).toBe(false);
 
     const point = at({ x: 0.2, y: 0.3 });
     fireEvent.pointerMove(document, { clientX: point.x, clientY: point.y });

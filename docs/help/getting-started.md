@@ -94,9 +94,9 @@ before it discards them.
    wider or narrower.
 4. **The canvas**, where you draw and arrange. Scroll to move around (or hold
    [[Space]] and drag, or drag with the middle mouse button), and pinch or
-   hold [[Mod]] and scroll to zoom in and out around the pointer. That works wherever you click to start,
-   even on a handle or a ruler, and with the pointer over the canvas,
-   whatever you last clicked elsewhere.
+   hold [[Mod]] and scroll to zoom in and out around the pointer. That works
+   wherever you click to start, even on a handle or a ruler, and with the
+   pointer over the canvas, whatever you last clicked elsewhere.
    [[Mod+0]] fits the artwork in the window, [[Mod+1]] shows it at 100%. The
    bar along the bottom shows where the pointer is and how far you've zoomed.
 5. **Properties.** The settings of what's selected: its position and size,

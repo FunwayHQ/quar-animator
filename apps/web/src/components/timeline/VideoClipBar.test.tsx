@@ -321,7 +321,8 @@ describe('editing a video clip on its bar', () => {
     renderWithVideo();
     fireEvent.doubleClick(bar());
     expect(screen.getByTestId('video-clip-settings')).toHaveTextContent('Beach.mp4');
-    fireEvent.keyDown(document, { key: 'Escape' });
+    // Taken, so the canvas doesn't act on it too (T6.25)
+    expect(fireEvent.keyDown(document, { key: 'Escape' })).toBe(false);
     expect(screen.queryByTestId('video-clip-settings')).not.toBeInTheDocument();
     fireEvent.keyDown(bar(), { key: 'Enter' });
     expect(screen.getByTestId('video-clip-settings')).toBeInTheDocument();
