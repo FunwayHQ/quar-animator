@@ -145,6 +145,11 @@ before the grid, and both before smart guides. Layers in a group or on an
 artboard snap to the grid and the guides you see, wherever the group or the
 artboard is.
 
+Resizing snaps too: the side or corner you drag goes to a guide, the grid or
+another layer's edge or middle (with its smart guide), while the opposite side
+stays put. A layer you've turned doesn't snap as you resize it, since its sides
+lie at a slant.
+
 ### Nudge with the arrow keys {#nudge}
 
 With layers selected, the arrow keys move them by 1

@@ -140,6 +140,54 @@ export function calculateSmartGuideSnap(
   return { offset, guides };
 }
 
+/**
+ * The nearest edge or middle of a target, on `axis`, for one edge of a
+ * resized box at `value` (S20): how far to shift that edge, and its guides
+ * drawn across `span` (the box's extent the other way) and each target.
+ * Null when none is within `threshold`.
+ */
+export function snapEdgeToTargets(
+  axis: 'x' | 'y',
+  value: number,
+  span: { start: number; end: number },
+  targets: SmartGuideTarget[],
+  threshold: number
+): { offset: number; guides: SmartGuide[] } | null {
+  const candidates: AlignmentCandidate[] = [];
+  for (const target of targets) {
+    const b = target.bounds;
+    const along =
+      axis === 'x'
+        ? [
+            ['left', b.x],
+            ['center', rectCenterX(b)],
+            ['right', rectRight(b)],
+          ]
+        : [
+            ['bottom', b.y],
+            ['center', rectCenterY(b)],
+            ['top', rectTop(b)],
+          ];
+    const [from, to] = axis === 'x' ? [b.y, rectTop(b)] : [b.x, rectRight(b)];
+    for (const [name, position] of along as [string, number][]) {
+      const offset = position - value;
+      if (Math.abs(offset) > threshold) continue;
+      candidates.push({
+        offset,
+        guide: {
+          id: `edge-${axis}-${target.id}-${name}`,
+          kind: 'alignment',
+          axis,
+          position,
+          start: Math.min(span.start, from),
+          end: Math.max(span.end, to),
+        },
+      });
+    }
+  }
+  return closestAlignment(candidates);
+}
+
 function closestAlignment(candidates: AlignmentCandidate[]): {
   offset: number;
   guides: SmartGuide[];

@@ -3165,3 +3165,71 @@ describe('the layer a click would select is the one hovered (S19)', () => {
     expect(hovered()).toBeNull();
   });
 });
+
+describe('a resize snaps the edges it moves (S20)', () => {
+  const setup = () => {
+    const h = toolHarness((context) => new SelectionTool(context));
+    // Its edges at -50 and 50 each way
+    h.context.sceneGraph.addNode(createTestRectangle('r', 0, 0, 100, 100));
+    h.context.setSelectedIds(['r']);
+    return h;
+  };
+  type Harness = ReturnType<typeof setup>;
+  const node = (h: Harness, id = 'r') => h.context.sceneGraph.getNode(id) as RectangleNode;
+  /** Its left and right edges on the page. */
+  const across = (h: Harness, id = 'r') => {
+    const r = node(h, id);
+    return [r.transform.position.x - r.width / 2, r.transform.position.x + r.width / 2];
+  };
+
+  it('puts a dragged side on the grid, the other side held', () => {
+    const h = setup();
+    h.context.getSnapToGrid = () => true;
+    h.context.getGridSize = () => 20;
+    h.drag({ x: 50, y: 0 }, { x: 63, y: 0 });
+    expect(across(h)[0]).toBeCloseTo(-50, 6);
+    expect(across(h)[1]).toBeCloseTo(60, 6);
+  });
+
+  it('puts both sides on the grid about the middle with Alt', () => {
+    const h = setup();
+    h.context.getSnapToGrid = () => true;
+    h.context.getGridSize = () => 20;
+    h.drag({ x: 50, y: 0 }, { x: 63, y: 0 }, { altKey: true });
+    expect(across(h)[0]).toBeCloseTo(-60, 6);
+    expect(across(h)[1]).toBeCloseTo(60, 6);
+  });
+
+  it('catches a ruler guide a few pixels away', () => {
+    const h = setup();
+    h.context.getSnapToGuides = () => true;
+    h.context.getGuides = () => [{ id: 'guide', axis: 'x', position: 71 }];
+    h.drag({ x: 50, y: 0 }, { x: 68, y: 0 });
+    expect(across(h)[1]).toBeCloseTo(71, 6);
+  });
+
+  it('lines the side up with another layer’s edge, and shows the guide while it does', () => {
+    const h = setup();
+    // Its left edge at 150
+    h.context.sceneGraph.addNode(createTestRectangle('o', 200, 0, 100, 100));
+    h.context.getSnapToGuides = () => true;
+    const guides = vi.fn();
+    h.context.onSmartGuidesChange = guides;
+    h.press({ x: 50, y: 0 });
+    h.move({ x: 146, y: 0 });
+    expect(across(h)[1]).toBeCloseTo(150, 6);
+    expect(guides.mock.calls.at(-1)?.[0]).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'alignment', axis: 'x', position: 150 }),
+      ])
+    );
+    h.release();
+    expect(guides).toHaveBeenLastCalledWith([]);
+  });
+
+  it('snaps nothing with snapping off: the side follows the pointer', () => {
+    const h = setup();
+    h.drag({ x: 50, y: 0 }, { x: 63, y: 0 });
+    expect(across(h)[1]).toBeCloseTo(63, 6);
+  });
+});

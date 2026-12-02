@@ -5,7 +5,9 @@
  * (resizeAdapters). The box's stretch is taken along each layer's own axes
  * (T3.3, S6): a layer turned in the box — one of several, or a turned
  * group's — grows along its length when the box does, not across it.
- * What's on a resized artboard stays where it is on the page.
+ * What's on a resized artboard stays where it is on the page. An upright
+ * box's moving edges snap (S20): to guides, the grid or other layers' edges,
+ * as the tool's `snap` says.
  */
 
 import type { Matrix3, Rect, Vector2 } from '@quar/types';
@@ -13,7 +15,19 @@ import type { ToolContext } from '../BaseTool';
 import type { HandlePosition, SelectionBounds } from '../../selection/types';
 import { mat3, vec2 } from '../../math';
 import type { SelectionGesture } from './SelectionGesture';
+import type { SmartGuide } from '../smartGuides';
 import { resizeAdapterFor, type ResizeAdapter } from './resizeAdapters';
+
+/**
+ * Where the edges a resize moves snap to: `edges` holds the moving edge's
+ * place on each axis it moves on (left or right on x, top or bottom on y),
+ * `box` the resized box. Returns how far to shift each, and the smart guides
+ * that decided it.
+ */
+export type ResizeSnap = (
+  edges: { x?: number; y?: number },
+  box: Rect
+) => { offset: Vector2; guides: SmartGuide[] };
 
 interface ResizedLayer {
   /** How it resizes (none: it only moves, as a bone among the selection does). */
@@ -63,7 +77,9 @@ export class ResizeGesture implements SelectionGesture {
     private readonly handle: HandlePosition,
     private readonly bounds: SelectionBounds,
     private readonly rotation: number,
-    private readonly from: Vector2
+    private readonly from: Vector2,
+    private readonly snap: ResizeSnap | null = null,
+    private readonly showGuides: (guides: SmartGuide[]) => void = () => {}
   ) {
     const sg = context.sceneGraph;
     for (const id of ids) {
@@ -107,7 +123,7 @@ export class ResizeGesture implements SelectionGesture {
     const worldDelta = vec2.subtract(world, this.from);
     // For a single turned layer, the drag in the box's unturned frame
     const delta = rad ? vec2.rotate(worldDelta, -rad) : worldDelta;
-    const box = resizedBox(initial, this.handle, delta, constrained, fromCenter);
+    const box = this.snappedBox(delta, constrained, fromCenter);
     const scale = {
       x: initial.width > 0 ? box.width / initial.width : 1,
       y: initial.height > 0 ? box.height / initial.height : 1,
@@ -143,6 +159,34 @@ export class ResizeGesture implements SelectionGesture {
   }
 
   /**
+   * The box resized by the drag, its moving edges snapped (S20): the drag
+   * shifted so each lands where it snaps. A turned box's edges lie at a
+   * slant to the grid and guides: it doesn't snap. Its smart guides are
+   * shown only while the edge is still on them (Shift's proportions or the
+   * smallest size can take it off).
+   */
+  private snappedBox(delta: Vector2, constrained: boolean, fromCenter: boolean): Rect {
+    const initial = this.bounds.rect;
+    const box = resizedBox(initial, this.handle, delta, constrained, fromCenter);
+    if (!this.snap || this.rotation !== 0) return box;
+    const edges = movingEdges(box, this.handle);
+    const { offset, guides } = this.snap(edges, box);
+    const snapped =
+      offset.x || offset.y
+        ? resizedBox(initial, this.handle, vec2.add(delta, offset), constrained, fromCenter)
+        : box;
+    const now = movingEdges(snapped, this.handle);
+    this.showGuides(
+      guides.filter((guide) => {
+        if (guide.kind !== 'alignment') return false;
+        const edge = now[guide.axis];
+        return edge !== undefined && Math.abs(edge - guide.position) < 1e-6;
+      })
+    );
+    return snapped;
+  }
+
+  /**
    * An artboard's layers' shift goes to the app, which re-expresses their
    * animation too (without it, the shifted positions stay as they are).
    */
@@ -161,6 +205,7 @@ export class ResizeGesture implements SelectionGesture {
   }
 
   cancel(): void {
+    this.showGuides([]);
     const sg = this.context.sceneGraph;
     for (const [id, layer] of this.layers) {
       const node = sg.getNode(id);
@@ -300,6 +345,16 @@ export function resizedBox(
   }
 
   return { x, y, width, height };
+}
+
+/** Where the edges a handle moves are: left or right across, top or bottom up and down. */
+function movingEdges(box: Rect, handle: HandlePosition): { x?: number; y?: number } {
+  const edges: { x?: number; y?: number } = {};
+  if (handle.includes('left')) edges.x = box.x;
+  else if (handle.includes('right')) edges.x = box.x + box.width;
+  if (handle.includes('top')) edges.y = box.y;
+  else if (handle.includes('bottom')) edges.y = box.y + box.height;
+  return edges;
 }
 
 /** A layer's own axes in a box turned by `rotation` degrees, from its world transform. */

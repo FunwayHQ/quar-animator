@@ -340,7 +340,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
   - The copy keeps its animation, as Duplicate does; one undo step.
 - [x] **T6.3 — Hover outline** [S19] · M
   - On the canvas, for the layer a click would select; and in the Layers panel, both ways.
-- [ ] **T6.4 — Snapping while resizing** [S20] · M
+- [x] **T6.4 — Snapping while resizing** [S20] · M
   - Grid, guides and smart guides, on the moving edges.
 - [ ] **T6.5 — Double-click into a group selects the layer under the pointer** [S21] · S · Q8
 - [ ] **T6.6 — Dragging a handle through zero flips** [S22] · S
@@ -939,3 +939,10 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
     - `Canvas.overlayRenders.test.tsx` (+1): hovering from layer to layer and off draws the Canvas component 0 times.
   - Guide: "Select layers" in selecting-and-arranging.md. The chapter's pictures don't show a hover, so none were retaken.
   - Browser (new project, never saved): an unselected ellipse is outlined, its row lit, while a selected rectangle keeps its dashed frame; empty canvas clears it; pointing at the Ellipse row outlines the ellipse; 0 console errors.
+- 2026-12-02: T6.4. A resize snaps the edges it moves (S20), each axis on its own, in the same order a move snaps: to a ruler guide a few pixels away, else the grid, else (with guides on) another layer's edge or middle, whose smart guide is drawn. The opposite side stays put; with Alt both sides land on the grid about the middle.
+  - `ResizeGesture` takes a `ResizeSnap` from the tool. It shifts the drag so each moving edge lands where it snaps, then sizes the box from that. A turned box doesn't snap, since its sides lie at a slant. Smart guides show only while the edge is still on them (Shift's proportions or the smallest size can take it off), and Escape clears them.
+  - `SelectionTool.resizeSnap` holds the order of precedence. `smartGuides.snapEdgeToTargets` lines one edge up with the other layers' edges and middles.
+  - Tests (`SelectionTool.test.ts`, 5): a dragged side on the grid, the other held; with Alt both sides on the grid; a ruler guide 3 px away caught; a side lined up with another layer's edge, its guide shown, and gone on release; with snapping off the side follows the pointer. Four fail on the old code; the snapping-off test passes there too, as a guard.
+  - The full run had the known keyframeBatch timing test over its limit once (30.6 ms against 30); it passed 3 times out of 3 on its own.
+  - Guide: the snapping paragraphs of selecting-and-arranging.md.
+  - Browser (new project, never saved): a side dragged to 4 px short of another rectangle's edge lands on it (600 → 700 for the pointer's 696), with the pink guide; 0 console errors.

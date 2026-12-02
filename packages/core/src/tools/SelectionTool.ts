@@ -14,13 +14,14 @@ import { getNodeLocalBounds, pointInImage, transformBoundsToWorld } from '../sel
 import { getSelectionFrame, type SelectionFrame } from '../selection/selectionFrame';
 import {
   calculateSmartGuideSnap,
+  snapEdgeToTargets,
   guideAxis,
   type SmartGuide,
   type SmartGuideTarget,
 } from './smartGuides';
 import type { SelectionGesture } from './selection/SelectionGesture';
 import { MoveGesture, translateRect, worldDeltaToLocal } from './selection/MoveGesture';
-import { ResizeGesture } from './selection/ResizeGesture';
+import { ResizeGesture, type ResizeSnap } from './selection/ResizeGesture';
 import { RotateGesture } from './selection/RotateGesture';
 import { MIN_DRAG_PX } from './DragCreateTool';
 
@@ -145,7 +146,16 @@ export class SelectionTool extends BaseTool {
           const resized = this.movableSelectionIds(selectedIds);
           this.beginGesture(
             'resizing',
-            new ResizeGesture(this.context, resized, hitHandle, bounds, rotation, worldPos)
+            new ResizeGesture(
+              this.context,
+              resized,
+              hitHandle,
+              bounds,
+              rotation,
+              worldPos,
+              this.resizeSnap(resized),
+              (guides) => this.publishSmartGuides(guides)
+            )
           );
           return;
         }
@@ -845,6 +855,37 @@ export class SelectionTool extends BaseTool {
       guideAxis(guide) === 'x' ? x.smart : y.smart
     );
     return { offset: { x: x.offset, y: y.offset }, guides };
+  }
+
+  /**
+   * How a resize of these layers snaps the edges it moves (S20), each axis
+   * on its own as a move's box does: to a ruler guide a few pixels away, else
+   * the grid, else (with guides on) another layer's edge or middle, whose
+   * smart guide is drawn.
+   */
+  private resizeSnap(ids: string[]): ResizeSnap {
+    const targets = this.smartGuideTargets(ids);
+    return (edges, box) => {
+      const gridEnabled = this.context.getSnapToGrid?.() ?? false;
+      const guideEnabled = this.context.getSnapToGuides?.() ?? false;
+      const guides: SmartGuide[] = [];
+      const axis = (value: number | undefined, name: 'x' | 'y'): number => {
+        if (value === undefined) return 0;
+        const guide = this.snapToGuide([value], name);
+        if (guide != null) return guide;
+        if (gridEnabled) return this.snapValue(value) - value;
+        if (!guideEnabled) return 0;
+        const span =
+          name === 'x'
+            ? { start: box.y, end: box.y + box.height }
+            : { start: box.x, end: box.x + box.width };
+        const smart = snapEdgeToTargets(name, value, span, targets, this.screenPx(6));
+        if (!smart) return 0;
+        guides.push(...smart.guides);
+        return smart.offset;
+      };
+      return { offset: { x: axis(edges.x, 'x'), y: axis(edges.y, 'y') }, guides };
+    };
   }
 
   // --------------------------------------------------------------------------
