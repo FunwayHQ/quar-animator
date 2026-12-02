@@ -16,12 +16,10 @@ import { GradientHandleOverlay } from '../canvas/GradientHandleOverlay';
 import { CanvasRuler, RULER_SIZE } from '../canvas/CanvasRuler';
 import { TextEditOverlay } from '../canvas/TextEditOverlay';
 import { usePreviewRelease } from '../canvas/usePreviewRelease';
-import { wheelPixels, wheelZoomFactor } from '../canvas/wheelZoom';
 import { BoneOverlay } from '../canvas/BoneOverlay';
 import { selectionShowsNothing } from '../canvas/canvasVideoFrames';
 import { fitViewToArtwork } from '../canvas/fitView';
 import { deleteKeyTarget } from '../canvas/deleteKeyTarget';
-import { bindLayersToBones } from '../canvas/bindToBones';
 import { ArtboardOverlay } from '../canvas/ArtboardOverlay';
 import { SequenceBadgesOverlay } from '../canvas/SequenceBadgesOverlay';
 import { GuideOverlay } from '../canvas/GuideOverlay';
@@ -35,16 +33,11 @@ import { buildCanvasMenu } from '../canvas/canvasMenu';
 import { useCanvasImport } from '../canvas/useCanvasImport';
 import { canvasCommand } from '../canvas/canvasKeys';
 import { useCanvasRenderer } from '../canvas/useCanvasRenderer';
+import { useCanvasNavigation } from '../canvas/useCanvasNavigation';
+import { useRiggingMenuCommands } from '../canvas/useRiggingMenuCommands';
 import type { ContextMenuEntry } from '../common/ContextMenu';
 import styles from './Canvas.module.css';
-import {
-  CanvasGesture,
-  ClickCounter,
-  type GesturePointer,
-  type GestureSink,
-} from '../canvas/canvasGesture';
-import { pointerOverCanvas, setPointerOverCanvas } from '../../services/canvasTool';
-import { takesSpace } from '../../hooks/useTimelineShortcuts';
+import { CanvasGesture, ClickCounter, type GesturePointer } from '../canvas/canvasGesture';
 
 // ============================================================================
 // Constants
@@ -94,11 +87,6 @@ export function Canvas({
   const selectionManagerRef = useRef<SelectionManager>(new SelectionManager());
   const transformHandlesRef = useRef<TransformHandles>(new TransformHandles());
 
-  // Interaction state
-  const isPanningRef = useRef(false);
-  const isSpaceHeldRef = useRef(false);
-  const lastMousePosRef = useRef<Vector2>({ x: 0, y: 0 });
-
   // The press held on the canvas, followed to one end (T2.3), and the clicks
   // counted as mousedown's detail would (a pointerdown's is 0)
   const gestureRef = useRef<CanvasGesture | null>(null);
@@ -130,10 +118,6 @@ export function Canvas({
   const updateGuidePosition = useEditorStore((state) => state.updateGuidePosition);
   const editingTextNodeId = useEditorStore((state) => state.editingTextNodeId);
   const activeTool = useEditorStore((state) => state.activeTool);
-  const bindMeshToBones = useEditorStore((state) => state.bindMeshToBones);
-  const unbindMesh = useEditorStore((state) => state.unbindMesh);
-  const createIKChain = useEditorStore((state) => state.createIKChain);
-  const removeIKChain = useEditorStore((state) => state.removeIKChain);
 
   // Get shared SceneGraph from context
   const sceneGraph = useSceneGraph();
@@ -402,124 +386,8 @@ export function Canvas({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the camera pans and zooms in place: cameraVersion says when
   }, [marqueeRect, cameraVersion]);
 
-  // --------------------------------------------------------------------------
-  // MenuBar View Event Listeners
-  // --------------------------------------------------------------------------
-
-  useEffect(() => {
-    const camera = cameraRef.current;
-    if (!camera) return;
-
-    const handleZoomIn = () => camera.zoomTo(camera.zoom * 1.25);
-    const handleZoomOut = () => camera.zoomTo(camera.zoom * 0.8);
-    const handleZoom100 = () => camera.zoomTo(1);
-    const handleFitToWindow = () =>
-      fitViewToArtwork(camera, sceneGraph, useEditorStore.getState().symbols);
-
-    window.addEventListener('menubar:zoom-in', handleZoomIn);
-    window.addEventListener('menubar:zoom-out', handleZoomOut);
-    window.addEventListener('menubar:zoom-100', handleZoom100);
-    window.addEventListener('menubar:fit-to-window', handleFitToWindow);
-
-    // Rigging commands from MenuBar
-    const handleBindToBones = () => {
-      const graph = sceneGraphRef.current;
-      if (!graph) return;
-      bindLayersToBones(
-        graph,
-        useEditorStore.getState().selectedNodeIds,
-        (node) => shapeRendererRef.current?.getBindVertices(node),
-        bindMeshToBones
-      );
-    };
-
-    const handleUnbindMesh = () => {
-      const graph = sceneGraphRef.current;
-      if (!graph) return;
-      const state = useEditorStore.getState();
-      const selectedArr = Array.from(state.selectedNodeIds);
-      for (const nodeId of selectedArr) {
-        const node = graph.getNode(nodeId);
-        if (!node) continue;
-        if ((node as any).skinData) {
-          unbindMesh(graph, nodeId);
-        } else if (node.type === 'group') {
-          const children = graph.getChildren(nodeId);
-          for (const child of children) {
-            if ((child as any).skinData) {
-              unbindMesh(graph, child.id);
-            }
-          }
-        }
-      }
-    };
-
-    const handleCreateIKChain = () => {
-      const graph = sceneGraphRef.current;
-      if (!graph) return;
-      const state = useEditorStore.getState();
-      const selectedArr = Array.from(state.selectedNodeIds);
-      for (const nodeId of selectedArr) {
-        const node = graph.getNode(nodeId);
-        if (node && node.type === 'bone') {
-          createIKChain(graph, nodeId);
-          break;
-        }
-      }
-    };
-
-    const handleRemoveIKChain = () => {
-      const graph = sceneGraphRef.current;
-      if (!graph) return;
-      const state = useEditorStore.getState();
-      const selectedArr = Array.from(state.selectedNodeIds);
-      for (const nodeId of selectedArr) {
-        const node = graph.getNode(nodeId);
-        if (!node) continue;
-        // If an IK target is selected, remove its chain
-        if (node.type === 'ik-target') {
-          removeIKChain(graph, (node as any).ikChainId);
-          break;
-        }
-        // If a bone is selected, find its chain
-        if (node.type === 'bone') {
-          const chain = state.ikChains.find(
-            (c) => c.rootBoneId === nodeId || c.endEffectorBoneId === nodeId
-          );
-          if (chain) {
-            removeIKChain(graph, chain.id);
-            break;
-          }
-        }
-      }
-    };
-
-    window.addEventListener('menubar:bind-to-bones', handleBindToBones);
-    window.addEventListener('menubar:unbind-mesh', handleUnbindMesh);
-    window.addEventListener('menubar:create-ik-chain', handleCreateIKChain);
-    window.addEventListener('menubar:remove-ik-chain', handleRemoveIKChain);
-
-    return () => {
-      window.removeEventListener('menubar:zoom-in', handleZoomIn);
-      window.removeEventListener('menubar:zoom-out', handleZoomOut);
-      window.removeEventListener('menubar:zoom-100', handleZoom100);
-      window.removeEventListener('menubar:fit-to-window', handleFitToWindow);
-      window.removeEventListener('menubar:bind-to-bones', handleBindToBones);
-      window.removeEventListener('menubar:unbind-mesh', handleUnbindMesh);
-      window.removeEventListener('menubar:create-ik-chain', handleCreateIKChain);
-      window.removeEventListener('menubar:remove-ik-chain', handleRemoveIKChain);
-    };
-  }, [
-    cameraReady,
-    cameraRef,
-    shapeRendererRef,
-    sceneGraph,
-    sceneGraphRef,
-    bindMeshToBones,
-    unbindMesh,
-    createIKChain,
-    removeIKChain,
-  ]); // Re-attach when camera becomes ready
+  // The Rigging menu's Bind, Unbind and IK chain commands, on the selection
+  useRiggingMenuCommands(sceneGraph, (node) => shapeRendererRef.current?.getBindVertices(node));
 
   // --------------------------------------------------------------------------
   // Mouse Handlers
@@ -595,106 +463,18 @@ export function Canvas({
     [getCanvasPositions, toolPointerDown, followPress]
   );
 
-  // A pan is a gesture of its own (T2.4): the canvas holds the pointer, so
-  // crossing handles, guides and rulers, or leaving the canvas, doesn't end it
+  // Panning (a middle press, Space held), the wheel and the View menu's zoom
   const toolCursorRef = useRef(toolCursor);
   toolCursorRef.current = toolCursor;
-  const panSink = useMemo<GestureSink>(
-    () => ({
-      move: (e: PointerEvent) => {
-        const camera = cameraRef.current;
-        if (!camera) return;
-        camera.pan({
-          x: e.clientX - lastMousePosRef.current.x,
-          y: e.clientY - lastMousePosRef.current.y,
-        });
-        lastMousePosRef.current = { x: e.clientX, y: e.clientY };
-      },
-      up: () => {
-        isPanningRef.current = false;
-        const canvas = canvasRef.current;
-        if (canvas) canvas.style.cursor = isSpaceHeldRef.current ? 'grab' : toolCursorRef.current;
-      },
-      activeChange: (active) => useEditorStore.getState().setGestureActive(active),
-    }),
-    [cameraRef]
-  );
-
-  /**
-   * A middle press, or a left one with Space held, pans, wherever it lands
-   * on the canvas: on a selection handle, a point, a guide or a ruler too. It
-   * gets there before them (the capture phase) and keeps focus where it is.
-   */
-  const handlePanPress = useCallback(
-    (e: React.PointerEvent) => {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      if (!(e.button === 1 || (e.button === 0 && isSpaceHeldRef.current))) return;
-      e.preventDefault();
-      e.stopPropagation();
-      gestureRef.current?.finish();
-      isPanningRef.current = true;
-      lastMousePosRef.current = { x: e.clientX, y: e.clientY };
-      canvas.style.cursor = 'grabbing';
-      gestureRef.current?.begin(e.nativeEvent, canvas, panSink);
-    },
-    [panSink]
-  );
-
-  // Space held for panning: on the canvas, or with the pointer over it
-  // whatever has focus (C16), and never typed into a field. A window switch
-  // forgets it: its release goes elsewhere (C10)
-  useEffect(() => {
-    const showSpace = () => {
-      const canvas = canvasRef.current;
-      if (canvas && !isPanningRef.current) {
-        canvas.style.cursor = isSpaceHeldRef.current ? 'grab' : toolCursorRef.current;
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'Space' || isSpaceHeldRef.current) return;
-      if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || takesSpace(e.target)) return;
-      const onCanvas = e.target === canvasRef.current;
-      if (!onCanvas && !pointerOverCanvas()) return;
-      isSpaceHeldRef.current = true;
-      showSpace();
-    };
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code !== 'Space' || !isSpaceHeldRef.current) return;
-      isSpaceHeldRef.current = false;
-      showSpace();
-    };
-    const onBlur = () => {
-      isSpaceHeldRef.current = false;
-      showSpace();
-    };
-    // Where the pointer is, for Space: over the canvas and what's drawn on it
-    const onPointerMove = (e: PointerEvent) => {
-      const container = containerRef.current;
-      setPointerOverCanvas(!!container && e.target instanceof Node && container.contains(e.target));
-    };
-    const onPointerOut = (e: PointerEvent) => {
-      if (!e.relatedTarget) setPointerOverCanvas(false);
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    window.addEventListener('keyup', onKeyUp, true);
-    window.addEventListener('blur', onBlur);
-    window.addEventListener('pointermove', onPointerMove, true);
-    document.addEventListener('pointerout', onPointerOut);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown, true);
-      window.removeEventListener('keyup', onKeyUp, true);
-      window.removeEventListener('blur', onBlur);
-      window.removeEventListener('pointermove', onPointerMove, true);
-      document.removeEventListener('pointerout', onPointerOut);
-      setPointerOverCanvas(false);
-    };
-  }, []);
-
-  // A middle press doesn't start the browser's autoscroll
-  const handleMouseDown = useCallback((e: React.MouseEvent) => {
-    if (e.button === 1) e.preventDefault();
-  }, []);
+  const navigation = useCanvasNavigation({
+    canvasRef,
+    containerRef,
+    cameraRef,
+    cameraReady,
+    sceneGraph,
+    gestureRef,
+    getToolCursor: () => toolCursorRef.current,
+  });
 
   const handlePointerMove = useCallback(
     (e: React.PointerEvent) => {
@@ -709,7 +489,7 @@ export function Canvas({
       showPointerPositionRef.current?.(positions.worldPos);
 
       // A pan's moves go to it through its gesture
-      if (isPanningRef.current) return;
+      if (navigation.isPanning()) return;
 
       // Hovering: a held press's moves go to the tool through its gesture
       if (!gestureRef.current?.active) {
@@ -717,58 +497,10 @@ export function Canvas({
       }
 
       // Update cursor based on state
-      if (!isPanningRef.current && !isSpaceHeldRef.current) {
-        canvas.style.cursor = toolCursor;
-      }
+      if (!navigation.isSpaceHeld()) canvas.style.cursor = toolCursor;
     },
-    [getCanvasPositions, toolPointerMove, toolCursor, cameraRef]
+    [getCanvasPositions, toolPointerMove, toolCursor, cameraRef, navigation]
   );
-
-  // --------------------------------------------------------------------------
-  // Wheel Handler (Zoom)
-  // --------------------------------------------------------------------------
-
-  const handleWheel = useCallback(
-    (e: WheelEvent) => {
-      const camera = cameraRef.current;
-      const canvas = canvasRef.current;
-      if (!camera || !canvas) return;
-
-      const shouldPanHorizontally =
-        !e.ctrlKey && !e.metaKey && (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY));
-      if (shouldPanHorizontally) {
-        const panDelta = wheelPixels(
-          e.deltaX !== 0 ? e.deltaX : e.deltaY,
-          e.deltaMode,
-          canvas.clientWidth
-        );
-
-        e.preventDefault();
-        camera.pan({ x: -panDelta, y: 0 });
-        return;
-      }
-
-      e.preventDefault();
-
-      const rect = canvas.getBoundingClientRect();
-      const screenPos: Vector2 = {
-        x: e.clientX - rect.left,
-        y: e.clientY - rect.top,
-      };
-
-      // Zoom toward the cursor, by a factor (lines and pages counted in pixels)
-      camera.zoomBy(wheelZoomFactor(e, canvas.clientHeight), screenPos);
-    },
-    [cameraRef]
-  );
-
-  // Attach wheel listener as non-passive so preventDefault() blocks browser zoom (Ctrl+Scroll)
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    canvas.addEventListener('wheel', handleWheel, { passive: false });
-    return () => canvas.removeEventListener('wheel', handleWheel);
-  }, [handleWheel]);
 
   // Pasted and dropped onto the canvas: layers, SVGs, pictures, videos, sounds, projects
   const {
@@ -998,7 +730,7 @@ export function Canvas({
     <div
       className={styles.canvasContainer}
       ref={containerRef}
-      onPointerDownCapture={handlePanPress}
+      onPointerDownCapture={navigation.onPanPress}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
@@ -1055,7 +787,7 @@ export function Canvas({
         aria-label="Drawing canvas"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
-        onMouseDown={handleMouseDown}
+        onMouseDown={navigation.onMouseDown}
         onKeyDown={handleKeyDown}
         onKeyUp={handleKeyUp}
         onContextMenu={handleContextMenu}

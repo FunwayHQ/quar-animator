@@ -839,3 +839,23 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - onion skin shows the posed arm's ghosts at frame 30;
   - playback poses the arm;
   - the bound Limb's selection box frames it as its bones bend it.
+- 2026-12-02: T5.2e. Moving the view, and the Rigging menu's commands, each in a hook of its own (C21).
+  - `components/canvas/useCanvasNavigation`:
+    - a pan from a middle press, or a left one with Space held, as a gesture of its own (T2.4);
+    - Space held (on the canvas, or with the pointer over it), forgotten on a window switch;
+    - no autoscroll on a middle press;
+    - the wheel (zoom toward the pointer; a sideways swipe or Shift pans);
+    - the View menu's Zoom In, Zoom Out, Actual Size and Fit to Window.
+    - It returns the press handlers and asks `isPanning()` and `isSpaceHeld()`, which the canvas's pointer move reads.
+  - `components/canvas/useRiggingMenuCommands`: Bind to Bones (with the renderer's bend mesh), Unbind Mesh (each selected bound layer, and a selected group's), Create IK Chain (the first selected bone) and Remove IK Chain (a target's, or a bone's at either end), as the menu bar sends them.
+  - Departure: the Rigging menu's commands no longer wait for the camera. They shared the View menu's effect, which did; they never used it.
+  - Canvas.tsx drops four store selectors: 1,247 → 983 lines.
+- Tests:
+  - `useCanvasNavigation.test.tsx` (8): a middle drag pans, the tool hearing none of it, with the tool's cursor after; a left press is the tool's unless Space is held over the canvas (grab, then the tool's cursor on release); Space isn't held from a field, with Shift, or with the pointer out of the window; a window switch forgets it; a middle mousedown is cancelled; the wheel zooms keeping the point under the pointer, and a sideways swipe and Shift pan; the View menu's commands once the camera is ready (1.25×, 0.8×, 100%, fit); unmounted, it stops listening. A broken hook (Space not panning, another zoom step) fails two of them.
+  - `useRiggingMenuCommands.test.tsx` (5): binds with the renderer's vertices; unbinds the bound layer and a group's bound layer, not the loose one; makes a chain from the first bone; removes the chain of a target and of its end bone; stops listening when unmounted.
+  - Canvas.gestures.test.tsx (Space-pan), Canvas.test.tsx (wheel, swipes) and MenuBar.test.tsx pass unchanged.
+- Browser (Rigging tutorial, nothing saved), 0 console errors:
+  - Space held over the canvas shows a hand, then grabbing while dragging, which pans; the tool's cursor comes back on release;
+  - a middle drag pans back;
+  - the wheel zooms to 149%;
+  - View › Zoom In takes it to 186%, and Fit to Window frames the artwork at 71%.
