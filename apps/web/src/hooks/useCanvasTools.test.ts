@@ -1110,6 +1110,66 @@ describe('useCanvasTools', () => {
       expect(useEditorStore.getState().directSelectionPoints).toEqual([]);
     });
   });
+  describe('Direct Selection hover (T4.3)', () => {
+    it('draws nothing again for 20 moves over empty canvas', () => {
+      sceneGraph.addNode({
+        id: 'tri',
+        name: 'tri',
+        type: 'path',
+        parent: null,
+        children: [],
+        transform: {
+          position: { x: 0, y: 0 },
+          rotation: 0,
+          scale: { x: 1, y: 1 },
+          anchor: { x: 0, y: 0 },
+          skew: { x: 0, y: 0 },
+        },
+        visible: true,
+        locked: false,
+        opacity: 1,
+        blendMode: 'normal',
+        points: [
+          { position: { x: 0, y: 0 }, handleIn: null, handleOut: null, type: 'corner' },
+          { position: { x: 100, y: 0 }, handleIn: null, handleOut: null, type: 'corner' },
+          { position: { x: 50, y: 80 }, handleIn: null, handleOut: null, type: 'corner' },
+        ],
+        closed: true,
+        fills: [],
+        strokes: [],
+      } as never);
+      let renders = 0;
+      const { result } = renderHook(() => {
+        renders++;
+        return useCanvasTools({ camera, sceneGraph });
+      });
+      act(() => {
+        useEditorStore.getState().setActiveTool('direct-selection');
+        useEditorStore.getState().setSelection(['tri']);
+      });
+      // The overlay has the path to show
+      const first = { x: 400, y: 300 };
+      act(() =>
+        result.current.handlePointerMove(
+          camera.worldToScreen(first),
+          first,
+          createMockPointerEvent()
+        )
+      );
+      expect(result.current.directSelectionPathNodes.map((n) => n.id)).toEqual(['tri']);
+
+      const before = renders;
+      // Each move its own event, as a browser sends them
+      for (let i = 1; i <= 20; i++) {
+        const at = { x: 400 + i * 3, y: 300 - i * 2 };
+        act(() =>
+          result.current.handlePointerMove(camera.worldToScreen(at), at, createMockPointerEvent())
+        );
+      }
+      expect(renders - before).toBe(0);
+    });
+  });
+
   describe('auto-key after a point drag (T4.2)', () => {
     it('keys 300 dragged points in one write of the timeline', () => {
       const smooth = (i: number) => ({

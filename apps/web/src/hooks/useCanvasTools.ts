@@ -145,6 +145,23 @@ function createCanvasPointerEvent(
   };
 }
 
+/** Whether a layer is drawn: it and every group it's in visible. */
+function isShown(sceneGraph: SceneGraph, node: Node): boolean {
+  for (
+    let at: Node | undefined = node;
+    at;
+    at = at.parent ? sceneGraph.getNode(at.parent) : undefined
+  ) {
+    if (!at.visible) return false;
+  }
+  return true;
+}
+
+/** Whether two lists hold the same nodes, in the same order. */
+function sameNodes(a: readonly Node[], b: readonly Node[]): boolean {
+  return a.length === b.length && a.every((node, i) => node === b[i]);
+}
+
 /**
  * State updater that empties a list, keeping it as it is when already empty:
  * a new empty list each pointer move would redraw the canvas every time.
@@ -636,20 +653,22 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
     if (tool?.type === 'direct-selection') {
       setIsDirectSelectionActive(true);
 
-      // Collect only selected path/image nodes for overlay rendering (the
-      // selection as it is now: a ref could be a render behind)
-      const selected = useEditorStore.getState().selectedNodeIds;
+      // The selected paths and pictures that are shown, for the overlay (the
+      // selection as it is now: a ref could be a render behind). Found from
+      // the selection, not a walk of the scene, and kept the same while they
+      // are, so a hover draws nothing again (T4.3): a drag still redraws the
+      // overlay, as the canvas follows the scene
+      const graph = sceneGraphRef.current;
       const paths: PathNode[] = [];
       const images: ImageNode[] = [];
-      sceneGraphRef.current.traverseVisible((node: Node) => {
-        if (node.type === 'path' && selected.has(node.id)) {
-          paths.push(node);
-        } else if (node.type === 'image' && selected.has(node.id)) {
-          images.push(node);
-        }
-      });
-      setDirectSelectionPathNodes(paths);
-      setDirectSelectionImageNodes(images);
+      for (const id of useEditorStore.getState().selectedNodeIds) {
+        const node = graph.getNode(id);
+        if (!node || !isShown(graph, node)) continue;
+        if (node.type === 'path') paths.push(node);
+        else if (node.type === 'image') images.push(node);
+      }
+      setDirectSelectionPathNodes((was) => (sameNodes(was, paths) ? was : paths));
+      setDirectSelectionImageNodes((was) => (sameNodes(was, images) ? was : images));
     } else {
       setIsDirectSelectionActive(false);
       setDirectSelectionPathNodes(emptied);

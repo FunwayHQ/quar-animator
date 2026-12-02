@@ -299,7 +299,7 @@ _Every drag gets one owner from press to release: it ends cleanly however the po
   - **Test:** a 300-point drag with auto-key → one `set()`, under 30 ms.
   - **Files:** `editorStore.ts`, `useCanvasTools.ts`
 
-- [ ] **T4.3 — Direct Selection hover without re-renders** [known] · S · risk low
+- [x] **T4.3 — Direct Selection hover without re-renders** [known] · S · risk low
   - **Approach:** state is pushed only when the hover target or the picked points change, and the overlay reads the tool store (T3.5).
   - **Test:** 20 hover moves over empty canvas → no React render.
   - **Files:** `useCanvasTools.ts`
@@ -701,4 +701,12 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - `stores/keyframeBatch.test.ts`, all five failing before (no such action): one write for three properties; easing kept; a sequence's keyframe left; nothing written for no entries; 1800 properties keyed onto 1800 existing tracks in under 30 ms.
   - `useCanvasTools.test.ts`: a drag of 300 picked smooth points with auto-key writes the timeline once (1800 times before) and keys all 1800 position and handle properties where the drag left them.
 - Browser: a triangle's three points dragged with auto-key at frames 0 and 20 keyed both frames, and frame 10 shows them halfway.
+- Guide: no change.
+- 2026-12-02: T4.3. A Direct Selection hover draws nothing again.
+  - With the tool on, each pointer move walked the whole scene (`traverseVisible`) to find the selected paths and pictures, and handed the overlay new arrays, so the canvas redrew for every move, a hover over nothing included.
+  - `syncDirectSelectionState` now finds them from the selection (shown: the layer and each group it's in visible, as the walk skipped hidden branches) and keeps the arrays while they hold the same nodes.
+  - A point drag still moves the overlay: the overlay isn't memoised and reads the nodes as it draws, and the canvas redraws for each scene edit.
+  - The picked points were already the store's alone (T3.5), and the other per-move states (preview, cursor, Pen, marquee) already kept their values when unchanged.
+- Test: `useCanvasTools.test.ts`, 20 hover moves over empty canvas with a selected path: no render of the hook (20 before), the overlay still listing the path.
+- Browser: a triangle's top point dragged with Direct Selection; mid-drag (button held), its marker is under the pointer.
 - Guide: no change.
