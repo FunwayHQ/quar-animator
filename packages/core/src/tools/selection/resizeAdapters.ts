@@ -10,7 +10,11 @@ import type { HandlePosition } from '../../selection/types';
 import { getTextNodeBounds } from '../../font/textMetrics';
 import { mat3 } from '../../math';
 
-/** How a kind of layer resizes. `S` is what it keeps as the drag begins. */
+/**
+ * How a kind of layer resizes. `S` is what it keeps as the drag begins.
+ * `scale` is below zero on an axis where the box turned inside out (S22):
+ * the layer flips there, by its transform's scale.
+ */
 export interface ResizeAdapter<S = unknown> {
   capture(node: Node): S;
   /** Its change for its box scaled by `scale`, placed at `position`. */
@@ -28,12 +32,26 @@ export interface ResizeAdapter<S = unknown> {
 }
 
 /**
- * A scale resized by `factor`, keeping its sign: a flipped layer (scale −1)
- * stays flipped as it grows or shrinks, and never gets thinner than 0.01.
+ * A scale resized by `factor`: a flipped layer (scale −1) stays flipped as
+ * it grows or shrinks, a factor below zero flips it (S22), and it never
+ * gets thinner than 0.01.
  */
 export function resizedScale(scale: number, factor: number): number {
-  return (scale < 0 ? -1 : 1) * Math.max(0.01, Math.abs(scale * factor));
+  const sign = (scale < 0 ? -1 : 1) * (factor < 0 ? -1 : 1);
+  return sign * Math.max(0.01, Math.abs(scale * factor));
 }
+
+/** Its scale at the press, flipped on each axis `scale` is below zero on. */
+function flippedScale(start: Vector2, scale: Vector2): Vector2 {
+  return { x: scale.x < 0 ? -start.x : start.x, y: scale.y < 0 ? -start.y : start.y };
+}
+
+/** Its transform at `position`, with its scale at the press flipped as `scale` says. */
+const flippedAt = (node: Node, start: Vector2, scale: Vector2, position: Vector2) => ({
+  ...node.transform,
+  position,
+  scale: flippedScale(start, scale),
+});
 
 /** A picture's corner warp, stretched with it. */
 function scaleOffsets(
@@ -73,8 +91,8 @@ function resizeTextBox(
   position: Vector2
 ): Partial<TextNode> {
   const textResize = textResizeAfterHandle(node.textResize, handle);
-  const boxWidth = Math.max(1, initialBox.width * scaleX);
-  const boxHeight = Math.max(1, initialBox.height * scaleY);
+  const boxWidth = Math.max(1, initialBox.width * Math.abs(scaleX));
+  const boxHeight = Math.max(1, initialBox.height * Math.abs(scaleY));
   const update: Partial<TextNode> = {
     textResize,
     boxWidth,
@@ -101,46 +119,66 @@ function resizeTextBox(
 
 const placed = (node: Node, position: Vector2) => ({ ...node.transform, position });
 
-/** Width and height (rectangles, artboards). */
-const sized: ResizeAdapter<{ width: number; height: number }> = {
+/**
+ * Its scale, for keyframes, once it's flipped: a resize that flips a layer
+ * sized by its width and height (or radii, or box) changes its scale too.
+ */
+const flipKeyed = (node: Node): string[] =>
+  node.transform.scale.x < 0 || node.transform.scale.y < 0
+    ? ['transform.scale.x', 'transform.scale.y']
+    : [];
+
+/**
+ * Width and height (rectangles; artboards, which never flip: a box dragged
+ * inside out lies on the other side, upright).
+ */
+const sizedBy = (
+  flips: boolean
+): ResizeAdapter<{ width: number; height: number; scale: Vector2 }> => ({
   capture: (node) => {
     const box = node as Node & { width: number; height: number };
-    return { width: box.width, height: box.height };
+    return { width: box.width, height: box.height, scale: { ...node.transform.scale } };
   },
   apply: (node, start, scale, _handle, position) =>
     ({
-      transform: placed(node, position),
-      width: Math.max(1, start.width * scale.x),
-      height: Math.max(1, start.height * scale.y),
+      transform: flips ? flippedAt(node, start.scale, scale, position) : placed(node, position),
+      width: Math.max(1, start.width * Math.abs(scale.x)),
+      height: Math.max(1, start.height * Math.abs(scale.y)),
     }) as Partial<Node>,
   revert: (node, start, position) =>
     ({
-      transform: placed(node, position),
+      transform: { ...placed(node, position), scale: start.scale },
       width: start.width,
       height: start.height,
     }) as Partial<Node>,
-  keyed: () => ['width', 'height'],
-};
+  keyed: (node) => ['width', 'height', ...(flips ? flipKeyed(node) : [])],
+});
+const sized = sizedBy(true);
+const artboardSized = sizedBy(false);
 
 /** Radii (ellipses). */
-const radii: ResizeAdapter<{ radiusX: number; radiusY: number }> = {
+const radii: ResizeAdapter<{ radiusX: number; radiusY: number; scale: Vector2 }> = {
   capture: (node) => {
     const ellipse = node as Node & { radiusX: number; radiusY: number };
-    return { radiusX: ellipse.radiusX, radiusY: ellipse.radiusY };
+    return {
+      radiusX: ellipse.radiusX,
+      radiusY: ellipse.radiusY,
+      scale: { ...node.transform.scale },
+    };
   },
   apply: (node, start, scale, _handle, position) =>
     ({
-      transform: placed(node, position),
-      radiusX: Math.max(1, start.radiusX * scale.x),
-      radiusY: Math.max(1, start.radiusY * scale.y),
+      transform: flippedAt(node, start.scale, scale, position),
+      radiusX: Math.max(1, start.radiusX * Math.abs(scale.x)),
+      radiusY: Math.max(1, start.radiusY * Math.abs(scale.y)),
     }) as Partial<Node>,
   revert: (node, start, position) =>
     ({
-      transform: placed(node, position),
+      transform: { ...placed(node, position), scale: start.scale },
       radiusX: start.radiusX,
       radiusY: start.radiusY,
     }) as Partial<Node>,
-  keyed: () => ['radiusX', 'radiusY'],
+  keyed: (node) => ['radiusX', 'radiusY', ...flipKeyed(node)],
 };
 
 /** The transform's scale (polygons and stars, paths, groups, symbol instances). */
@@ -163,6 +201,7 @@ const scaled: ResizeAdapter<{ scale: Vector2 }> = {
 const textBox: ResizeAdapter<{
   box: { width: number; height: number };
   sizing: Pick<TextNode, 'textResize' | 'boxWidth' | 'boxHeight'>;
+  scale: Vector2;
 }> = {
   capture: (node) => {
     const text = node as TextNode;
@@ -170,12 +209,29 @@ const textBox: ResizeAdapter<{
     return {
       box: { width: box.width, height: box.height },
       sizing: { textResize: text.textResize, boxWidth: text.boxWidth, boxHeight: text.boxHeight },
+      scale: { ...node.transform.scale },
     };
   },
-  apply: (node, start, scale, handle, position) =>
-    resizeTextBox(node as TextNode, start.box, scale.x, scale.y, handle, position) as Partial<Node>,
+  // Flipped by its scale (the glyphs mirrored, as in a flip), its box sized
+  apply: (node, start, scale, handle, position) => {
+    const flipped = {
+      ...node,
+      transform: { ...node.transform, scale: flippedScale(start.scale, scale) },
+    };
+    return resizeTextBox(
+      flipped as TextNode,
+      start.box,
+      scale.x,
+      scale.y,
+      handle,
+      position
+    ) as Partial<Node>;
+  },
   revert: (node, start, position) =>
-    ({ transform: placed(node, position), ...start.sizing }) as Partial<Node>,
+    ({
+      transform: { ...placed(node, position), scale: start.scale },
+      ...start.sizing,
+    }) as Partial<Node>,
   // As the app has always keyed it (the box isn't animatable)
   keyed: () => ['transform.scale.x', 'transform.scale.y'],
 };
@@ -184,6 +240,7 @@ const textBox: ResizeAdapter<{
 const picture: ResizeAdapter<{
   width: number;
   height: number;
+  scale: Vector2;
   warp?: ImageNode['vertexOffsets'];
 }> = {
   capture: (node) => {
@@ -192,16 +249,17 @@ const picture: ResizeAdapter<{
     return {
       width: box.width,
       height: box.height,
+      scale: { ...node.transform.scale },
       ...(warp ? { warp: structuredClone(warp) } : {}),
     };
   },
   apply: (node, start, scale, _handle, position) => {
-    const width = Math.max(1, start.width * scale.x);
-    const height = Math.max(1, start.height * scale.y);
+    const width = Math.max(1, start.width * Math.abs(scale.x));
+    const height = Math.max(1, start.height * Math.abs(scale.y));
     const sx = width / Math.max(start.width, 1e-9);
     const sy = height / Math.max(start.height, 1e-9);
     return {
-      transform: placed(node, position),
+      transform: flippedAt(node, start.scale, scale, position),
       width,
       height,
       ...(start.warp ? { vertexOffsets: scaleOffsets(start.warp, sx, sy) } : {}),
@@ -209,7 +267,7 @@ const picture: ResizeAdapter<{
   },
   revert: (node, start, position) =>
     ({
-      transform: placed(node, position),
+      transform: { ...placed(node, position), scale: start.scale },
       width: start.width,
       height: start.height,
       ...(start.warp ? { vertexOffsets: start.warp } : {}),
@@ -220,13 +278,14 @@ const picture: ResizeAdapter<{
       'width',
       'height',
       ...(warp ?? []).flatMap((_, i) => [`vertexOffsets.${i}.x`, `vertexOffsets.${i}.y`]),
+      ...flipKeyed(node),
     ];
   },
 };
 
 const ADAPTERS: Partial<Record<Node['type'], ResizeAdapter>> = {
   rectangle: sized as ResizeAdapter,
-  artboard: sized as ResizeAdapter,
+  artboard: artboardSized as ResizeAdapter,
   ellipse: radii as ResizeAdapter,
   polygon: scaled as ResizeAdapter,
   path: scaled as ResizeAdapter,

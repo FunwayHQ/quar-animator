@@ -124,9 +124,10 @@ export class ResizeGesture implements SelectionGesture {
     // For a single turned layer, the drag in the box's unturned frame
     const delta = rad ? vec2.rotate(worldDelta, -rad) : worldDelta;
     const box = this.snappedBox(delta, constrained, fromCenter);
+    // Below zero where the box turned inside out: the layers flip
     const scale = {
-      x: initial.width > 0 ? box.width / initial.width : 1,
-      y: initial.height > 0 ? box.height / initial.height : 1,
+      x: (initial.width > 0 ? box.width / initial.width : 1) * (box.flipX ? -1 : 1),
+      y: (initial.height > 0 ? box.height / initial.height : 1) * (box.flipY ? -1 : 1),
     };
 
     for (const [id, layer] of this.layers) {
@@ -139,7 +140,11 @@ export class ResizeGesture implements SelectionGesture {
         : layer.worldPosition;
       const relX = initial.width > 0 ? (at.x - initial.x) / initial.width : 0;
       const relY = initial.height > 0 ? (at.y - initial.y) / initial.height : 0;
-      let placed = { x: box.x + relX * box.width, y: box.y + relY * box.height };
+      // (mirrored in a box turned inside out)
+      let placed = {
+        x: box.x + (box.flipX ? 1 - relX : relX) * box.width,
+        y: box.y + (box.flipY ? 1 - relY : relY) * box.height,
+      };
       // …turned back round the box's middle, so the corner held stays put
       if (rad) placed = vec2.add(c, vec2.rotate(vec2.subtract(placed, c), rad));
       const position = layer.parentInverse
@@ -165,7 +170,7 @@ export class ResizeGesture implements SelectionGesture {
    * shown only while the edge is still on them (Shift's proportions or the
    * smallest size can take it off).
    */
-  private snappedBox(delta: Vector2, constrained: boolean, fromCenter: boolean): Rect {
+  private snappedBox(delta: Vector2, constrained: boolean, fromCenter: boolean): ResizedBox {
     const initial = this.bounds.rect;
     const box = resizedBox(initial, this.handle, delta, constrained, fromCenter);
     if (!this.snap || this.rotation !== 0) return box;
@@ -252,10 +257,17 @@ export class ResizeGesture implements SelectionGesture {
   }
 }
 
+/** A resized box, upright, and whether it turned inside out across or up and down. */
+export interface ResizedBox extends Rect {
+  flipX: boolean;
+  flipY: boolean;
+}
+
 /**
  * The box `initial` resized by dragging `handle` by `delta` (in the box's
  * frame): kept in proportion when `constrained`, about its middle when
- * `fromCenter`, never under 1 unit.
+ * `fromCenter`, never under 1 unit. Dragged past the side across from it, a
+ * handle turns the box inside out (S22): it's returned upright, flipped.
  */
 export function resizedBox(
   initial: Rect,
@@ -263,97 +275,93 @@ export function resizedBox(
   delta: Vector2,
   constrained: boolean,
   fromCenter = false
-): Rect {
+): ResizedBox {
+  // Its edges, the moving ones dragged: the size is signed, below zero once
+  // a handle has crossed the other side
   let { x, y, width, height } = initial;
-
-  switch (handle) {
-    case 'top-left':
-      x += delta.x;
-      y += delta.y;
-      width -= delta.x;
-      height -= delta.y;
-      break;
-    case 'top':
-      y += delta.y;
-      height -= delta.y;
-      break;
-    case 'top-right':
-      y += delta.y;
-      width += delta.x;
-      height -= delta.y;
-      break;
-    case 'right':
-      width += delta.x;
-      break;
-    case 'bottom-right':
-      width += delta.x;
-      height += delta.y;
-      break;
-    case 'bottom':
-      height += delta.y;
-      break;
-    case 'bottom-left':
-      x += delta.x;
-      width -= delta.x;
-      height += delta.y;
-      break;
-    case 'left':
-      x += delta.x;
-      width -= delta.x;
-      break;
+  if (handle.includes('left')) {
+    x += delta.x;
+    width -= delta.x;
+  } else if (handle.includes('right')) {
+    width += delta.x;
+  }
+  if (handle.includes('top')) {
+    y += delta.y;
+    height -= delta.y;
+  } else if (handle.includes('bottom')) {
+    height += delta.y;
   }
 
-  // Shift: the box keeps its proportions
-  if (constrained) {
-    if (initial.height === 0 || initial.width === 0) return { x, y, width, height };
+  // Shift: the box keeps its proportions (by its size, whichever way it faces)
+  if (constrained && initial.height !== 0 && initial.width !== 0) {
     const initialAspect = initial.width / initial.height;
-    const currentAspect = width / height;
-
-    if (currentAspect > initialAspect) {
+    const across = Math.sign(width) || 1;
+    const up = Math.sign(height) || 1;
+    if (Math.abs(width) / Math.abs(height) > initialAspect) {
       // Wider than it was: the height follows
-      const newHeight = width / initialAspect;
+      const newHeight = up * (Math.abs(width) / initialAspect);
       if (handle.includes('top')) y -= newHeight - height;
       height = newHeight;
     } else {
       // Taller: the width follows
-      const newWidth = height * initialAspect;
+      const newWidth = across * Math.abs(height) * initialAspect;
       if (handle.includes('left')) x -= newWidth - width;
       width = newWidth;
     }
   }
 
   // Alt: about the middle (the change doubled, both ways)
+  const centerX = initial.x + initial.width / 2;
+  const centerY = initial.y + initial.height / 2;
   if (fromCenter) {
-    const centerX = initial.x + initial.width / 2;
-    const centerY = initial.y + initial.height / 2;
     width = initial.width + (width - initial.width) * 2;
     height = initial.height + (height - initial.height) * 2;
     x = centerX - width / 2;
     y = centerY - height / 2;
   }
 
+  // Upright again, and never under 1 unit: held at the side that stays put
   const minSize = 1;
-  if (width < minSize) {
-    if (fromCenter) x = initial.x + initial.width / 2 - minSize / 2;
-    else if (handle.includes('left')) x = initial.x + initial.width - minSize;
-    width = minSize;
-  }
-  if (height < minSize) {
-    if (fromCenter) y = initial.y + initial.height / 2 - minSize / 2;
-    else if (handle.includes('top')) y = initial.y + initial.height - minSize;
-    height = minSize;
-  }
-
-  return { x, y, width, height };
+  const upright = (
+    start: number,
+    size: number,
+    held: number,
+    middle: number
+  ): { start: number; size: number; flipped: boolean } => {
+    const flipped = size < 0;
+    const low = flipped ? start + size : start;
+    const length = Math.abs(size);
+    if (length >= minSize) return { start: low, size: length, flipped };
+    if (fromCenter) return { start: middle - minSize / 2, size: minSize, flipped };
+    // From the side held, towards the moving one
+    const towardsHigher = start + size / 2 >= held;
+    return { start: towardsHigher ? held : held - minSize, size: minSize, flipped };
+  };
+  // The side held: across from the moving one
+  const heldX = handle.includes('left') ? initial.x + initial.width : initial.x;
+  const heldY = handle.includes('top') ? initial.y + initial.height : initial.y;
+  const across = upright(x, width, heldX, centerX);
+  const up = upright(y, height, heldY, centerY);
+  return {
+    x: across.start,
+    y: up.start,
+    width: across.size,
+    height: up.size,
+    flipX: across.flipped,
+    flipY: up.flipped,
+  };
 }
 
 /** Where the edges a handle moves are: left or right across, top or bottom up and down. */
-function movingEdges(box: Rect, handle: HandlePosition): { x?: number; y?: number } {
+function movingEdges(box: ResizedBox, handle: HandlePosition): { x?: number; y?: number } {
   const edges: { x?: number; y?: number } = {};
-  if (handle.includes('left')) edges.x = box.x;
-  else if (handle.includes('right')) edges.x = box.x + box.width;
-  if (handle.includes('top')) edges.y = box.y;
-  else if (handle.includes('bottom')) edges.y = box.y + box.height;
+  // In a box turned inside out the moving side is on the far side (S22)
+  const low = { x: box.x, y: box.y };
+  const high = { x: box.x + box.width, y: box.y + box.height };
+  if (handle.includes('left')) edges.x = box.flipX ? high.x : low.x;
+  else if (handle.includes('right')) edges.x = box.flipX ? low.x : high.x;
+  if (handle.includes('top')) edges.y = box.flipY ? high.y : low.y;
+  else if (handle.includes('bottom')) edges.y = box.flipY ? low.y : high.y;
   return edges;
 }
 
@@ -376,8 +384,12 @@ function ownAxes(world: Matrix3, rotation: number): OwnAxes {
  * one at a slant, how much each of its axes grows.
  */
 function alongAxes(scale: Vector2, axes: OwnAxes): Vector2 {
-  const grow = (axis: Vector2, fallback: number) =>
-    axis.x === 0 && axis.y === 0 ? fallback : Math.hypot(scale.x * axis.x, scale.y * axis.y);
+  const grow = (axis: Vector2, fallback: number) => {
+    if (axis.x === 0 && axis.y === 0) return fallback;
+    // Flipped as the box's side it lies nearer is (S22)
+    const sign = Math.sign(Math.abs(axis.x) >= Math.abs(axis.y) ? scale.x : scale.y) || 1;
+    return sign * Math.hypot(scale.x * axis.x, scale.y * axis.y);
+  };
   return { x: grow(axes.x, scale.x), y: grow(axes.y, scale.y) };
 }
 

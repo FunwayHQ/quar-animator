@@ -343,7 +343,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
 - [x] **T6.4 — Snapping while resizing** [S20] · M
   - Grid, guides and smart guides, on the moving edges.
 - [x] **T6.5 — Double-click into a group selects the layer under the pointer** [S21] · S · Q8
-- [ ] **T6.6 — Dragging a handle through zero flips** [S22] · S
+- [x] **T6.6 — Dragging a handle through zero flips** [S22] · S
 - [ ] **T6.7 — Shift and Alt act without moving the pointer** [S24, D15] · S
   - Key changes re-run the live gesture. Shift with a side handle keeps the opposite edge centred.
 
@@ -950,3 +950,13 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - Tests (`SelectionTool.test.ts`, 2): the group entered and the layer double-clicked selected; a group inside selected first, then its layer on a second double-click. Both fail on the old code (the group stayed selected).
   - Guide: "Groups" in selecting-and-arranging.md. Tutorial 7's "Double-click a group to work inside it" still holds, so it's unchanged.
   - Browser (new project, never saved): a rectangle and an ellipse grouped; a double-click on the ellipse enters the group with the Ellipse row selected; 0 console errors.
+- 2026-12-02: T6.6. A handle dragged past the opposite side flips the layer (S22) instead of stopping it at 1 unit. The side held becomes its other side, as in Figma; dragged back over, it unflips. Several layers flip together, their places in the box mirrored. An artboard never flips: its box just goes to the other side, upright.
+  - `resizedBox` keeps the size signed until the end, then returns the box upright with `flipX`/`flipY` (Shift's proportions and Alt's middle work through a flip; the smallest size of 1 grows from the side held, towards the handle).
+  - `ResizeGesture` hands the adapters a scale below zero on a flipped axis and mirrors each layer's place in the box. `alongAxes` takes the sign from the box axis a layer's own axis lies nearer.
+  - The adapters size by the scale's size and flip by the transform's scale. They capture the scale at the press, so Escape puts it back; `resizedScale` now flips on a factor below zero.
+  - Snapping (T6.4) snaps the moving side, which is now on the far side.
+  - Keyframes: a rectangle, ellipse or picture flipped keys its scale, as well as its size, when keying (`flipKeyed`). In the app, a resize also keys a scale track that already has keyframes, so one flipped back keys its scale of 1.
+  - Tests: `SelectionTool.test.ts`, 7: a rectangle past its far side; back over; a corner both ways; two layers mirrored in the box; a path by its scale, with Escape; the dragged side snapping, not the held one; an artboard unflipped. Five fail on the old code. The flip-back and snap tests pass there too, as guards: the old code never flipped. `toolHost.test.ts`, 1: what a flip keys. It fails on the old code for the scale track.
+  - The full run had PresentationPlayer's "moves on with ↓" test fail once under load; it passed 3 times out of 3 on its own.
+  - Guide: the side-handle step and "Flip" in selecting-and-arranging.md.
+  - Browser (new project, never saved): a right-angled triangle drawn with the Pen, its right handle dragged from 640 to 400 past the left side at 500. It lands mirrored at 400–500, its right angle now on the right; 0 console errors.

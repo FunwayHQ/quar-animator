@@ -132,6 +132,13 @@ export function editKeyframes(
       for (const property of resizeKeyedProperties(node)) {
         if (keys(property)) key(property, getProperty(node, property));
       }
+      // Its scale, when keyed already: a resize can flip it or flip it back (S22)
+      for (const property of ['transform.scale.x', 'transform.scale.y']) {
+        if (entries.some((e) => e.property === property)) continue;
+        if (keyedTracks((p) => p === property) && keys(property)) {
+          key(property, getProperty(node, property));
+        }
+      }
       break;
     case 'rotate':
       if (keys('transform.rotation')) key('transform.rotation', node.transform.rotation);

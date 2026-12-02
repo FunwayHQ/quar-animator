@@ -58,7 +58,9 @@ A selection has eight square handles around it:
 ![A selected rectangle with its eight handles, numbered: a corner handle, a side handle, and the place just outside a corner; a small ring sits in its middle](img/selecting-and-arranging-handles.png 'Resize from a corner (1) or a side (2); rotate from just outside a corner (3). The ring in the middle is the point it turns about.')
 
 1. **Drag a corner handle** to resize in both directions.
-2. **Drag a side handle** to resize in one direction.
+2. **Drag a side handle** to resize in one direction. Drag it on past the
+   opposite side and the layer flips, mirrored, on the other side of it;
+   drag back over to unflip it.
 3. **Rotate:** point just outside a corner, until the pointer becomes a curved
    arrow, and drag around. A layer turns about its pivot: its middle, or the
    joint a rigged part hangs from. Several layers turn together, about their
@@ -162,7 +164,9 @@ To mirror the selection, choose **Edit › Flip Horizontal** ([[Shift+H]]) or
 **Edit › Flip Vertical** ([[Shift+V]]), or pick them from the canvas's
 right-click menu. Several layers flip together, around the middle of the
 selection, so they stay where they are. Their keyframes are flipped with them.
-Locked layers and bones aren't flipped.
+Locked layers and bones aren't flipped. You can also flip a layer by dragging a
+handle past the opposite side (see [Move, resize and rotate](#transform)); an
+artboard dragged that way just goes to the other side, unflipped.
 
 ## Groups {#groups}
 

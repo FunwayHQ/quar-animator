@@ -3265,3 +3265,104 @@ describe('a double-click into a group selects the layer under the pointer (S21)'
     expect(selected(h)).toEqual(['c']);
   });
 });
+
+describe('a handle dragged through the other side flips (S22)', () => {
+  const setup = () => {
+    const h = toolHarness((context) => new SelectionTool(context));
+    // Its edges at -50 and 50 each way
+    h.context.sceneGraph.addNode(createTestRectangle('r', 0, 0, 100, 100));
+    h.context.setSelectedIds(['r']);
+    return h;
+  };
+  type Harness = ReturnType<typeof setup>;
+  const node = (h: Harness, id = 'r') => h.context.sceneGraph.getNode(id) as RectangleNode;
+
+  it('mirrors a rectangle dragged past its far side, the side held now its other side', () => {
+    const h = setup();
+    h.drag({ x: 50, y: 0 }, { x: -80, y: 0 });
+    const r = node(h);
+    expect(r.width).toBeCloseTo(30, 6);
+    expect(r.transform.position.x).toBeCloseTo(-65, 6);
+    expect(r.transform.scale).toEqual({ x: -1, y: 1 });
+  });
+
+  it('flips back when dragged back over', () => {
+    const h = setup();
+    h.press({ x: 50, y: 0 });
+    h.move({ x: -80, y: 0 });
+    h.move({ x: 20, y: 0 });
+    h.release();
+    expect(node(h).width).toBeCloseTo(70, 6);
+    expect(node(h).transform.scale).toEqual({ x: 1, y: 1 });
+  });
+
+  it('flips both ways through a corner', () => {
+    const h = setup();
+    h.drag({ x: 50, y: 50 }, { x: -70, y: -90 });
+    const r = node(h);
+    expect(r.width).toBeCloseTo(20, 6);
+    expect(r.height).toBeCloseTo(40, 6);
+    expect(r.transform.scale).toEqual({ x: -1, y: -1 });
+  });
+
+  it('mirrors where several layers sit in the box, each flipped', () => {
+    const h = toolHarness((context) => new SelectionTool(context));
+    const sg = h.context.sceneGraph;
+    sg.addNode(createTestRectangle('a', -25, 0, 50, 100));
+    sg.addNode(createTestRectangle('b', 25, 0, 50, 100));
+    h.context.setSelectedIds(['a', 'b']);
+    h.drag({ x: 50, y: 0 }, { x: -150, y: 0 });
+    expect(node(h, 'a').transform.position.x).toBeCloseTo(-75, 6);
+    expect(node(h, 'b').transform.position.x).toBeCloseTo(-125, 6);
+    expect(node(h, 'a').transform.scale.x).toBe(-1);
+    expect(node(h, 'b').width).toBeCloseTo(50, 6);
+  });
+
+  it('flips a path by its scale, and Escape puts it back', () => {
+    const h = toolHarness((context) => new SelectionTool(context));
+    const sg = h.context.sceneGraph;
+    sg.addNode({
+      ...createTestRectangle('p', 0, 0, 100, 100),
+      type: 'path',
+      points: [
+        { position: { x: -50, y: -50 }, handleIn: null, handleOut: null, type: 'corner' },
+        { position: { x: 50, y: -50 }, handleIn: null, handleOut: null, type: 'corner' },
+        { position: { x: 0, y: 50 }, handleIn: null, handleOut: null, type: 'corner' },
+      ],
+      closed: true,
+    } as unknown as Node);
+    h.context.setSelectedIds(['p']);
+    h.press({ x: 50, y: 0 });
+    h.move({ x: -150, y: 0 });
+    expect(sg.getNode('p')!.transform.scale.x).toBeCloseTo(-1, 6);
+    h.key('Escape');
+    h.release();
+    expect(sg.getNode('p')!.transform.scale).toEqual({ x: 1, y: 1 });
+  });
+
+  it('snaps the side it drags, now on the far side, not the side held', () => {
+    const h = setup();
+    h.context.getSnapToGrid = () => true;
+    h.context.getGridSize = () => 20;
+    h.drag({ x: 50, y: 0 }, { x: -83, y: 0 });
+    const r = node(h);
+    // From the side held (at -50) to the grid line at -80
+    expect(r.transform.position.x - r.width / 2).toBeCloseTo(-80, 6);
+    expect(r.transform.position.x + r.width / 2).toBeCloseTo(-50, 6);
+  });
+
+  it('leaves an artboard unflipped: its box goes to the other side', () => {
+    const h = toolHarness((context) => new SelectionTool(context));
+    h.context.sceneGraph.addNode({
+      ...createTestRectangle('board', 0, 0, 100, 100),
+      type: 'artboard',
+      fills: [],
+      clipContent: true,
+    } as unknown as Node);
+    h.context.setSelectedIds(['board']);
+    h.drag({ x: 50, y: 0 }, { x: -80, y: 0 });
+    const board = node(h, 'board');
+    expect(board.width).toBeCloseTo(30, 6);
+    expect(board.transform.scale).toEqual({ x: 1, y: 1 });
+  });
+});

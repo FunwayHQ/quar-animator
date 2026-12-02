@@ -245,6 +245,23 @@ describe('editKeyframes', () => {
     );
   });
 
+  it('keys the scale of a layer a resize flipped, or flipped back with its scale keyed (S22)', () => {
+    const flipped = rectangle('a');
+    flipped.transform = { ...flipped.transform, scale: { x: -1, y: 1 } };
+    expect(properties(editKeyframes(flipped, 'resize', null, true))).toEqual(
+      expect.arrayContaining(['width', 'height', 'transform.scale.x', 'transform.scale.y'])
+    );
+    // Upright, its scale keyed already: the key puts it back the right way
+    const keyed = timeline(['a', 'transform.scale.x']);
+    expect(properties(editKeyframes(rectangle('a'), 'resize', keyed, false))).toEqual([
+      'transform.scale.x',
+    ]);
+    // Upright and never flipped: a resize keys its size only
+    expect(properties(editKeyframes(rectangle('a'), 'resize', null, true))).not.toContain(
+      'transform.scale.x'
+    );
+  });
+
   it('keys every point of a path whose points moved, its other contours too', () => {
     const path = base('p', 'path', {
       points: [point(0, 0), point(10, 0, true)],
