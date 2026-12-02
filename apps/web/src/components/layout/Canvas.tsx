@@ -1,5 +1,5 @@
 import { useRef, useEffect, useState, useCallback, useMemo } from 'react';
-import { SelectionManager } from '@quar/core';
+import { SelectionManager, outlinePath } from '@quar/core';
 import type { SelectionTool } from '@quar/core';
 import type { ArtboardNode, Vector2 } from '@quar/types';
 import { useCanvasTools } from '../../hooks/useCanvasTools';
@@ -437,10 +437,11 @@ export function Canvas({
           if (camera) camera.zoomTo(camera.zoom * 0.8);
           return;
         case 'select-all': {
-          // Editing a path's points: all its points, not all layers
+          // Editing points: all the selected paths' points, not all layers
+          // (a shape's too, shown as the path it would become, T6.20)
           const editingPath =
             toolOverlay.get().pointsTool &&
-            [...state.selectedNodeIds].some((id) => sceneGraph.getNode(id)?.type === 'path');
+            [...state.selectedNodeIds].some((id) => outlinePath(sceneGraph.getNode(id)) !== null);
           if (editingPath) toolKeyDown(e);
           else state.selectAll(sceneGraph);
           return;

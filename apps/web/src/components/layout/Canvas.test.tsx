@@ -529,6 +529,24 @@ describe('Canvas', () => {
       expect(steps()).toBe(before + 3);
       row.remove();
     });
+
+    it('Ctrl/Cmd+A in Direct Selection picks a shape’s points, a shape still (T6.20)', () => {
+      const sceneGraph = renderCanvasWithScene();
+      selectedRectangle(sceneGraph);
+      act(() => {
+        useEditorStore.getState().duplicateSelection(sceneGraph);
+        useEditorStore.getState().setActiveTool('direct-selection');
+      });
+      const copy = [...useEditorStore.getState().selectedNodeIds][0]!;
+      const canvas = document.querySelector('canvas')!;
+      canvas.focus();
+
+      fireEvent.keyDown(canvas, { key: 'a', ctrlKey: true });
+      // Its four corners, not every layer
+      expect(useEditorStore.getState().selectedNodeIds).toEqual(new Set([copy]));
+      expect(useEditorStore.getState().directSelectionPoints).toHaveLength(4);
+      expect(sceneGraph.getNode(copy)?.type).toBe('rectangle');
+    });
   });
 
   it('offers Bind to Bones for a group only when it holds shapes or pictures, as the Rigging menu', () => {
