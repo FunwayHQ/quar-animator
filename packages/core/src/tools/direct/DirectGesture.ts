@@ -17,8 +17,11 @@ export interface DirectGesture {
   readonly kind: 'points' | 'handle' | 'bend' | 'marquee';
   /** Whether it has changed the scene: before it, a release changes nothing. */
   readonly changed: boolean;
-  /** The pointer is at `world`; `free` (Alt or Ctrl held) breaks a handle from its twin. */
-  update(world: Vector2, free: boolean): void;
+  /**
+   * The pointer is at `world`; `free` (Alt or Ctrl held) breaks a handle
+   * from its twin, and `constrain` (Shift) holds the drag to 45° steps.
+   */
+  update(world: Vector2, free: boolean, constrain: boolean): void;
   /** Released: the app hears what changed (keyframes). */
   commit(): void;
   /** Given up: every point as it was at the press. */
@@ -55,7 +58,7 @@ export abstract class PointsEdit implements DirectGesture {
     private readonly beginChange: (edited: Set<string>) => void
   ) {}
 
-  abstract update(world: Vector2, free: boolean): void;
+  abstract update(world: Vector2, free: boolean, constrain: boolean): void;
 
   /** The layers it edits, keyed after a change as an edit of their points. */
   protected abstract get edited(): Set<string>;

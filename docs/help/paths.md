@@ -128,11 +128,17 @@ With Direct Selection you can:
 - **Move them.** Drag one of the picked points, and the others move with it.
   The point you drag snaps onto any other point it comes near, and onto the
   grid and the guides when **Snap to Grid** and **Snap to Guides** are on in the
-  View menu. The arrow keys move picked points 1 pixel, or 10 with [[Shift]]
+  View menu. Hold [[Shift]] to keep the drag on a line at a multiple of 45°
+  from where the point was: straight across, straight up or down, or
+  diagonal. The arrow keys move picked points 1 pixel, or 10 with [[Shift]]
   (a grid square when snapping to the grid).
 - **Curve a segment.** Drag a handle. On a smooth point the other handle turns
   with it; hold [[Alt]] to move one handle on its own, which makes the point a
-  corner. Or drag a segment itself to bend it.
+  corner, and [[Shift]] to turn it in steps of 45°. Or drag a segment itself
+  to bend it.
+- **Pull out handles.** [[Alt]]-drag a point: a pair of handles comes out of
+  it, the one going forward ending at the pointer and the other opposite, and
+  the point becomes smooth. Add [[Shift]] to keep them at 45° steps.
 - **Add a point.** Double-click a segment. The curve keeps its shape.
 - **Switch a point** between corner and smooth: [[Alt]]-click it.
 - **Delete points.** Press [[Delete]] or [[Backspace]]. A path left with fewer

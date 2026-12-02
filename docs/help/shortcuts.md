@@ -145,7 +145,10 @@ switches to Direct Selection), or double-click text to edit it.
 | [[Up]] [[Down]] [[Left]] [[Right]] | moves the points by 1 (with [[Shift]]: 10)      |
 | [[Delete]] or [[Backspace]]        | deletes the points                              |
 | [[Alt]]+click a point              | turns it between a corner and a smooth point    |
+| [[Alt]]+drag a point               | pulls out its handles                           |
 | [[Alt]]+drag a handle              | moves that handle alone                         |
+| [[Shift]], dragging a point        | keeps it on a line at a multiple of 45°         |
+| [[Shift]], dragging a handle       | turns it in steps of 45°                        |
 | [[Esc]]                            | selects no points; again, back to Selection     |
 
 **[Editing text](text.md#edit):**

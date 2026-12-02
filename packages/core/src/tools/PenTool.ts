@@ -10,6 +10,7 @@ import { editablePoints } from '../path/vertexSource';
 import { createDefaultTransform, isEffectivelyLocked } from '../SceneGraph';
 import { vec2, mat3 } from '../math';
 import {
+  constrainTo45,
   convertPointType as convertPointTypeUtil,
   updateHandleWithSymmetry,
 } from '../path/pointUtils';
@@ -46,19 +47,6 @@ export type PenTarget = { kind: 'point' | 'handle-in' | 'handle-out'; index: num
 
 /** A press dragged further than this, in screen pixels, pulls out handles: a smooth point. */
 const SMOOTH_DRAG_PX = 3;
-
-/**
- * `to` held to the nearest 45° direction from `from`, as far along it as the
- * pointer is (Shift with the Pen, as in Illustrator).
- */
-export function constrainTo45(from: Vector2, to: Vector2): Vector2 {
-  const offset = vec2.subtract(to, from);
-  const step = Math.PI / 4;
-  const angle = Math.round(Math.atan2(offset.y, offset.x) / step) * step;
-  const direction = { x: Math.cos(angle), y: Math.sin(angle) };
-  const length = vec2.dot(offset, direction);
-  return vec2.add(from, vec2.multiply(direction, length));
-}
 
 interface HandleDragState {
   mode: HandleDragMode;

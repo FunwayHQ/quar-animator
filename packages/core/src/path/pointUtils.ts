@@ -7,6 +7,19 @@
 import type { PathPoint, Vector2 } from '@quar/types';
 import { vec2 } from '../math';
 
+/**
+ * `to` held to the nearest 45° direction from `from`, as far along it as the
+ * pointer is (Shift with the Pen and Direct Selection, as in Illustrator).
+ */
+export function constrainTo45(from: Vector2, to: Vector2): Vector2 {
+  const offset = vec2.subtract(to, from);
+  const step = Math.PI / 4;
+  const angle = Math.round(Math.atan2(offset.y, offset.x) / step) * step;
+  const direction = { x: Math.cos(angle), y: Math.sin(angle) };
+  const length = vec2.dot(offset, direction);
+  return vec2.add(from, vec2.multiply(direction, length));
+}
+
 /** Default handle length when converting a corner point to smooth */
 const DEFAULT_HANDLE_LENGTH = 30;
 

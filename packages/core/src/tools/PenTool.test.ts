@@ -3,7 +3,8 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { PenTool, constrainTo45 } from './PenTool';
+import { PenTool } from './PenTool';
+import { constrainTo45 } from '../path/pointUtils';
 import type { ToolContext } from './BaseTool';
 import type { PathNode } from '@quar/types';
 import { createMockToolContext, createMockPointerEvent } from '../test/setup';

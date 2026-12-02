@@ -896,6 +896,8 @@ describe('DirectSelectionTool', () => {
           altKey: true,
         })
       );
+      // Released without a drag: an Alt-click (T6.21)
+      tool.onPointerUp(createMockPointerEvent({ worldPosition: { x: 100, y: 0 } }));
 
       const updatedNode = context.sceneGraph.getNode(path.id) as PathNode;
       expect(updatedNode.points[1].type).toBe('smooth');
@@ -917,6 +919,8 @@ describe('DirectSelectionTool', () => {
           altKey: true,
         })
       );
+      // Released without a drag: an Alt-click (T6.21)
+      tool.onPointerUp(createMockPointerEvent({ worldPosition: { x: 0, y: 0 } }));
 
       const updatedNode = context.sceneGraph.getNode(path.id) as PathNode;
       expect(updatedNode.points[0].type).toBe('corner');
@@ -935,6 +939,8 @@ describe('DirectSelectionTool', () => {
           altKey: true,
         })
       );
+      // Released without a drag: an Alt-click (T6.21)
+      tool.onPointerUp(createMockPointerEvent({ worldPosition: { x: 0, y: 0 } }));
 
       const selected = tool.getSelectedPoints();
       expect(selected.length).toBe(1);
@@ -953,6 +959,8 @@ describe('DirectSelectionTool', () => {
           altKey: true,
         })
       );
+      // Released without a drag: an Alt-click (T6.21)
+      tool.onPointerUp(createMockPointerEvent({ worldPosition: { x: 0, y: 0 } }));
 
       // Move mouse
       tool.onPointerMove(
@@ -988,6 +996,8 @@ describe('DirectSelectionTool', () => {
           altKey: true,
         })
       );
+      // Released without a drag: an Alt-click (T6.21)
+      tool.onPointerUp(createMockPointerEvent({ worldPosition: { x: 50, y: 50 } }));
 
       const updatedNode = context.sceneGraph.getNode(path.id) as PathNode;
       const handleOut = updatedNode.points[1].handleOut!;
@@ -1009,6 +1019,8 @@ describe('DirectSelectionTool', () => {
           altKey: true,
         })
       );
+      // Released without a drag: an Alt-click (T6.21)
+      tool.onPointerUp(createMockPointerEvent({ worldPosition: { x: 500, y: 500 } }));
 
       // Points should be unchanged
       const updatedNode = context.sceneGraph.getNode(path.id) as PathNode;
@@ -1589,6 +1601,8 @@ describe('DirectSelectionTool', () => {
       tool.onPointerDown(
         createMockPointerEvent({ worldPosition: { x: 300, y: 0 }, button: 0, altKey: true })
       );
+      // Released without a drag: an Alt-click (T6.21)
+      tool.onPointerUp(createMockPointerEvent({ worldPosition: { x: 300, y: 0 } }));
 
       const updated = context.sceneGraph.getNode(path.id) as PathNode;
       const convertedPoint = updated.subpaths![0][1]; // second point in subpath
@@ -1611,6 +1625,8 @@ describe('DirectSelectionTool', () => {
       tool.onPointerDown(
         createMockPointerEvent({ worldPosition: { x: 200, y: 0 }, button: 0, altKey: true })
       );
+      // Released without a drag: an Alt-click (T6.21)
+      tool.onPointerUp(createMockPointerEvent({ worldPosition: { x: 200, y: 0 } }));
 
       const updated = context.sceneGraph.getNode(path.id) as PathNode;
       const converted = updated.subpaths![0][0];
@@ -2211,6 +2227,8 @@ describe('DirectSelectionTool', () => {
       tool.onPointerDown(
         createMockPointerEvent({ worldPosition: { x: 100, y: 0 }, button: 0, altKey: true })
       );
+      // Released without a drag: an Alt-click (T6.21)
+      tool.onPointerUp(createMockPointerEvent({ worldPosition: { x: 100, y: 0 } }));
 
       expect((context.sceneGraph.getNode(path.id) as PathNode).points[1]!.type).toBe('smooth');
       expect(onTransformStart).toHaveBeenCalledTimes(1);

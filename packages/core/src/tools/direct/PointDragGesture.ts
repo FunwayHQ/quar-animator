@@ -10,6 +10,7 @@ import type { ToolContext } from '../BaseTool';
 import { vec2 } from '../../math';
 import { PointsEdit, localOffset, offsetToLocal } from './DirectGesture';
 import { editablePoints, withPoints } from '../../path/vertexSource';
+import { constrainTo45 } from '../../path/pointUtils';
 
 interface DraggedPoint {
   index: number;
@@ -63,9 +64,12 @@ export class PointDragGesture extends PointsEdit {
     return new Set(this.layers.keys());
   }
 
-  update(world: Vector2): void {
+  update(world: Vector2, _free = false, constrain = false): void {
     this.start();
-    const delta = this.snap(vec2.subtract(world, this.from));
+    // Shift: along the nearest 45° line from where it was (no snapping off it)
+    const delta = constrain
+      ? vec2.subtract(constrainTo45(this.from, world), this.from)
+      : this.snap(vec2.subtract(world, this.from));
     const sg = this.context.sceneGraph;
     for (const [id, dragged] of this.layers) {
       const node = sg.getNode(id);

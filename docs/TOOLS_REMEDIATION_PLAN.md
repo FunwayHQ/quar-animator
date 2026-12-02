@@ -379,7 +379,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
 
 - [x] **T6.20 — Shapes keep being shapes until a point is dragged** [P13] · M · Q5
   - Virtual points through T3.4's `VertexSource`; the shape becomes a path on the first drag.
-- [ ] **T6.21 — Shift constrains point and handle drags; Alt-drag on a corner pulls out handles** [P14] · S
+- [x] **T6.21 — Shift constrains point and handle drags; Alt-drag on a corner pulls out handles** [P14] · S
 - [ ] **T6.22 — Picking feels like Figma** [P15] · S
   - A click on one of several picked points narrows the pick to it; only selected paths' points can be hit; hover highlight.
 
@@ -1089,3 +1089,13 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
     - Web: `toolHost.test.ts` (one step, selection kept, Escape gives the rectangle back), `useCanvasTools.test.ts` (a rounded rectangle's 8 outline points reach the overlay and a drag makes one step) and `pathCommands.test.ts` (Cut at Point on a rectangle's corner, undone to a rectangle). All three fail on the old code.
   - Guide: paths.md (the tip rewritten, and Cut at Point on shapes).
   - Browser (new project, never saved): a clicked rectangle showed its four points and stayed a Rectangle. A corner drag made it a Path with that corner moved, and Undo gave the Rectangle back. Escape mid-drag also gave the Rectangle back. 0 console errors.
+- 2026-12-02: T6.21. Shift constrains point and handle drags; Alt-drag on a point pulls out handles (P14):
+  - Shift while dragging picked points holds the drag on the nearest 45° line from where it started, with no snapping off it.
+  - Shift while dragging a handle turns it in 45° steps round its point, on the page.
+  - The gestures' `update` gets `constrain`. `constrainTo45` moved from PenTool to `path/pointUtils` so both tools share it.
+  - Alt-dragging a point (new `PullHandlesGesture`) pulls out a pair of handles: the forward one ends at the pointer, the other sits opposite, and the point becomes smooth. With Shift they come out at 45° steps.
+  - An Alt-press that doesn't go past 3 px is an Alt-click and switches the type, now on release. A shape's point becomes a path as the pull begins (T6.20). Escape puts the point back.
+  - Tests in `tools/direct/constrainedDrags.test.ts`, 6, on a moved, 2×-scaled path: Shift point drag across and diagonal; Shift handle drag at 45°; Alt-drag handles in the path's space, the point staying put; Alt+Shift; Alt-click still smooths (a guard); Escape mid Alt-drag. All but the guard fail on the old code.
+  - The old Alt-click tests now release the press, since the switch comes on release.
+  - Guide: paths.md and shortcuts.md, plus Help › Keyboard Shortcuts (`Alt+Drag` on a point, `Shift` while dragging).
+  - Browser (a fresh New Project, checked empty first, never saved): an Alt-drag on a Pen path's middle point pulled out handles to the pointer and opposite. A Shift-drag kept the points level though the pointer drifted 12 px. 0 console errors.

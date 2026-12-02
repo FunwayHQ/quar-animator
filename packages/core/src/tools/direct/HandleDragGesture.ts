@@ -9,7 +9,7 @@ import type { Matrix3, Node, Vector2 } from '@quar/types';
 import type { ToolContext } from '../BaseTool';
 import { mat3, vec2 } from '../../math';
 import { getAllPoints, setAllPoints } from '../../path/pathUtils';
-import { updateHandleWithSymmetry } from '../../path/pointUtils';
+import { constrainTo45, updateHandleWithSymmetry } from '../../path/pointUtils';
 import { PointsEdit, localOffset, offsetToLocal } from './DirectGesture';
 import { editablePoints } from '../../path/vertexSource';
 
@@ -32,7 +32,7 @@ export class HandleDragGesture extends PointsEdit {
     return new Set([this.hit.nodeId]);
   }
 
-  update(world: Vector2, free: boolean): void {
+  update(world: Vector2, free: boolean, constrain = false): void {
     // A shape's handle: it becomes a path as the drag begins (T6.20)
     if (!editablePoints(this.context.sceneGraph.getNode(this.hit.nodeId))) return;
     this.start();
@@ -44,7 +44,9 @@ export class HandleDragGesture extends PointsEdit {
 
     // The pointer's offset from the point, on the page and then in its space
     const pointOnPage = mat3.transformPoint(this.frame, point.position);
-    const handle = localOffset(offsetToLocal(this.frame), vec2.subtract(world, pointOnPage));
+    // Shift: at 45° steps round the point, on the page
+    const end = constrain ? constrainTo45(pointOnPage, world) : world;
+    const handle = localOffset(offsetToLocal(this.frame), vec2.subtract(end, pointOnPage));
     const side = this.hit.type === 'handle-out' ? 'out' : 'in';
 
     points[this.hit.pointIndex] = free

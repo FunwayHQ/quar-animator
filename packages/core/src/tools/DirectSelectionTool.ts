@@ -32,6 +32,7 @@ import {
 import { PointDragGesture } from './direct/PointDragGesture';
 import { HandleDragGesture } from './direct/HandleDragGesture';
 import { BendGesture } from './direct/BendGesture';
+import { PullHandlesGesture } from './direct/PullHandlesGesture';
 import { editablePoints, isOutlineShape, outlinePath, withPoints } from '../path/vertexSource';
 
 /** The layers Direct Selection picks from the canvas: those with points to edit, or to be. */
@@ -131,11 +132,23 @@ export class DirectSelectionTool extends BaseTool {
     this.lastClickTime = now;
     this.lastClickPosition = worldPos;
 
-    // Alt+click on point to convert point type
+    // Alt on a point: a drag pulls out its handles, a click switches its
+    // type (on release, once it's clearly a click: T6.21)
     if (event.altKey) {
       const pointHit = this.hitTestPoint(worldPos);
-      if (pointHit) {
-        this.convertPointType(pointHit.nodeId, pointHit.pointIndex);
+      const node = pointHit && this.context.sceneGraph.getNode(pointHit.nodeId);
+      if (pointHit && node) {
+        this.selectPoint(pointHit.nodeId, pointHit.pointIndex, false);
+        this.beginGesture(
+          new PullHandlesGesture(
+            this.context,
+            this.changeStarter,
+            pointHit.nodeId,
+            pointHit.pointIndex,
+            this.pointFrames(node)(pointHit.pointIndex),
+            worldPos
+          )
+        );
         return;
       }
     }
@@ -339,7 +352,7 @@ export class DirectSelectionTool extends BaseTool {
     }
 
     if (!this.dragStartPoint || !this.gesture) return;
-    this.gesture.update(worldPos, event.altKey || event.ctrlKey);
+    this.gesture.update(worldPos, event.altKey || event.ctrlKey, event.shiftKey);
   }
 
   onPointerUp(_event: CanvasPointerEvent): void {
@@ -358,6 +371,11 @@ export class DirectSelectionTool extends BaseTool {
         (gesture instanceof MarqueeGesture || (gesture instanceof BendGesture && !gesture.changed))
       ) {
         this.handleNodeClick(pressed, gesture.additive);
+      } else if (gesture instanceof PullHandlesGesture && !gesture.changed) {
+        // An Alt-click: the point switches between corner and smooth
+        this.endDrag();
+        this.convertPointType(gesture.nodeId, gesture.pointIndex);
+        return;
       }
     }
     this.endDrag();
