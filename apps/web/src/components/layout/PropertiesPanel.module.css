@@ -1276,3 +1276,34 @@
   margin: 0;
   accent-color: var(--color-accent-primary);
 }
+
+/* ============================================================================
+   New layers: the fill and stroke of what's drawn next (T6.11)
+   ============================================================================ */
+
+.newLayersReset {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  padding: 1px 6px;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-2xs);
+  cursor: pointer;
+  transition: all var(--duration-fast);
+}
+
+.newLayersReset:hover {
+  color: var(--color-text-primary);
+  background: var(--color-bg-tertiary);
+}
+
+.newLayersHint {
+  margin: 0;
+  font-size: var(--font-size-2xs);
+  line-height: 1.45;
+  color: var(--color-text-disabled);
+}

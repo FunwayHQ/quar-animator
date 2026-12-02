@@ -38,7 +38,7 @@ import { useHoveredLayer } from './hoveredLayer';
 import type { EditorStore, KeyframeEntry } from './editorStore';
 import { remapVertexTracks } from './vertexTracks';
 import { tracksAfterErase } from './eraseTracks';
-import { backdropColorAt, strokeAgainst } from '../components/canvas/backdrop';
+import { backdropColorAt, fillAgainst, strokeAgainst } from '../components/canvas/backdrop';
 
 /** What the canvas measures for the tools, asked when they need it. */
 export interface ToolHostCanvas {
@@ -203,12 +203,19 @@ export function createToolHost(host: ToolHostOptions): ToolHost {
 
     getDefaultFill: () => store().defaultFill,
     getDefaultStroke: () => store().defaultStroke,
-    // The default stroke, unless it wouldn't show against what's behind it
-    strokeAt: (point: Vector2) =>
-      strokeAgainst(
-        store().defaultStroke,
-        backdropColorAt(scene(), point, store().documentBackground)
-      ),
+    // The stroke chosen for new layers; until one is, the default in black or
+    // near white, whichever shows against what's behind (T6.11)
+    strokeAt: (point: Vector2) => {
+      const { defaultStroke, defaultStrokeChosen, documentBackground } = store();
+      if (defaultStrokeChosen) return { ...defaultStroke };
+      return strokeAgainst(defaultStroke, backdropColorAt(scene(), point, documentBackground));
+    },
+    // New text: the fill chosen for new layers, else black or near white
+    textFillAt: (point: Vector2) => {
+      const { defaultFill, defaultFillChosen, documentBackground } = store();
+      if (defaultFillChosen) return { ...defaultFill };
+      return fillAgainst(defaultFill, backdropColorAt(scene(), point, documentBackground));
+    },
 
     getSnapToGrid: () => store().snapToGrid,
     getGridSize: () => snapGridSize(host.camera.zoom),

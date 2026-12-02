@@ -6,10 +6,10 @@
  * the edits end to end (resize, rotate, erase, point drags, removed layers).
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Camera, SceneGraph, createDefaultTransform } from '@quar/core';
 import type { Node, PathPoint, Timeline } from '@quar/types';
-import { useEditorStore } from './editorStore';
+import { useEditorStore, DEFAULT_FILL, DEFAULT_STROKE } from './editorStore';
 import { createToolHost, editKeyframes, snapGridSize } from './toolHost';
 
 const base = (id: string, type: string, extra: object = {}): Node =>
@@ -213,6 +213,46 @@ describe('createToolHost', () => {
     expect(options.getDeformedVertices?.('a')).toBeNull();
     expect(options.posedBounds?.('a')).toBeNull();
     expect(options.isHiddenOnCanvas?.('a')).toBe(false);
+  });
+});
+
+describe('the paint new layers get (T6.11, D12)', () => {
+  const black = { r: 0, g: 0, b: 0, a: 1 };
+  beforeEach(() => useEditorStore.getState().resetDefaultPaint());
+  afterEach(() => useEditorStore.getState().resetDefaultPaint());
+
+  it('strokes and text black or near white against what’s behind, until chosen', () => {
+    const tools = host().options;
+    // The default dark canvas: near white
+    expect(tools.strokeAt!({ x: 0, y: 0 }).color).not.toEqual(black);
+    expect(tools.textFillAt!({ x: 0, y: 0 }).color).toEqual(tools.strokeAt!({ x: 0, y: 0 }).color);
+    useEditorStore.setState({ documentBackground: { r: 255, g: 255, b: 255, a: 1 } });
+    expect(tools.strokeAt!({ x: 0, y: 0 }).color).toEqual(black);
+    expect(tools.textFillAt!({ x: 0, y: 0 }).color).toEqual(black);
+    // Shapes keep the fill
+    expect(tools.getDefaultFill!()).toEqual(DEFAULT_FILL);
+  });
+
+  it('the chosen fill and stroke for every new layer, text too', () => {
+    const tools = host().options;
+    const red = {
+      type: 'solid' as const,
+      color: { r: 255, g: 0, b: 0, a: 1 },
+      opacity: 1,
+      visible: true,
+    };
+    const green = { ...DEFAULT_STROKE, color: { r: 0, g: 200, b: 0, a: 1 }, width: 6 };
+    useEditorStore.getState().setDefaultFill(red);
+    useEditorStore.getState().setDefaultStroke(green);
+    expect(tools.textFillAt!({ x: 0, y: 0 })).toEqual(red);
+    expect(tools.strokeAt!({ x: 0, y: 0 })).toEqual(green);
+    useEditorStore.getState().resetDefaultPaint();
+    expect(useEditorStore.getState()).toMatchObject({
+      defaultFill: DEFAULT_FILL,
+      defaultStroke: DEFAULT_STROKE,
+      defaultFillChosen: false,
+      defaultStrokeChosen: false,
+    });
   });
 });
 

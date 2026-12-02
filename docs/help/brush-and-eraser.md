@@ -41,7 +41,8 @@ changes as you do, to give you the feel of the settings. They're for the
 strokes you paint next; strokes already painted keep theirs.
 
 A brush stroke is a filled shape, not a line: its color is its **Fill** in the
-Properties panel, cornflower blue to begin with, and it has no stroke. Color it
+Properties panel, cornflower blue to begin with (or the fill chosen for
+[new layers](shapes.md#new-layers)), and it has no stroke. Color it
 as you would any shape (see [Fill and stroke](shapes.md#fill-and-stroke)).
 
 ## Change a stroke's width {#brush-width}

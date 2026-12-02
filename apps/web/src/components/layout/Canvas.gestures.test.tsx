@@ -3,12 +3,12 @@
  * starts and ends, and what keys do while it lasts.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createDefaultTransform, ToolManager } from '@quar/core';
 import type { Node, Vector2 } from '@quar/types';
 import { screen } from '@testing-library/react';
 import { renderCanvasHarness } from '../../test/canvasHarness';
-import { useEditorStore } from '../../stores/editorStore';
+import { useEditorStore, DEFAULT_STROKE } from '../../stores/editorStore';
 
 const rectangle = (id: string): Node =>
   ({
@@ -466,5 +466,39 @@ describe('Space held while drawing moves the shape (T6.9)', () => {
     expect(rect.height).toBeCloseTo(50, 6);
     expect(rect.transform.position.x).toBeCloseTo(80, 6);
     expect(rect.transform.position.y).toBeCloseTo(45, 6);
+  });
+});
+
+describe('the paint new layers get (T6.11)', () => {
+  const red = {
+    type: 'solid' as const,
+    color: { r: 255, g: 0, b: 0, a: 1 },
+    opacity: 1,
+    visible: true,
+  };
+  const topNode = (h: { sceneGraph: { getRootNodes(): Node[] } }) =>
+    h.sceneGraph.getRootNodes()[0] as Node & { fills: unknown[]; strokes: { color: unknown }[] };
+  afterEach(() => useEditorStore.getState().resetDefaultPaint());
+
+  it('draws shapes and text with the fill and stroke chosen', () => {
+    useEditorStore.getState().setDefaultFill(red);
+    useEditorStore
+      .getState()
+      .setDefaultStroke({ ...DEFAULT_STROKE, color: { r: 0, g: 0, b: 255, a: 1 } });
+    const h = renderCanvasHarness({ tool: 'rectangle' });
+    h.drag({ x: 0, y: 0 }, { x: 100, y: 60 });
+    expect(topNode(h).fills).toEqual([red]);
+    expect(topNode(h).strokes[0]!.color).toEqual({ r: 0, g: 0, b: 255, a: 1 });
+  });
+
+  it('gives new text black or near white against what’s behind, until a fill is chosen', () => {
+    const h = renderCanvasHarness({ tool: 'text' });
+    h.click({ x: 0, y: 0 });
+    const text = topNode(h);
+    expect(text.type).toBe('text');
+    // The dark canvas: near white, not the shapes' blue
+    expect(text.fills).toEqual([
+      expect.objectContaining({ color: { r: 244, g: 244, b: 245, a: 1 } }),
+    ]);
   });
 });

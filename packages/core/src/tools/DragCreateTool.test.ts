@@ -244,3 +244,34 @@ describe('↑ and ↓ while drawing a polygon or star change its sides (D16)', (
     expect(sides(h.sceneGraph.getRootNodes()[0])).toBe(5);
   });
 });
+
+describe('what stays seen with the fill or stroke off for new layers (T6.11)', () => {
+  it('a brush stroke is filled anyway, in the fill’s color', () => {
+    const red = {
+      type: 'solid' as const,
+      color: { r: 255, g: 0, b: 0, a: 1 },
+      opacity: 1,
+      visible: false,
+    };
+    const h = managerHarness({ getDefaultFill: () => red });
+    h.manager.setActiveTool('brush');
+    h.drag({ x: 0, y: 0 }, { x: 120, y: 40 }, { steps: 8 });
+    const [stroke] = h.sceneGraph.getRootNodes();
+    expect((stroke as { fills: unknown[] }).fills).toEqual([{ ...red, visible: true }]);
+  });
+
+  it('an open Pen path is stroked anyway', () => {
+    const h = managerHarness({
+      strokeAt: () => ({ color: { r: 0, g: 0, b: 0, a: 1 }, width: 3, visible: false }) as never,
+    });
+    h.manager.setActiveTool('pen');
+    h.click({ x: 0, y: 0 });
+    h.click({ x: 100, y: 0 });
+    h.key('Enter');
+    const [path] = h.sceneGraph.getRootNodes();
+    expect((path as { strokes: { visible: boolean; width: number }[] }).strokes[0]).toMatchObject({
+      visible: true,
+      width: 3,
+    });
+  });
+});

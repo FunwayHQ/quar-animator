@@ -75,8 +75,16 @@ export interface ToolContext {
   clearSelection: () => void;
   defaultFill: Fill;
   defaultStroke: Stroke;
-  /** The default stroke, in a color that shows against what's behind `point` */
+  /**
+   * The stroke a new layer at `point` gets: the one chosen for new layers,
+   * else the default in a color that shows against what's behind it
+   */
   strokeAt?: (point: Vector2) => Stroke;
+  /**
+   * The fill new text at `point` gets (T6.11): the one chosen for new
+   * layers, else black or near white, whichever shows against what's behind
+   */
+  textFillAt?: (point: Vector2) => Fill;
   generateId: () => string;
   setActiveTool: (tool: ToolType) => void;
   onTransformStart?: () => void;

@@ -67,6 +67,23 @@ Every new shape is filled cornflower blue (`#6495ED`) and outlined with a stroke
 what's behind the shape: near white on the dark canvas, black on a white
 artboard.
 
+### Colors before you draw {#new-layers}
+
+To draw in other colors, click an empty part of the canvas so nothing is
+selected. The Properties panel then shows **New layers**, under **Document**:
+
+- **Fill:** the color new shapes, closed paths, brush strokes and text are
+  filled with. Type a hex code or click the swatch to pick one. The eye draws
+  new layers without a fill.
+- **Stroke:** the color and width of new outlines. Until you pick a color it
+  says _Auto_: black or near white against what's behind, as above. The eye
+  draws new layers without a stroke (open paths keep theirs, so they can be
+  seen).
+- **Reset** goes back to the blue fill and the automatic stroke.
+
+Your choice stays for the layers you draw next, in this project and the next
+ones you open, until you change it. Layers already drawn keep their colors.
+
 ## Round corners, sides and points {#shape-settings}
 
 Select a shape and its own settings are in the Properties panel, under

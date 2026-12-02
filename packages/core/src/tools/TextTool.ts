@@ -112,7 +112,8 @@ export class TextTool extends DragCreateTool<TextDrag> {
       lineHeight: DEFAULT_LINE_HEIGHT,
       letterSpacing: 0,
       textResize: 'auto-width',
-      fills: [{ ...this.context.defaultFill }],
+      // As chosen for new layers, else black or near white against what's behind (T6.11)
+      fills: [{ ...(this.context.textFillAt?.(position) ?? this.context.defaultFill) }],
       strokes: [{ ...this.context.defaultStroke, visible: false }],
     };
   }

@@ -24,7 +24,8 @@ turn it into shapes.
 ![A line of auto width text above a fixed box of text, selected, its words wrapped at the box's width](img/text-box.png 'Auto width text, above; a fixed box, selected, below.')
 
 New text is set in Inter, 24 pixels, regular weight, aligned left, and filled
-cornflower blue. Text you leave empty is removed when you finish. Text you put
+black or near white, whichever stands out against what's behind it, unless
+you've chosen a fill for [new layers](shapes.md#new-layers). Text you leave empty is removed when you finish. Text you put
 on an artboard [goes into it](artboards.md#layers).
 
 ## Edit text {#edit}

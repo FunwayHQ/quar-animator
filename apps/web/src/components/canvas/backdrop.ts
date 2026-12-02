@@ -5,7 +5,7 @@
  * new shape's outline isn't black on a dark canvas.
  */
 
-import type { Color, Node, Stroke, Vector2 } from '@quar/types';
+import type { Color, Fill, Node, Stroke, Vector2 } from '@quar/types';
 import { mat3 } from '@quar/core';
 
 interface GraphLike {
@@ -53,11 +53,21 @@ function luminance({ r, g, b }: Color): number {
 const INK: Color = { r: 0, g: 0, b: 0, a: 1 };
 const CHALK: Color = { r: 244, g: 244, b: 245, a: 1 };
 
-/** The stroke, black or near-white — whichever stands out against `backdrop`. */
-export function strokeAgainst(stroke: Stroke, backdrop: Color): Stroke {
+/** Black or near-white, whichever stands out against `backdrop`. */
+export function inkAgainst(backdrop: Color): Color {
   // Contrast with black vs with near-white (WCAG): pick the higher
   const l = luminance(backdrop);
   const againstInk = (l + 0.05) / 0.05;
   const againstChalk = (luminance(CHALK) + 0.05) / (l + 0.05);
-  return { ...stroke, color: { ...(againstInk >= againstChalk ? INK : CHALK) } };
+  return { ...(againstInk >= againstChalk ? INK : CHALK) };
+}
+
+/** The stroke, black or near-white — whichever stands out against `backdrop`. */
+export function strokeAgainst(stroke: Stroke, backdrop: Color): Stroke {
+  return { ...stroke, color: inkAgainst(backdrop) };
+}
+
+/** A solid fill, black or near-white against `backdrop` (new text, T6.11). */
+export function fillAgainst(fill: Fill, backdrop: Color): Fill {
+  return { ...fill, type: 'solid', gradient: undefined, color: inkAgainst(backdrop) };
 }

@@ -649,7 +649,9 @@ export class PenTool extends BaseTool {
     const node = this.createPathNode(this.currentPath, closed);
     // Its outline in a color that shows where it's drawn
     const center = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
-    node.strokes = [this.context.strokeAt?.(center) ?? this.context.defaultStroke];
+    const stroke = this.context.strokeAt?.(center) ?? this.context.defaultStroke;
+    // An open path is its stroke: seen even when new layers are drawn without one (T6.11)
+    node.strokes = [closed || stroke.visible ? stroke : { ...stroke, visible: true }];
     centerPathNodeGeometry(node);
 
     // Add to scene graph

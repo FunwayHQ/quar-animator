@@ -56,7 +56,8 @@ Choosing another tool finishes the path, open, if it has two points or more.
 
 A new path's stroke is 2 pixels wide, black or near white, whichever stands
 out against what's behind it, and a closed path is filled cornflower blue, as
-new shapes are.
+new shapes are, unless you've chosen
+[colors for new layers](shapes.md#new-layers).
 
 ### Carry on an open path {#continue}
 

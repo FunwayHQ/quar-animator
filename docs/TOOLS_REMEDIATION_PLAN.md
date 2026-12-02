@@ -354,7 +354,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
 - [x] **T6.9 — Space moves the shape while drawing** [D14] · S
 - [x] **T6.10 — Polygon and Star sides with ↑/↓ while drawing** [D16] · S
   - The count is remembered for the next one.
-- [ ] **T6.11 — Colors before drawing** [D12] · M · Q6
+- [x] **T6.11 — Colors before drawing** [D12] · M · Q6
   - With nothing selected, Properties gets **New layers: Fill / Stroke**, through `setDefaultFill`/`setDefaultStroke`. Text gets the contrast pick strokes already have.
 - [ ] **T6.12 — New layers go into the group you've entered** [D18] · M
   - `addDrawnNode` knows the entered group as it knows artboards.
@@ -989,3 +989,22 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - The full run had the known keyframeBatch timing test over its limit once; it passed 3 times out of 3 on its own.
   - Guide: shapes.md (sides while drawing) and the shortcuts table; the in-app list has the row.
   - Browser (new project, never saved): ↑ twice mid-drag showed a heptagon, and it was drawn with 7 sides, as was the next polygon; 0 console errors.
+- 2026-12-02: T6.11. Colors before drawing (D12, Q6 as recommended). With nothing selected, Properties shows **New layers** under Document, with these rows:
+  - Fill: an on/off eye, a swatch with the color picker, and a hex field.
+  - Stroke: the same, plus its width. Its color reads "Auto" until one is chosen.
+  - Reset, which shows once something is chosen.
+  - A hint saying what's still automatic.
+  - The section is `components/layout/NewLayersSection.tsx`, in the panel's own classes plus two small ones.
+  - The store keeps `defaultFillChosen`/`defaultStrokeChosen` next to the default paint (`setDefaultFill`/`setDefaultStroke` set them; `resetDefaultPaint` puts both back). The choice is kept from one project to the next, as a tool's settings are, not saved in the file.
+  - Until the stroke is chosen, `strokeAt` gives the default in black or near white against what's behind, as before. Once it's chosen, it gives the chosen stroke as it is (before, it always swapped the color).
+  - New text asks the new `ToolContext.textFillAt`: the chosen fill, else black or near white against what's behind (`fillAgainst`/`inkAgainst` in backdrop.ts). Before, text was cornflower blue.
+  - So nothing drawn is unseen by accident: a brush stroke stays filled in the fill's color with the fill turned off, and an open Pen path stays stroked with the stroke turned off. A shape drawn with both turned off is what was asked for.
+  - Tests:
+    - `toolHost.test.ts`, 2: the contrast pick until chosen; the chosen fill and stroke for everything, and Reset.
+    - `TextTool.test.ts`, 2: text asks for its fill where it goes; without the option it takes the default fill.
+    - `NewLayersSection.test.tsx`, 4: what it shows first; choosing both and Reset; the eyes; a width it can't use refused.
+    - `DragCreateTool.test.ts`, 2: the brush and the open path stay seen.
+    - `Canvas.gestures.test.tsx`, 2: a rectangle drawn with the chosen paint; text near white on the dark canvas.
+    - The toolHost, TextTool, brush, Pen and text-canvas tests fail on the old code.
+  - Guide: shapes.md (new "Colors before you draw"), paths.md, brush-and-eraser.md, text.md.
+  - Browser (new project, never saved): text drawn first came out near white on the dark canvas. After choosing #E4572E and a #1B1B3A 6 px stroke, a rectangle and a second text took them, and Reset showed; 0 console errors.

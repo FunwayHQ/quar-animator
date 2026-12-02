@@ -66,6 +66,7 @@ export interface ToolManagerOptions {
   /** See `ToolContext.setHoveredLayer`. */
   setHoveredLayer?: (id: string | null) => void;
   strokeAt?: (point: Vector2) => Stroke;
+  textFillAt?: (point: Vector2) => Fill;
   getSnapToGrid?: () => boolean;
   getGridSize?: () => number;
   getEnteredGroupId?: () => string | null;
@@ -326,6 +327,7 @@ export class ToolManager {
       duplicateLayers: options.duplicateLayers,
       setHoveredLayer: options.setHoveredLayer,
       strokeAt: options.strokeAt,
+      textFillAt: options.textFillAt,
       getSnapToGrid: options.getSnapToGrid,
       getGridSize: options.getGridSize,
       getEnteredGroupId: options.getEnteredGroupId,

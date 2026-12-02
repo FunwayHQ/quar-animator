@@ -1138,8 +1138,18 @@ export interface EditorStore
   // Default fill/stroke for new shapes
   defaultFill: Fill;
   defaultStroke: Stroke;
+  /**
+   * Whether the fill or the stroke new layers get was chosen (Properties'
+   * New layers, T6.11). Until it is, new text and strokes are black or near
+   * white, whichever shows against what's behind; shapes are filled blue.
+   * Kept from one project to the next, as a tool's settings are.
+   */
+  defaultFillChosen: boolean;
+  defaultStrokeChosen: boolean;
   setDefaultFill: (fill: Fill) => void;
   setDefaultStroke: (stroke: Stroke) => void;
+  /** Back to the defaults, black or white against what's behind again. */
+  resetDefaultPaint: () => void;
 
   // Canvas state
   /** A press is held on the canvas (its gesture, T2.3): tool keys and undo wait. */
@@ -1848,8 +1858,17 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   // Default fill/stroke
   defaultFill: DEFAULT_FILL,
   defaultStroke: DEFAULT_STROKE,
-  setDefaultFill: (fill: Fill) => set({ defaultFill: fill }),
-  setDefaultStroke: (stroke: Stroke) => set({ defaultStroke: stroke }),
+  defaultFillChosen: false,
+  defaultStrokeChosen: false,
+  setDefaultFill: (fill: Fill) => set({ defaultFill: fill, defaultFillChosen: true }),
+  setDefaultStroke: (stroke: Stroke) => set({ defaultStroke: stroke, defaultStrokeChosen: true }),
+  resetDefaultPaint: () =>
+    set({
+      defaultFill: DEFAULT_FILL,
+      defaultStroke: DEFAULT_STROKE,
+      defaultFillChosen: false,
+      defaultStrokeChosen: false,
+    }),
 
   // Canvas state
   gestureActive: false,

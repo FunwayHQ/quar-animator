@@ -4,6 +4,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { TextTool } from './TextTool';
+import { toolHarness } from '../test/toolHarness';
 import type { ToolContext } from './BaseTool';
 import type { TextNode } from '@quar/types';
 import { createMockToolContext, createMockPointerEvent } from '../test/setup';
@@ -148,5 +149,33 @@ describe('TextTool', () => {
       const nodes = context.sceneGraph.getRootNodes();
       expect(nodes.length).toBe(0);
     });
+  });
+});
+
+describe('the fill new text gets (T6.11)', () => {
+  it('asks the editor for it, where the text goes', () => {
+    const h = toolHarness((context) => new TextTool(context));
+    const ink = {
+      type: 'solid' as const,
+      color: { r: 0, g: 0, b: 0, a: 1 },
+      opacity: 1,
+      visible: true,
+    };
+    const asked: unknown[] = [];
+    h.context.textFillAt = (point) => {
+      asked.push(point);
+      return ink;
+    };
+    h.click({ x: 40, y: 30 });
+    const [text] = h.context.sceneGraph.getRootNodes();
+    expect(text).toMatchObject({ type: 'text', fills: [ink] });
+    expect(asked).toHaveLength(1);
+  });
+
+  it('takes the default fill without it', () => {
+    const h = toolHarness((context) => new TextTool(context));
+    h.click({ x: 40, y: 30 });
+    const [text] = h.context.sceneGraph.getRootNodes();
+    expect((text as { fills: unknown[] }).fills).toEqual([h.context.defaultFill]);
   });
 });

@@ -370,7 +370,9 @@ export class BrushTool extends BaseTool {
       blendMode: 'normal',
       points: outlinePoints,
       closed: true,
-      fills: [this.context.defaultFill],
+      // A brush stroke is its fill: seen in the fill's color even when new
+      // layers are drawn without one (T6.11)
+      fills: [{ ...this.context.defaultFill, visible: true }],
       strokes: [],
       brushData: {
         spine: spinePoints.map((p) => ({

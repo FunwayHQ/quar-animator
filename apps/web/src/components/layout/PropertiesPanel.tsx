@@ -98,6 +98,7 @@ import { videoFile } from '../../services/videoFiles';
 import { documentFontFamilies } from '../../services/documentFonts';
 import { isBundledFamily, loadBundledFont } from '../../services/bundledFonts';
 import styles from './PropertiesPanel.module.css';
+import { NewLayersSection } from './NewLayersSection';
 
 // ============================================================================
 // Helpers
@@ -1538,7 +1539,12 @@ export function PropertiesPanel() {
           {booleanOpsSection}
           {!multiShapeSelected && (
             <>
-              {selectedNodeIds.size === 0 && <DocumentProperties />}
+              {selectedNodeIds.size === 0 && (
+                <>
+                  <DocumentProperties />
+                  <NewLayersSection />
+                </>
+              )}
               <div className={styles.emptyState} data-testid="properties-empty">
                 Select an object to view properties
               </div>
