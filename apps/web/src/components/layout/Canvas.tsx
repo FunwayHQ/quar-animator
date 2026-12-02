@@ -1,8 +1,7 @@
 import { useRef, useEffect, useState, useCallback, useMemo } from 'react';
-import { SelectionManager, TransformHandles, getSelectionFrame } from '@quar/core';
+import { SelectionManager } from '@quar/core';
 import type { SelectionTool } from '@quar/core';
-import type { ArtboardNode, BoneNode, IKTargetNode, Node, Vector2 } from '@quar/types';
-import { evaluateVitruvianControllers } from '@quar/rigging';
+import type { ArtboardNode, Node, Vector2 } from '@quar/types';
 import { useCanvasTools } from '../../hooks/useCanvasTools';
 import { useToolShortcuts } from '../../hooks/useToolShortcuts';
 import { useEditShortcuts } from '../../hooks/useEditShortcuts';
@@ -16,8 +15,6 @@ import { GradientHandleOverlay } from '../canvas/GradientHandleOverlay';
 import { CanvasRuler, RULER_SIZE } from '../canvas/CanvasRuler';
 import { TextEditOverlay } from '../canvas/TextEditOverlay';
 import { usePreviewRelease } from '../canvas/usePreviewRelease';
-import { BoneOverlay } from '../canvas/BoneOverlay';
-import { selectionShowsNothing } from '../canvas/canvasVideoFrames';
 import { fitViewToArtwork } from '../canvas/fitView';
 import { deleteKeyTarget } from '../canvas/deleteKeyTarget';
 import { ArtboardOverlay } from '../canvas/ArtboardOverlay';
@@ -33,43 +30,15 @@ import { buildCanvasMenu } from '../canvas/canvasMenu';
 import { useCanvasImport } from '../canvas/useCanvasImport';
 import { canvasCommand } from '../canvas/canvasKeys';
 import { useCanvasRenderer } from '../canvas/useCanvasRenderer';
+import { useSelectionOverlay } from '../canvas/useSelectionOverlay';
+import { RigOverlay } from '../canvas/RigOverlay';
+import { SymbolEditBanner } from '../canvas/SymbolEditBanner';
+import { PointerPosition, type ShowPointerPosition } from '../canvas/PointerPosition';
 import { useCanvasNavigation } from '../canvas/useCanvasNavigation';
 import { useRiggingMenuCommands } from '../canvas/useRiggingMenuCommands';
 import type { ContextMenuEntry } from '../common/ContextMenu';
 import styles from './Canvas.module.css';
 import { CanvasGesture, ClickCounter, type GesturePointer } from '../canvas/canvasGesture';
-
-// ============================================================================
-// Constants
-// ============================================================================
-
-/** Shows a world position in the status bar; set by the readout while it's mounted. */
-type ShowPointerPosition = (worldPos: Vector2) => void;
-
-/**
- * The status bar's pointer position, to a tenth of a unit. It keeps its own
- * state, so following the pointer redraws this label rather than the whole
- * canvas on every mouse move.
- */
-function PointerPosition({ showRef }: { showRef: { current: ShowPointerPosition | null } }) {
-  const [pos, setPos] = useState<Vector2>({ x: 0, y: 0 });
-  useEffect(() => {
-    showRef.current = (worldPos) => {
-      const x = Math.round(worldPos.x * 10) / 10;
-      const y = Math.round(worldPos.y * 10) / 10;
-      // The same reading again draws nothing
-      setPos((prev) => (prev.x === x && prev.y === y ? prev : { x, y }));
-    };
-    return () => {
-      showRef.current = null;
-    };
-  }, [showRef]);
-  return (
-    <span className={styles.coordinates}>
-      X: {pos.x.toFixed(1)} Y: {pos.y.toFixed(1)}
-    </span>
-  );
-}
 
 // ============================================================================
 // Canvas Component
@@ -85,7 +54,6 @@ export function Canvas({
 
   // Selection infrastructure (initialized immediately, doesn't depend on WebGL)
   const selectionManagerRef = useRef<SelectionManager>(new SelectionManager());
-  const transformHandlesRef = useRef<TransformHandles>(new TransformHandles());
 
   // The press held on the canvas, followed to one end (T2.3), and the clicks
   // counted as mousedown's detail would (a pointerdown's is 0)
@@ -242,149 +210,30 @@ export function Canvas({
   // Enable tool shortcuts
   useToolShortcuts();
 
-  // The selection's frame (T3.3): the one box the Selection tool takes hold
-  // of too — turned with what's drawn, bound meshes where their bones pose
-  // them (measured in the render loop, after IK), several layers in one box
-  const selectionDisplay = useMemo(() => {
-    if (!sceneGraphRef.current || selectedNodeIds.size === 0) return null;
-    return getSelectionFrame(selectedNodeIds, sceneGraphRef.current, {
-      symbols: useEditorStore.getState().symbols,
-      posed: (id) => deformedBoundsRef.current.get(id) ?? null,
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- sceneGraphVersion/deformedBoundsVersion trigger recalculation
-  }, [selectedNodeIds, sceneGraphRef, sceneGraphVersion, deformedBoundsVersion]);
+  // The selection's box, handles and pivot, and the marquee, on screen
+  const selectionOverlay = useSelectionOverlay({
+    sceneGraph,
+    selectedNodeIds,
+    sceneGraphVersion,
+    posedBoxes: deformedBoundsRef,
+    posedBoxesVersion: deformedBoundsVersion,
+    cameraRef,
+    cameraVersion,
+    activeTool,
+    marqueeRect,
+    getSelectionTool: () => _toolManagerRef.current?.getTool<SelectionTool>('selection'),
+  });
 
-  const selectionBounds = selectionDisplay?.bounds ?? null;
-  const selectionRotation = selectionDisplay?.rotation ?? 0;
-
-  // The bones, IK targets and artboards the overlays draw: found again only
-  // when the scene's structure changes, and the same lists while none of them
-  // changed or moved, so a drag of another layer doesn't redraw their overlays
-  // or walk the scene for each move (T4.1)
-  const boneIds = useMemo(
-    () => idsOfType(sceneGraph, 'bone'),
+  // The artboards the overlay draws: found again only when the scene's
+  // structure changes, the same list while none of them changed (T4.1)
+  const artboardIds = useMemo(
+    () => idsOfType(sceneGraph, 'artboard'),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- structureVersion says layers came, went or moved in the tree
     [sceneGraph, structureVersion]
   );
-  const ikTargetIds = useMemo(
-    () => idsOfType(sceneGraph, 'ik-target'),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- as the bones'
-    [sceneGraph, structureVersion]
-  );
-  const artboardIds = useMemo(
-    () => idsOfType(sceneGraph, 'artboard'),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- as the bones'
-    [sceneGraph, structureVersion]
-  );
-  const boneNodes = useListedNodes<BoneNode>(sceneGraph, boneIds, sceneGraphVersion);
-  const ikTargetNodes = useListedNodes<IKTargetNode>(sceneGraph, ikTargetIds, sceneGraphVersion);
   const artboardNodes = useListedNodes<ArtboardNode>(sceneGraph, artboardIds, sceneGraphVersion);
-
+  // What the right-click menu reads, so it's rebuilt when chains come or go
   const ikChains = useEditorStore((state) => state.ikChains);
-  const vitruvianControllers = useEditorStore((state) => state.vitruvianControllers);
-  const dynamicChains = useEditorStore((state) => state.dynamicChains);
-
-  // Compute hidden bones from Vitruvian controllers
-  const hiddenBoneIds = useMemo(() => {
-    if (vitruvianControllers.length === 0) return undefined;
-    return evaluateVitruvianControllers(vitruvianControllers);
-  }, [vitruvianControllers]);
-
-  // Compute dynamic chain bone IDs for overlay
-  const dynamicChainBoneIds = useMemo(() => {
-    if (dynamicChains.length === 0) return undefined;
-    const ids = new Set<string>();
-    for (const chain of dynamicChains) {
-      if (chain.enabled) {
-        for (const boneId of chain.boneIds) ids.add(boneId);
-      }
-    }
-    return ids.size > 0 ? ids : undefined;
-  }, [dynamicChains]);
-
-  const transformHandles = useMemo(() => {
-    if (!transformHandlesRef.current || !selectionBounds || !cameraRef.current) return [];
-    const handles = transformHandlesRef.current.getHandles(selectionBounds, cameraRef.current);
-    // Bones have no size to resize: only the rotation handles
-    const onlyBones =
-      selectedNodeIds.size > 0 &&
-      [...selectedNodeIds].every((id) => sceneGraph.getNode(id)?.type === 'bone');
-    return onlyBones ? handles.filter((handle) => handle.position.startsWith('rotate')) : handles;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the camera pans and zooms in place: cameraVersion says when
-  }, [selectionBounds, cameraVersion, selectedNodeIds, sceneGraph]);
-
-  // Video layers outside their clips show nothing: their box is drawn faintly (a
-  // yes or no, so the canvas isn't redrawn for each frame the playhead passes)
-  const selectionUnseen = useEditorStore((state) =>
-    selectionShowsNothing(sceneGraph, state.selectedNodeIds, {
-      scope: state.timelineScope,
-      frame: state.currentFrame,
-      frameRate: state.frameRate,
-    })
-  );
-
-  // Convert selection bounds to screen coordinates for overlay
-  const screenBounds = useMemo(() => {
-    if (!selectionBounds || !cameraRef.current) return null;
-    const camera = cameraRef.current;
-    const { rect } = selectionBounds;
-
-    // Convert world bounds to screen
-    // Note: Y-axis is flipped between world (Y-up) and screen (Y-down) coordinates
-    const p1: Vector2 = camera.worldToScreen({ x: rect.x, y: rect.y });
-    const p2: Vector2 = camera.worldToScreen({
-      x: rect.x + rect.width,
-      y: rect.y + rect.height,
-    });
-
-    // Ensure positive dimensions by taking min/max
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-argument -- Vector2 type is properly typed
-    const screenX = Math.min(p1.x, p2.x);
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-argument -- Vector2 type is properly typed
-    const screenY = Math.min(p1.y, p2.y);
-    const screenWidth = Math.abs(p2.x - p1.x);
-    const screenHeight = Math.abs(p2.y - p1.y);
-
-    return {
-      rect: {
-        x: screenX,
-        y: screenY,
-        width: screenWidth,
-        height: screenHeight,
-      },
-      center: camera.worldToScreen(selectionBounds.center),
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the camera pans and zooms in place: cameraVersion says when
-  }, [selectionBounds, cameraVersion]);
-
-  // Where the rotate handle turns the selection, on screen: the Selection
-  // tool's own answer, so the ring shows the point a drag really turns about.
-  // A drag's end (gestureActive) moves it to the selection's new middle
-  const gestureActive = useEditorStore((state) => state.gestureActive);
-  const screenRotationPivot = useMemo(() => {
-    if (activeTool !== 'selection' || !selectionBounds || !cameraRef.current) return null;
-    const pivot = _toolManagerRef.current?.getTool<SelectionTool>('selection')?.getRotationPivot();
-    return pivot ? cameraRef.current.worldToScreen(pivot) : null;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the camera pans and zooms in place, the tool's drag state lives in the tool
-  }, [activeTool, selectionBounds, cameraVersion, gestureActive]);
-
-  // Convert marquee rect (world coords) to screen coords for overlay
-  const screenMarqueeRect = useMemo(() => {
-    if (!marqueeRect || !cameraRef.current) return null;
-    const camera = cameraRef.current;
-    const p1 = camera.worldToScreen({ x: marqueeRect.x, y: marqueeRect.y });
-    const p2 = camera.worldToScreen({
-      x: marqueeRect.x + marqueeRect.width,
-      y: marqueeRect.y + marqueeRect.height,
-    });
-    return {
-      x: Math.min(p1.x, p2.x),
-      y: Math.min(p1.y, p2.y),
-      width: Math.abs(p2.x - p1.x),
-      height: Math.abs(p2.y - p1.y),
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the camera pans and zooms in place: cameraVersion says when
-  }, [marqueeRect, cameraVersion]);
 
   // The Rigging menu's Bind, Unbind and IK chain commands, on the selection
   useRiggingMenuCommands(sceneGraph, (node) => shapeRendererRef.current?.getBindVertices(node));
@@ -741,45 +590,7 @@ export function Canvas({
           Drop an image, SVG, video, sound, or project file to import
         </div>
       )}
-      {/* Symbol editing banner */}
-      {(() => {
-        const symId = useEditorStore.getState().editingSymbolId;
-        if (!symId) return null;
-        const symDef = useEditorStore
-          .getState()
-          .symbols.find((s: { id: string }) => s.id === symId);
-        return (
-          <div
-            data-testid="symbol-editing-banner"
-            style={{
-              position: 'absolute',
-              top: 0,
-              left: '50%',
-              transform: 'translateX(-50%)',
-              zIndex: 1000,
-              background: 'var(--color-primary)',
-              color: '#fff',
-              padding: '4px 16px',
-              borderRadius: '0 0 6px 6px',
-              fontSize: '12px',
-              fontWeight: 600,
-              pointerEvents: 'auto',
-              cursor: 'pointer',
-            }}
-            role="button"
-            tabIndex={0}
-            onClick={() => useEditorStore.getState().exitSymbolEdit(sceneGraph)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                useEditorStore.getState().exitSymbolEdit(sceneGraph);
-              }
-            }}
-          >
-            Editing Symbol: {symDef?.name ?? 'Unknown'} — Click or press Escape to exit
-          </div>
-        );
-      })()}
+      <SymbolEditBanner sceneGraph={sceneGraph} />
       <canvas
         ref={canvasRef}
         className={styles.canvas}
@@ -797,24 +608,26 @@ export function Canvas({
         (!isDirectSelectionActive ||
           (directSelectionPathNodes.length === 0 && directSelectionImageNodes.length === 0)) && (
           <SelectionOverlay
-            bounds={screenBounds}
+            bounds={selectionOverlay.bounds}
             // Path tools edit points: no resize/rotate handles in their way
-            handles={isDirectSelectionActive || activeTool === 'pen' ? [] : transformHandles}
-            rotation={selectionRotation}
-            unseen={selectionUnseen}
-            pivot={screenRotationPivot}
+            handles={
+              isDirectSelectionActive || activeTool === 'pen' ? [] : selectionOverlay.handles
+            }
+            rotation={selectionOverlay.rotation}
+            unseen={selectionOverlay.unseen}
+            pivot={selectionOverlay.pivot}
             onHandlePointerDown={
               isDirectSelectionActive || activeTool === 'pen' ? undefined : handleOverlayPointerDown
             }
           />
         )}
-      {screenMarqueeRect && screenMarqueeRect.width > 0 && screenMarqueeRect.height > 0 && (
+      {selectionOverlay.marquee && (
         <svg className={styles.marqueeOverlay}>
           <rect
-            x={screenMarqueeRect.x}
-            y={screenMarqueeRect.y}
-            width={screenMarqueeRect.width}
-            height={screenMarqueeRect.height}
+            x={selectionOverlay.marquee.x}
+            y={selectionOverlay.marquee.y}
+            width={selectionOverlay.marquee.width}
+            height={selectionOverlay.marquee.height}
             fill="rgba(59, 130, 246, 0.1)"
             stroke="#3b82f6"
             strokeWidth="1"
@@ -879,22 +692,14 @@ export function Canvas({
           onBadgeClick={(stepId) => useEditorStore.getState().revealSequenceStep(stepId)}
         />
       )}
-      {(activeTool === 'bone' ||
-        boneNodes.some((b) => selectedNodeIds.has(b.id)) ||
-        ikTargetNodes.length > 0) &&
-        (boneNodes.length > 0 || ikTargetNodes.length > 0) && (
-          <BoneOverlay
-            boneNodes={boneNodes}
-            ikTargetNodes={ikTargetNodes}
-            ikChains={ikChains}
-            selectedNodeIds={selectedNodeIds}
-            camera={cameraRef.current}
-            cameraVersion={cameraVersion}
-            sceneGraph={sceneGraph}
-            hiddenBoneIds={hiddenBoneIds}
-            dynamicChainBoneIds={dynamicChainBoneIds}
-          />
-        )}
+      <RigOverlay
+        sceneGraph={sceneGraph}
+        structureVersion={structureVersion}
+        sceneGraphVersion={sceneGraphVersion}
+        selectedNodeIds={selectedNodeIds}
+        camera={cameraRef.current}
+        cameraVersion={cameraVersion}
+      />
       {activeTool === 'weight-paint' && cameraRef.current && (
         <WeightPaintOverlay
           camera={cameraRef.current}
@@ -965,7 +770,7 @@ export function Canvas({
         })()}
       {canvasProblem && <CanvasUnavailable problem={canvasProblem} />}
       <div className={styles.statusBar}>
-        <PointerPosition showRef={showPointerPositionRef} />
+        <PointerPosition showRef={showPointerPositionRef} className={styles.coordinates} />
         <span className={styles.zoom}>{zoomPercent}%</span>
       </div>
       {contextMenu && (

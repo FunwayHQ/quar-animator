@@ -1,0 +1,17 @@
+.banner {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  /* The theme's violet */
+  background: var(--color-accent-primary);
+  color: #fff;
+  padding: 4px 16px;
+  border-radius: 0 0 6px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
+}

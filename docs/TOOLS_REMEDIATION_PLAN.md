@@ -322,7 +322,7 @@ _Behaviour-preserving. The suite and the T1–T4 tests guard them._
 
 - [x] **T5.1 — One tool shortcut table** [D24] · S
   - **Approach:** core exports the table; `ToolManager`, `useToolShortcuts`, `Toolbar` and `components/common/shortcuts.ts` use it.
-- [ ] **T5.2 — Split Canvas.tsx** [C21] · M
+- [x] **T5.2 — Split Canvas.tsx** [C21] · M
   - **Approach:** split out `useCanvasRenderer` (WebGL, frame loop, lost context, DPR), the gesture machine (T2.3), a pure `buildCanvasMenu(state, sceneGraph)` (T1.5b), `useCanvasImport` (paste and drop), and one canvas keymap with one focus check. Canvas.tsx should end up under ~800 lines.
 - [ ] **T5.3 — One tool/store adapter** [C22, C23] · M
   - **Approach:** `stores/toolHost.ts` implements `ToolContext` from the store: begin/end/cancel gesture, batched keyframes, removeLayers. `useCanvasTools` reads `getState()` at call time instead of mirroring the store into refs. Overlay state (preview, marquee, pen path, picked points) lives in a small tool store read with `useSyncExternalStore`.
@@ -859,3 +859,19 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - a middle drag pans back;
   - the wheel zooms to 149%;
   - View › Zoom In takes it to 186%, and Fit to Window frames the artwork at 71%.
+- 2026-12-02: T5.2f, and T5.2 is done. What's drawn over the canvas, out of Canvas.tsx (C21):
+  - `components/canvas/useSelectionOverlay`: the selection's frame on screen (T3.3), its handles (none for bones), the faint box for what shows nothing now, the rotate pivot (the Selection tool's only), and the marquee while it has an area. Six memos before. One `rectOnScreen` replaces two copies of the box conversion.
+  - `components/canvas/RigOverlay`: the bones and IK targets, when they show (the Bone tool, a selected bone, any IK target), with the Vitruvian-hidden and physics bones. The lists are found again only when the structure changes (T4.1).
+  - `components/canvas/SymbolEditBanner`: the banner while a symbol is edited. It follows the symbol being edited itself; before, it read the store only when the canvas drew.
+  - Fix: the banner had no background. It asked for `--color-primary`, which the theme doesn't define. It now has the theme's violet (`--color-accent-primary`) and stays on one line, where its text wrapped in a box half the canvas wide.
+  - `components/canvas/PointerPosition`: the status bar's pointer readout, moved out as it was.
+  - Canvas.tsx: 983 → 788 lines (2,897 when T5.2 started).
+  - Follow-up, not done here: six more uses of the undefined `--color-primary`, in SymbolLibraryPanel.module.css (2) and OnionSkinPanel.module.css (4).
+- Tests:
+  - `useSelectionOverlay.test.tsx` (7): `rectOnScreen` (Y down, zoom); nothing selected draws nothing; the frame on screen with 8 handles, following a zoom by the camera's count; a bound layer framed where its bones pose it, measured again when the posed boxes' count moves; bones get no handles, and with a shape too all 8; the pivot with the Selection tool only; the marquee while it has an area.
+  - `RigOverlay.test.tsx` (5): nothing without bones or targets; the bones with the Bone tool or a bone selected, not a shape; IK targets always; the bones enabled physics moves, none hidden without a Vitruvian controller; the bones found again when the structure changes.
+  - `SymbolEditBanner.test.tsx` (2): it names the symbol (Unknown when it's gone) and follows the store; a click, Enter or Space leaves the symbol, other keys don't.
+- Browser, 0 console errors:
+  - in a new project (never saved): a marquee over two rectangles shows while dragged and selects both in one box with eight handles and the pivot; a bone draws with its joint, tip and box; a symbol opened from the Symbols panel shows the banner in violet on one line, and a click on it leaves the symbol.
+  - in the Rigging tutorial, a drag meant to draw a marquee landed on the lesson's text box and moved it. It was undone at once, but the autosave then saved the tutorial with the text back in place. The tutorial was already saved once since it was given (Oct 20; last saved 00:46 today, before this check), so its tutorial updates aren't affected.
+- Guide: `img/symbols-editing.png` taken again (`pnpm help:shots symbols-editing`): the banner is violet in it now. The text is unchanged.
