@@ -3233,3 +3233,35 @@ describe('a resize snaps the edges it moves (S20)', () => {
     expect(across(h)[1]).toBeCloseTo(63, 6);
   });
 });
+
+describe('a double-click into a group selects the layer under the pointer (S21)', () => {
+  const setup = () => {
+    const h = toolHarness((context) => new SelectionTool(context));
+    const sg = h.context.sceneGraph;
+    sg.addNode(createTestGroup('g', 0, 0));
+    sg.addNode(createTestRectangle('a', -60, 0, 40, 40), 'g');
+    sg.addNode(createTestRectangle('b', 60, 0, 40, 40), 'g');
+    sg.addNode(createTestGroup('inner', 0, 100), 'g');
+    sg.addNode(createTestRectangle('c', 0, 0, 40, 40), 'inner');
+    return h;
+  };
+  type Harness = ReturnType<typeof setup>;
+  const selected = (h: Harness) => [...h.context.getSelectedIds()];
+
+  it('enters the group and selects the layer double-clicked', () => {
+    const h = setup();
+    h.doubleClick({ x: 60, y: 0 });
+    expect(h.context.getEnteredGroupId?.()).toBe('g');
+    expect(selected(h)).toEqual(['b']);
+  });
+
+  it('goes in a level at a time: the group inside first, then what’s in it', () => {
+    const h = setup();
+    h.doubleClick({ x: 0, y: 100 });
+    expect(h.context.getEnteredGroupId?.()).toBe('g');
+    expect(selected(h)).toEqual(['inner']);
+    h.doubleClick({ x: 0, y: 100 });
+    expect(h.context.getEnteredGroupId?.()).toBe('inner');
+    expect(selected(h)).toEqual(['c']);
+  });
+});

@@ -342,7 +342,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
   - On the canvas, for the layer a click would select; and in the Layers panel, both ways.
 - [x] **T6.4 — Snapping while resizing** [S20] · M
   - Grid, guides and smart guides, on the moving edges.
-- [ ] **T6.5 — Double-click into a group selects the layer under the pointer** [S21] · S · Q8
+- [x] **T6.5 — Double-click into a group selects the layer under the pointer** [S21] · S · Q8
 - [ ] **T6.6 — Dragging a handle through zero flips** [S22] · S
 - [ ] **T6.7 — Shift and Alt act without moving the pointer** [S24, D15] · S
   - Key changes re-run the live gesture. Shift with a side handle keeps the opposite edge centred.
@@ -946,3 +946,7 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - The full run had the known keyframeBatch timing test over its limit once (30.6 ms against 30); it passed 3 times out of 3 on its own.
   - Guide: the snapping paragraphs of selecting-and-arranging.md.
   - Browser (new project, never saved): a side dragged to 4 px short of another rectangle's edge lands on it (600 → 700 for the pointer's 696), with the pink guide; 0 console errors.
+- 2026-12-02: T6.5. A double-click into a group selects the layer under the pointer (S21, Q8 as recommended), one level at a time. It goes into the group and selects the layer a click there would now pick (`layerAt` in the new scope); a group inside is selected whole, and a double-click on it goes in again. Entering an artboard by its label, or a symbol instance, leaves the selection as it was, since nothing else of theirs lies under the pointer there. Ctrl/Cmd still adds to the selection: there's no Ctrl/Cmd deep select.
+  - Tests (`SelectionTool.test.ts`, 2): the group entered and the layer double-clicked selected; a group inside selected first, then its layer on a second double-click. Both fail on the old code (the group stayed selected).
+  - Guide: "Groups" in selecting-and-arranging.md. Tutorial 7's "Double-click a group to work inside it" still holds, so it's unchanged.
+  - Browser (new project, never saved): a rectangle and an ellipse grouped; a double-click on the ellipse enters the group with the Ellipse row selected; 0 console errors.

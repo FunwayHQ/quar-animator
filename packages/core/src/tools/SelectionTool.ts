@@ -168,7 +168,8 @@ export class SelectionTool extends BaseTool {
     const enteredGroupId = this.context.getEnteredGroupId?.() ?? null;
     const hitNode = rawHit ? this.resolveHitToScope(rawHit) : null;
 
-    // Double-click on a group, artboard, or symbol instance to enter it
+    // Double-click on a group, artboard, or symbol instance to enter it, the
+    // layer in it under the pointer selected (S21): one level at a time
     if (
       event.clickCount === 2 &&
       hitNode &&
@@ -177,6 +178,10 @@ export class SelectionTool extends BaseTool {
         hitNode.type === 'symbol-instance')
     ) {
       this.context.setEnteredGroupId?.(hitNode.id);
+      const inside = this.layerAt(worldPos, screenPos);
+      if (inside && !inside.leavesGroup && inside.id !== hitNode.id) {
+        this.context.setSelectedIds([inside.id]);
+      }
       return;
     }
 
