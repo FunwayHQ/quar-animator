@@ -973,7 +973,7 @@ export class DirectSelectionTool extends BaseTool {
     // A drag left mid-way goes back, as Escape would have it (as Selection's, S28)
     this.cancel();
     this.clearPointSelection();
-    this.context.setEnteredGroupId?.(null);
+    // The entered group stays entered, so the next tool draws into it (D18)
     this.endDrag();
     this.lastClickTime = 0;
     this.lastClickPosition = null;

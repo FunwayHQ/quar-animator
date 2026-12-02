@@ -192,6 +192,12 @@ selected; in a group inside another, each [[Esc]] goes up one level. Clicking
 a layer outside the group also leaves it. In the Layers
 panel you can click a layer in a group straight away.
 
+While you're in a group, what you draw goes into it, on top of its layers:
+shapes, paths, brush strokes and text, wherever on the canvas you draw them.
+The group stays entered when you pick a drawing tool; press [[V]] and [[Esc]]
+to come out. New artboards stay on the page, and a symbol's instance, a hidden
+group or a locked one takes nothing drawn.
+
 Groups can hold groups. A group's opacity fades everything in it.
 
 ## What's in front {#order}

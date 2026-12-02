@@ -356,7 +356,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
   - The count is remembered for the next one.
 - [x] **T6.11 — Colors before drawing** [D12] · M · Q6
   - With nothing selected, Properties gets **New layers: Fill / Stroke**, through `setDefaultFill`/`setDefaultStroke`. Text gets the contrast pick strokes already have.
-- [ ] **T6.12 — New layers go into the group you've entered** [D18] · M
+- [x] **T6.12 — New layers go into the group you've entered** [D18] · M
   - `addDrawnNode` knows the entered group as it knows artboards.
 - [ ] **T6.13 — The Text tool edits text it clicks on** [D17] · S
 - [ ] **T6.14 — New artboards get numbered names** [D21] · S
@@ -1008,3 +1008,11 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
     - The toolHost, TextTool, brush, Pen and text-canvas tests fail on the old code.
   - Guide: shapes.md (new "Colors before you draw"), paths.md, brush-and-eraser.md, text.md.
   - Browser (new project, never saved): text drawn first came out near white on the dark canvas. After choosing #E4572E and a #1B1B3A 6 px stroke, a rectangle and a second text took them, and Reset showed; 0 console errors.
+- 2026-12-02: T6.12. New layers go into the group you've entered (D18):
+  - `BaseTool.addDrawnNode` puts what's drawn into the entered group, on top, keeping its place on the canvas (`moveNodeKeepingPlacement`). This covers shapes, polygons and stars, Pen paths, brush strokes and text (the Text tool places through it too).
+  - `drawingGroup()` decides which groups qualify. A group, boolean or mask group takes what's drawn if it and every group round it is seen and unlocked. A symbol instance doesn't (its layers are its symbol's). An entered artboard keeps the existing rule (what's drawn on it goes in), and a new artboard always stays on the page.
+  - To make this reachable, Selection and Direct Selection no longer leave the group when another tool is picked, as in Illustrator's isolation mode. Esc or a click outside with either of them still leaves it, and the Layers panel keeps marking the entered group.
+  - Tests in `DragCreateTool.test.ts`, 10. Each kind, rectangle/ellipse/polygon/text, goes in on top where drawn (world place checked). A Pen path and a brush stroke go in. A group on an artboard takes the layer, not the artboard. The group stays entered from Selection and from Direct Selection to a drawing tool. A hidden or locked group, or one inside such, takes nothing. A symbol instance and a new artboard leave it on the page. The kinds, Pen/brush, artboard and stay-entered tests fail on the old code; the hidden/locked and instance/artboard ones guard the cases left alone.
+  - Guide: selecting-and-arranging.md.
+  - Browser (new project, never saved): grouped two rectangles and double-clicked to enter the group. A rectangle drawn with R and a text drawn with T went into the group, on top, where drawn; 0 console errors.
+  - Full check green but the known-flaky `keyframeBatch` timing test (passed 3/3 alone).

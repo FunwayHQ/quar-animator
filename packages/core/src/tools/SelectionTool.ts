@@ -1025,8 +1025,7 @@ export class SelectionTool extends BaseTool {
     this.forgetGesture();
     this.currentCursor = 'default';
     this.context.setHoveredLayer?.(null);
-    // Exit group when switching away from selection tool
-    this.context.setEnteredGroupId?.(null);
+    // The entered group stays entered, so the next tool draws into it (D18)
   }
 
   /** Layers stay where the new scene has them: the move, resize or turn is only forgotten. */

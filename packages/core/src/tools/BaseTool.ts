@@ -437,8 +437,37 @@ export abstract class BaseTool {
   protected addDrawnNode(node: Node): void {
     const sceneGraph = this.context.sceneGraph;
     sceneGraph.addNode(node);
+    // Artboards stay on the page
+    if (node.type === 'artboard') return;
+    // Into the group you've entered, on top, where it was drawn (D18), as
+    // Illustrator's isolation mode and Animate's edit in place do
+    const group = this.drawingGroup();
+    if (group) {
+      this.context.moveNodeKeepingPlacement(node.id, group.id);
+      return;
+    }
     const artboard = artboardAt(sceneGraph, node.transform.position);
     if (artboard) this.context.moveNodeKeepingPlacement(node.id, artboard.id);
+  }
+
+  /**
+   * The entered group new layers are drawn into: a group (a boolean or mask
+   * group too) that's seen and unlocked. Not a symbol instance, whose layers
+   * are its symbol's, nor an artboard, which takes what's drawn on it.
+   */
+  private drawingGroup(): Node | undefined {
+    const sceneGraph = this.context.sceneGraph;
+    const id = this.context.getEnteredGroupId?.();
+    const group = id ? sceneGraph.getNode(id) : undefined;
+    if (group?.type !== 'group') return undefined;
+    for (
+      let at: Node | undefined = group;
+      at;
+      at = at.parent ? sceneGraph.getNode(at.parent) : undefined
+    ) {
+      if (!at.visible || at.locked) return undefined;
+    }
+    return group;
   }
 
   /** Remove whole layers through the app (see `ToolContext.removeLayers`). */

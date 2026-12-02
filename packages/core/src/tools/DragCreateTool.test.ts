@@ -5,9 +5,10 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import type { ToolType } from '@quar/types';
 import { managerHarness } from '../test/toolHarness';
 import { SelectionManager } from '../selection/SelectionManager';
+import { createDefaultTransform, createGroupNode } from '../SceneGraph';
+import type { Node, ToolType } from '@quar/types';
 
 const shapeTools: ToolType[] = ['rectangle', 'ellipse', 'polygon', 'star', 'artboard'];
 
@@ -273,5 +274,114 @@ describe('what stays seen with the fill or stroke off for new layers (T6.11)', (
       visible: true,
       width: 3,
     });
+  });
+});
+
+describe('new layers go into the group you’ve entered (D18)', () => {
+  const groupAt = (id: string, x: number, y: number, type: 'group' | 'symbol-instance' = 'group') =>
+    ({
+      ...createGroupNode(id, id),
+      type,
+      ...(type === 'symbol-instance' ? { symbolId: 's', overrides: {} } : {}),
+      transform: { ...createDefaultTransform(), position: { x, y }, scale: { x: 2, y: 2 } },
+    }) as Node;
+  const worldOf = (h: ReturnType<typeof managerHarness>, id: string) => {
+    const m = h.sceneGraph.getWorldTransform(id);
+    return { x: m.tx, y: m.ty };
+  };
+
+  it.each(['rectangle', 'ellipse', 'polygon', 'text'] as const)(
+    '%s: on top inside it, where it was drawn',
+    (tool) => {
+      const h = managerHarness({ getEnteredGroupId: () => 'g' });
+      h.sceneGraph.addNode(groupAt('g', 100, 0));
+      h.sceneGraph.addNode(createGroupNode('inside', 'inside'), 'g');
+      h.manager.setActiveTool(tool);
+      h.drag({ x: 0, y: 0 }, { x: 100, y: 60 });
+      const g = h.sceneGraph.getNode('g')!;
+      expect(g.children).toHaveLength(2);
+      const drawn = g.children[1]!;
+      expect(h.sceneGraph.getRootNodes().map((n) => n.id)).toEqual(['g']);
+      if (tool !== 'text') {
+        expect(worldOf(h, drawn).x).toBeCloseTo(50, 6);
+        expect(worldOf(h, drawn).y).toBeCloseTo(30, 6);
+      }
+    }
+  );
+
+  it('a Pen path and a brush stroke too', () => {
+    const h = managerHarness({ getEnteredGroupId: () => 'g' });
+    h.sceneGraph.addNode(groupAt('g', 100, 0));
+    h.manager.setActiveTool('pen');
+    h.click({ x: 0, y: 0 });
+    h.click({ x: 100, y: 0 });
+    h.key('Enter');
+    h.manager.setActiveTool('brush');
+    h.drag({ x: 0, y: 50 }, { x: 120, y: 90 }, { steps: 8 });
+    expect(h.sceneGraph.getNode('g')!.children).toHaveLength(2);
+  });
+
+  it('inside an entered group on an artboard, the group, not the artboard', () => {
+    const h = managerHarness({ getEnteredGroupId: () => 'g' });
+    h.sceneGraph.addNode({
+      ...createGroupNode('board', 'board'),
+      type: 'artboard',
+      width: 1000,
+      height: 1000,
+      fills: [],
+      clipContent: true,
+    } as unknown as Node);
+    h.sceneGraph.addNode(groupAt('g', 0, 0), 'board');
+    h.manager.setActiveTool('rectangle');
+    h.drag({ x: 0, y: 0 }, { x: 100, y: 60 });
+    expect(h.sceneGraph.getNode('g')!.children).toHaveLength(1);
+    expect(h.sceneGraph.getNode('board')!.children).toEqual(['g']);
+  });
+
+  it.each(['selection', 'direct-selection'] as const)(
+    'stays entered from %s to a drawing tool, so what’s drawn goes in',
+    (from) => {
+      let entered: string | null = null;
+      const h = managerHarness({
+        getEnteredGroupId: () => entered,
+        setEnteredGroupId: (id) => {
+          entered = id;
+        },
+      });
+      h.sceneGraph.addNode(groupAt('g', 100, 0));
+      h.manager.setActiveTool(from);
+      entered = 'g';
+      h.manager.setActiveTool('ellipse');
+      expect(entered).toBe('g');
+      h.drag({ x: 0, y: 0 }, { x: 100, y: 60 });
+      expect(h.sceneGraph.getNode('g')!.children).toHaveLength(1);
+    }
+  );
+
+  it('a hidden or locked group (or one inside such) leaves it on the page', () => {
+    for (const change of [{ visible: false }, { locked: true }]) {
+      const h = managerHarness({ getEnteredGroupId: () => 'g' });
+      h.sceneGraph.addNode({ ...groupAt('outer', 0, 0), ...change });
+      h.sceneGraph.addNode(groupAt('g', 100, 0), 'outer');
+      h.manager.setActiveTool('rectangle');
+      h.drag({ x: 0, y: 0 }, { x: 100, y: 60 });
+      expect(h.sceneGraph.getNode('g')!.children).toEqual([]);
+      expect(h.sceneGraph.getRootNodes()).toHaveLength(2);
+    }
+  });
+
+  it('an artboard, or an entered symbol instance, leaves it on the page', () => {
+    const h = managerHarness({ getEnteredGroupId: () => 'i' });
+    h.sceneGraph.addNode(groupAt('i', 100, 0, 'symbol-instance'));
+    h.manager.setActiveTool('rectangle');
+    h.drag({ x: 400, y: 0 }, { x: 500, y: 60 });
+    expect(h.sceneGraph.getNode('i')!.children).toEqual([]);
+    expect(h.sceneGraph.getRootNodes()).toHaveLength(2);
+
+    const g = managerHarness({ getEnteredGroupId: () => 'g' });
+    g.sceneGraph.addNode(groupAt('g', 100, 0));
+    g.manager.setActiveTool('artboard');
+    g.drag({ x: 0, y: 0 }, { x: 300, y: 200 });
+    expect(g.sceneGraph.getNode('g')!.children).toEqual([]);
   });
 });
