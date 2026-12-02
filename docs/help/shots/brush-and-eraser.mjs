@@ -46,6 +46,8 @@ export default [
       { open: 'new' },
       { press: 'b' },
       wave(400, 760, 240, 70),
+      // The Brush stays on (T6.15): with Selection, Properties shows the stroke's own settings
+      { press: 'v' },
       { click: '[data-testid="animation-presets-toggle"]' },
       { fill: ['[data-testid="brush-stroke-width"]', '18'] },
       { press: 'Enter' },
@@ -65,7 +67,8 @@ export default [
   {
     name: 'brush-eraser-trail',
     about: 'The Eraser dragged across a circle: the red trail of what it will take away',
-    steps: [...circleThenEraser, wave(200, 560, 230, 40, { release: false })],
+    // A moment for the trail to be drawn before the picture is taken
+    steps: [...circleThenEraser, wave(200, 560, 230, 40, { release: false }), { wait: 300 }],
     keepPointer: true,
     capture: { clip: { x: 400, y: 160, width: 400, height: 280 } },
   },

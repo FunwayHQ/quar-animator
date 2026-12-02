@@ -111,6 +111,8 @@ turn about its end, or a planet circle a sun.
    the middles of the sides and the middle of the layer's box. You can drag
    it outside the layer, too.
 
+![A rectangle turned a little, its pivot ring at its bottom-left corner](img/selecting-and-arranging-pivot.png 'The ring dragged to a corner (1): the rectangle then turns about that corner.')
+
 The layer itself doesn't move. From then on, the rotate handle turns it
 about the new pivot, and so does any rotation animation. [[Alt]] with a
 handle resizes it about the pivot, and so does any scale animation. The

@@ -128,7 +128,8 @@ export default [
       // Position keyed at frame 0, then moved far by frame 10: wide spacing
       { click: '[data-testid="keyframe-indicator"]' },
       { press: 'Shift+.' },
-      { drag: { from: [280, 220], to: [700, 220] } },
+      // From off its middle, where its pivot is (T7.4): a press there drags the pivot
+      { drag: { from: [295, 220], to: [715, 220] } },
       { wait: 200 },
       // Nothing selected (an empty spot), at frame 5, onion skin on
       { drag: { from: [120, 420], to: [121, 420] } },

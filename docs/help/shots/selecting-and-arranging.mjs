@@ -31,6 +31,43 @@ export default [
     capture: { selector: '[data-testid="selection-bounds"]', padding: 64 },
   },
   {
+    name: 'selecting-and-arranging-pivot',
+    about: 'A rectangle whose pivot was dragged to its corner, then turned about it',
+    steps: [
+      ...newProjectWithShape,
+      {
+        run: async (page) => {
+          const box = await page.locator(CANVAS).boundingBox();
+          const at = (x, y) => [box.x + x, box.y + y];
+          // The ring, from the middle to the bottom-left corner, where it snaps
+          await page.mouse.move(...at(410, 250));
+          await page.mouse.down();
+          await page.mouse.move(...at(350, 290), { steps: 6 });
+          await page.mouse.move(...at(303, 327), { steps: 6 });
+          await page.mouse.up();
+          await page.waitForTimeout(200);
+          // Turned 30° about it, from just outside the top-right corner
+          const pivot = [300, 330];
+          const start = [530, 160];
+          const radius = Math.hypot(start[0] - pivot[0], start[1] - pivot[1]);
+          const from = Math.atan2(start[1] - pivot[1], start[0] - pivot[0]);
+          await page.mouse.move(...at(...start));
+          await page.mouse.down();
+          for (let i = 1; i <= 8; i++) {
+            const angle = from - (i / 8) * (Math.PI / 6);
+            await page.mouse.move(
+              ...at(pivot[0] + radius * Math.cos(angle), pivot[1] + radius * Math.sin(angle))
+            );
+          }
+          await page.mouse.up();
+          await page.waitForTimeout(300);
+        },
+      },
+    ],
+    markers: [{ target: '[data-testid="rotation-pivot"]', label: 1, dx: -32, dy: 26 }],
+    capture: { selector: '[data-testid="selection-bounds"]', padding: 64 },
+  },
+  {
     name: 'selecting-and-arranging-transform',
     about: 'The Transform settings in Properties: a scrub label, the aspect lock, the grid button',
     steps: [
