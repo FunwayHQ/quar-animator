@@ -2471,7 +2471,7 @@ export function PropertiesPanel() {
                           style={{
                             fontSize: '11px',
                             padding: '3px 8px',
-                            background: 'var(--color-danger, #e53e3e)',
+                            background: 'var(--color-accent-error)',
                             color: '#fff',
                             border: 'none',
                             borderRadius: '3px',
@@ -2667,7 +2667,7 @@ export function PropertiesPanel() {
                               opacity: textNode.textAlign === align ? 1 : 0.5,
                               background:
                                 textNode.textAlign === align
-                                  ? 'var(--color-surface-hover)'
+                                  ? 'var(--color-bg-active)'
                                   : 'transparent',
                             }}
                             onClick={() => {
@@ -2691,7 +2691,7 @@ export function PropertiesPanel() {
                               className={styles.iconButton}
                               style={{
                                 opacity: active ? 1 : 0.5,
-                                background: active ? 'var(--color-surface-hover)' : 'transparent',
+                                background: active ? 'var(--color-bg-active)' : 'transparent',
                               }}
                               title={label}
                               aria-label={label}

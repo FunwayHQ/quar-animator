@@ -21,7 +21,7 @@
   gap: var(--space-xs);
   padding: 0 var(--space-md);
   font-size: var(--font-size-xs);
-  font-family: var(--font-family-sans);
+  font-family: var(--font-family-ui);
   color: var(--color-text-secondary);
   background: transparent;
   border: none;
@@ -110,7 +110,7 @@
   border-radius: var(--radius-sm);
   color: var(--color-text-primary);
   font-size: var(--font-size-xs);
-  font-family: var(--font-family-sans);
+  font-family: var(--font-family-ui);
   padding: 0 var(--space-xs);
   outline: none;
   width: 100px;
@@ -135,7 +135,7 @@
   width: 100%;
   padding: var(--space-xs) var(--space-md);
   font-size: var(--font-size-xs);
-  font-family: var(--font-family-sans);
+  font-family: var(--font-family-ui);
   color: var(--color-text-primary);
   background: transparent;
   border: none;

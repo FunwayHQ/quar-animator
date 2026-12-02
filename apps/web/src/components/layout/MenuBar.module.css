@@ -538,7 +538,7 @@
 }
 
 .shortcutKbd {
-  font-family: var(--font-mono);
+  font-family: var(--font-family-mono);
   font-size: 11px;
   color: var(--color-text-tertiary);
   background: var(--color-bg-tertiary);
@@ -563,7 +563,7 @@
 
 .aboutVersion {
   font-size: var(--font-size-sm);
-  font-family: var(--font-mono);
+  font-family: var(--font-family-mono);
   color: var(--color-text-disabled);
   margin: 12px 0 0;
 }

@@ -49,6 +49,9 @@
   --color-accent-primary-hover: #c084fc;
   --color-accent-primary-active: #9333ea;
   --color-accent-primary-glow: rgba(168, 85, 247, 0.3);
+  /* Older names for the accent, still read by some panels: they follow the theme's */
+  --color-primary: var(--color-accent-primary);
+  --color-primary-hover: var(--color-accent-primary-hover);
   --color-accent-secondary: #9f1239;
   --color-accent-secondary-glow: rgba(159, 18, 57, 0.3);
   --color-accent-success: #34d399;
@@ -101,6 +104,7 @@
   --font-weight-normal: 400;
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
+  --font-weight-bold: 700;
 
   /* Border Radius - sharper, more refined */
   --radius-none: 0px;
