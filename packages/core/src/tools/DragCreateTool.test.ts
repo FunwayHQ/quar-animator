@@ -52,3 +52,47 @@ describe('the Star tool', () => {
     expect((star as { innerRadius?: number }).innerRadius).toBeGreaterThan(0);
   });
 });
+
+describe('Shift and Alt act as they go down or up, the pointer still (D15)', () => {
+  const preview = (h: ReturnType<typeof managerHarness>) =>
+    h.manager.getPreviewNode() as {
+      width: number;
+      height: number;
+      transform: { position: { x: number; y: number } };
+    };
+
+  it('makes the box a square while Shift is down, and lets it go again', () => {
+    const h = managerHarness();
+    h.manager.setActiveTool('rectangle');
+    h.press({ x: 0, y: 0 });
+    h.move({ x: 100, y: 50 });
+    expect(preview(h)).toMatchObject({ width: 100, height: 50 });
+    h.keyDown('Shift', { shiftKey: true });
+    expect(preview(h).width).toBe(preview(h).height);
+    h.keyUp('Shift');
+    expect(preview(h)).toMatchObject({ width: 100, height: 50 });
+  });
+
+  it('draws from the middle while Alt is down', () => {
+    const h = managerHarness();
+    h.manager.setActiveTool('ellipse');
+    h.press({ x: 0, y: 0 });
+    h.move({ x: 100, y: 50 });
+    expect(preview(h).transform.position).toEqual({ x: 50, y: 25 });
+    h.keyDown('Alt', { altKey: true });
+    expect(preview(h).transform.position).toEqual({ x: 0, y: 0 });
+    h.keyUp('Alt');
+    expect(preview(h).transform.position).toEqual({ x: 50, y: 25 });
+  });
+
+  it('draws what the keys say at the release', () => {
+    const h = managerHarness();
+    h.manager.setActiveTool('rectangle');
+    h.press({ x: 0, y: 0 });
+    h.move({ x: 100, y: 50 });
+    h.keyDown('Shift', { shiftKey: true });
+    h.release(undefined, { shiftKey: true });
+    const [drawn] = h.sceneGraph.getRootNodes() as unknown as { width: number; height: number }[];
+    expect(drawn!.width).toBe(drawn!.height);
+  });
+});

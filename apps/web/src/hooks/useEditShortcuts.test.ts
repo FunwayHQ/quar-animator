@@ -65,6 +65,26 @@ describe('useEditShortcuts', () => {
     expect(onKeyUp).toHaveBeenCalledTimes(1);
   });
 
+  it('gives Shift and Alt to the canvas, down and up, from anywhere, the browser keeping them (S24)', () => {
+    const input = document.createElement('input');
+    document.body.append(input);
+    const events = [press('Shift', { shiftKey: true }), press('Alt', { altKey: true }, input)];
+    place.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keyup', { key: 'Alt', bubbles: true }));
+    expect(onKeyDown.mock.calls.map(([event]) => (event as KeyboardEvent).key)).toEqual([
+      'Shift',
+      'Alt',
+    ]);
+    expect(onKeyUp.mock.calls.map(([event]) => (event as KeyboardEvent).key)).toEqual([
+      'Shift',
+      'Alt',
+    ]);
+    expect(events.some((event) => event.defaultPrevented)).toBe(false);
+    // Pressed on the canvas, its own handler has them
+    press('Shift', { shiftKey: true }, canvas);
+    expect(onKeyDown).toHaveBeenCalledTimes(2);
+  });
+
   it("leaves the canvas's own keys to the canvas: never twice", () => {
     press('Delete', {}, canvas);
     press('d', { ctrlKey: true }, canvas);

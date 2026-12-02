@@ -13,11 +13,20 @@
  * they're typed into a field, in a dialog or menu, or a place with keys of
  * its own (the presentation); the timeline keeps Delete and the arrows for
  * its keyframes and sound clips.
+ *
+ * Shift and Alt, down and up, go to the canvas from anywhere, a field too:
+ * a drag on the canvas follows them at once (S24, D15), and a press there
+ * leaves the focus where it was. The browser keeps them as well (nothing
+ * else of theirs is stopped), and no tool does anything with them unless
+ * it's dragging.
  */
 
 import { useEffect, type RefObject } from 'react';
 import { useEditorStore } from '../stores/editorStore';
 import { ARROWS, canvasTakesKey } from '../components/canvas/canvasKeys';
+
+/** Shift or Alt itself, pressed or let go. */
+const isModifier = (event: KeyboardEvent) => event.key === 'Shift' || event.key === 'Alt';
 
 /** Delete and the arrows: the keys that remove or move what's picked. */
 function editsPicked(event: KeyboardEvent): boolean {
@@ -57,6 +66,7 @@ export function useEditShortcuts({ canvasRef, onKeyDown, onKeyUp }: EditShortcut
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
       if (event.target === canvasRef.current) return;
+      if (isModifier(event)) return onKeyDown(event);
       if (!canvasTakesKey(event, useEditorStore.getState().activeTool)) return;
       if (keyStaysThere(event)) return;
       // Nor does the browser bookmark the page, or scroll a list with the arrows
@@ -65,7 +75,9 @@ export function useEditShortcuts({ canvasRef, onKeyDown, onKeyUp }: EditShortcut
     };
     // A run of arrow nudges ends, as one undo step, when the key is let go
     const up = (event: KeyboardEvent) => {
-      if (event.target === canvasRef.current || !ARROWS.has(event.key)) return;
+      if (event.target === canvasRef.current) return;
+      if (isModifier(event)) return onKeyUp(event);
+      if (!ARROWS.has(event.key)) return;
       if (keyStaysThere(event)) return;
       onKeyUp(event);
     };

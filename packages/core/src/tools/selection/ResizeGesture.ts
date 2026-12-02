@@ -297,7 +297,16 @@ export function resizedBox(
     const initialAspect = initial.width / initial.height;
     const across = Math.sign(width) || 1;
     const up = Math.sign(height) || 1;
-    if (Math.abs(width) / Math.abs(height) > initialAspect) {
+    const corner = handle.includes('-');
+    if (!corner && (handle === 'left' || handle === 'right')) {
+      // A side handle: its side's size leads, and the other way grows about
+      // the middle, the side held centred where it was (S24)
+      height = up * (Math.abs(width) / initialAspect);
+      y = initial.y + (initial.height - height) / 2;
+    } else if (!corner) {
+      width = across * Math.abs(height) * initialAspect;
+      x = initial.x + (initial.width - width) / 2;
+    } else if (Math.abs(width) / Math.abs(height) > initialAspect) {
       // Wider than it was: the height follows
       const newHeight = up * (Math.abs(width) / initialAspect);
       if (handle.includes('top')) y -= newHeight - height;

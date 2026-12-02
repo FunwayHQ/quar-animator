@@ -22,6 +22,8 @@ export abstract class DragCreateTool<G> extends BaseTool {
 
   private startPoint: Vector2 | null = null;
   private previewNode: Node | null = null;
+  /** The drag's last pointer event: Shift or Alt redo the preview there (D15). */
+  private lastEvent: CanvasPointerEvent | null = null;
 
   /** What a drag from `start` to `end` draws, with the event's modifiers (Shift, Alt). */
   protected abstract geometry(start: Vector2, end: Vector2, event: CanvasPointerEvent): G;
@@ -62,11 +64,13 @@ export abstract class DragCreateTool<G> extends BaseTool {
     if (event.button !== 0) return;
     this.state.isDragging = true;
     this.startPoint = { ...event.worldPosition };
+    this.lastEvent = event;
     this.previewNode = this.beginPreview(this.geometry(this.startPoint, this.startPoint, event));
   }
 
   onPointerMove(event: CanvasPointerEvent): void {
     if (!this.state.isDragging || !this.startPoint) return;
+    this.lastEvent = event;
     const geometry = this.geometry(this.startPoint, event.worldPosition, event);
     this.previewNode = this.fitPreview(this.previewNode, geometry);
   }
@@ -87,6 +91,23 @@ export abstract class DragCreateTool<G> extends BaseTool {
 
   onKeyDown(event: KeyboardEvent): void {
     if (event.key === 'Escape') this.cancel();
+    else this.followModifiers(event);
+  }
+
+  onKeyUp(event: KeyboardEvent): void {
+    this.followModifiers(event);
+  }
+
+  /** Shift or Alt down or up mid-drag: the preview follows at once (D15). */
+  private followModifiers(event: KeyboardEvent): void {
+    if (event.key !== 'Shift' && event.key !== 'Alt') return;
+    if (!this.state.isDragging || !this.startPoint || !this.lastEvent) return;
+    const held = { ...this.lastEvent, shiftKey: event.shiftKey, altKey: event.altKey };
+    this.lastEvent = held;
+    this.previewNode = this.fitPreview(
+      this.previewNode,
+      this.geometry(this.startPoint, held.worldPosition, held)
+    );
   }
 
   /** Escape mid-drag: nothing is drawn. */
@@ -107,6 +128,7 @@ export abstract class DragCreateTool<G> extends BaseTool {
   private reset(): void {
     this.previewNode = null;
     this.startPoint = null;
+    this.lastEvent = null;
     this.resetState();
   }
 }

@@ -3366,3 +3366,68 @@ describe('a handle dragged through the other side flips (S22)', () => {
     expect(board.transform.scale).toEqual({ x: 1, y: 1 });
   });
 });
+
+describe('Shift and Alt act as they go down or up, the pointer still (S24)', () => {
+  const setup = () => {
+    const h = toolHarness((context) => new SelectionTool(context));
+    // Its edges at -50 and 50 each way
+    h.context.sceneGraph.addNode(createTestRectangle('r', 0, 0, 100, 100));
+    h.context.setSelectedIds(['r']);
+    return h;
+  };
+  type Harness = ReturnType<typeof setup>;
+  const node = (h: Harness) => h.context.sceneGraph.getNode('r') as RectangleNode;
+
+  it('keeps a move on one axis while Shift is down', () => {
+    const h = setup();
+    h.press({ x: 0, y: 0 });
+    h.move({ x: 40, y: 10 });
+    expect(node(h).transform.position).toEqual({ x: 40, y: 10 });
+    h.keyDown('Shift', { shiftKey: true });
+    expect(node(h).transform.position).toEqual({ x: 40, y: 0 });
+    h.keyUp('Shift');
+    expect(node(h).transform.position).toEqual({ x: 40, y: 10 });
+  });
+
+  it('resizes about the middle while Alt is down', () => {
+    const h = setup();
+    h.press({ x: 50, y: 0 });
+    h.move({ x: 70, y: 0 });
+    expect(node(h).width).toBeCloseTo(120, 6);
+    h.keyDown('Alt', { altKey: true });
+    expect(node(h).width).toBeCloseTo(140, 6);
+    expect(node(h).transform.position.x).toBeCloseTo(0, 6);
+    h.keyUp('Alt');
+    expect(node(h).width).toBeCloseTo(120, 6);
+  });
+
+  it('does nothing before the drag has moved anything', () => {
+    const h = setup();
+    const before = structuredClone(node(h));
+    const start = vi.fn();
+    h.context.onTransformStart = start;
+    h.press({ x: 0, y: 0 });
+    h.keyDown('Shift', { shiftKey: true });
+    expect(node(h)).toEqual(before);
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('keeps the side across from a side handle centred with Shift', () => {
+    const h = setup();
+    h.drag({ x: 50, y: 0 }, { x: 100, y: 0 }, { shiftKey: true });
+    const r = node(h);
+    expect(r.width).toBeCloseTo(150, 6);
+    expect(r.height).toBeCloseTo(150, 6);
+    // The left side held, its middle where it was
+    expect(r.transform.position.x - r.width / 2).toBeCloseTo(-50, 6);
+    expect(r.transform.position.y).toBeCloseTo(0, 6);
+  });
+
+  it('shrinks with a side handle and Shift too, in proportion', () => {
+    const h = setup();
+    h.drag({ x: 50, y: 0 }, { x: 0, y: 0 }, { shiftKey: true });
+    expect(node(h).width).toBeCloseTo(50, 6);
+    expect(node(h).height).toBeCloseTo(50, 6);
+    expect(node(h).transform.position.y).toBeCloseTo(0, 6);
+  });
+});

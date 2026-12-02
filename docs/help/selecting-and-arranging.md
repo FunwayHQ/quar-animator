@@ -77,8 +77,13 @@ While you drag a handle:
 
 - Hold [[Shift]] to keep the proportions (when resizing), or to stop at every
   15° (when rotating): a layer lands on 0°, 15°, 30° and so on, and several
-  layers turn in steps of 15°.
+  layers turn in steps of 15°. With a side handle, the layer also grows or
+  shrinks the other way, evenly about its middle, so the side you hold stays
+  centred where it was.
 - Hold [[Alt]] to resize around the middle, so the opposite side moves too.
+
+[[Shift]] and [[Alt]] act as soon as you press or let go of them, while you
+move layers too, without moving the mouse.
 
 Press [[Esc]] before you let go to put things back as they were.
 

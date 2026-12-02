@@ -75,6 +75,8 @@ export class SelectionTool extends BaseTool {
   private gesture: SelectionGesture | null = null;
   /** An Alt-press on layers: once it's a drag, copies of them move instead (S18). */
   private copyOnDrag = false;
+  /** Where the gesture last followed the pointer: Shift or Alt redo it there (S24). */
+  private lastPointer: Vector2 | null = null;
   private activeSmartGuides: SmartGuide[] = [];
 
   // Resize/rotation infrastructure
@@ -277,6 +279,7 @@ export class SelectionTool extends BaseTool {
       // Its undo step comes with its first move (T2.2)
       this.beginChange();
       this.gesture.update(worldPos, event.shiftKey, event.altKey);
+      this.lastPointer = worldPos;
     } else if (this.mode === 'marquee') {
       // Update marquee rectangle
       this.marqueeRect = rect.fromPoints(this.startPoint, worldPos);
@@ -371,6 +374,11 @@ export class SelectionTool extends BaseTool {
     const selectedIds = this.context.getSelectedIds();
 
     switch (event.key) {
+      case 'Shift':
+      case 'Alt':
+        this.followModifiers(event);
+        break;
+
       case 'Escape': {
         // Cancel the drag; with none, go up a level or clear the selection
         if (this.cancel()) break;
@@ -430,6 +438,7 @@ export class SelectionTool extends BaseTool {
   }
 
   onKeyUp(event: KeyboardEvent): void {
+    if (event.key === 'Shift' || event.key === 'Alt') this.followModifiers(event);
     if (
       event.key === 'ArrowUp' ||
       event.key === 'ArrowDown' ||
@@ -1026,7 +1035,17 @@ export class SelectionTool extends BaseTool {
     this.endChange();
   }
 
+  /**
+   * Shift or Alt down or up mid-drag: the gesture follows at once, where
+   * the pointer is (S24), not when it next moves. Nothing before it's moved.
+   */
+  private followModifiers(event: KeyboardEvent): void {
+    if (!this.gesture?.changed || !this.lastPointer) return;
+    this.gesture.update(this.lastPointer, event.shiftKey, event.altKey);
+  }
+
   private forgetGesture(): void {
+    this.lastPointer = null;
     this.mode = 'idle';
     this.state.isDragging = false;
     this.startPoint = null;

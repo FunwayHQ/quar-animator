@@ -344,7 +344,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
   - Grid, guides and smart guides, on the moving edges.
 - [x] **T6.5 — Double-click into a group selects the layer under the pointer** [S21] · S · Q8
 - [x] **T6.6 — Dragging a handle through zero flips** [S22] · S
-- [ ] **T6.7 — Shift and Alt act without moving the pointer** [S24, D15] · S
+- [x] **T6.7 — Shift and Alt act without moving the pointer** [S24, D15] · S
   - Key changes re-run the live gesture. Shift with a side handle keeps the opposite edge centred.
 
 **Drawing**
@@ -960,3 +960,9 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - The full run had PresentationPlayer's "moves on with ↓" test fail once under load; it passed 3 times out of 3 on its own.
   - Guide: the side-handle step and "Flip" in selecting-and-arranging.md.
   - Browser (new project, never saved): a right-angled triangle drawn with the Pen, its right handle dragged from 640 to 400 past the left side at 500. It lands mirrored at 400–500, its right angle now on the right; 0 console errors.
+- 2026-12-02: T6.7. Shift and Alt act as they go down or up, the pointer still (S24, D15). A move, resize or turn redoes itself where the pointer last was (`SelectionTool.followModifiers`, from `lastPointer`; nothing before the drag has moved anything). A shape being drawn redoes its preview from the last pointer event with the keys now held (`DragCreateTool.followModifiers`).
+  - In the app, a press on the canvas leaves the focus where it was (a Layers row, say). `useEditShortcuts` now sends Shift and Alt, down and up, to the canvas's handlers from anywhere, a field too. It doesn't stop them, so the browser keeps them, and no tool acts on them unless it's dragging.
+  - Shift with a side handle (S24): the side's size leads, and the other way grows or shrinks about the middle, so the held side stays centred. Before, the box grew from its bottom only, and shrinking with Shift did nothing (the height led, putting the width back).
+  - Tests, 8 in core and 1 in the app. `DragCreateTool.test.ts`, 3: Shift squares the preview and lets it go; Alt from the middle; the release draws what the keys say. `SelectionTool.test.ts`, 5: Shift locks a move on the spot; Alt resizes about the middle and back; nothing before a move; a side handle with Shift centred, growing; and shrinking. `useEditShortcuts.test.ts`, 1: Shift and Alt from a panel and a field, down and up, not prevented, and not twice from the canvas. All fail on the old code except the release test, which passes there too, as a guard.
+  - Guide: shapes.md (the keys act at once) and selecting-and-arranging.md (a side handle with Shift, and the keys acting at once).
+  - Browser (new project, never saved, the focus in the Layers panel): a right handle dragged 50 px. Shift with the pointer still made it 150 × 75 about the held side's middle, and letting go undid it. Alt resized about the middle (450–650). Shift mid-draw made an ellipse a 120 × 120 circle. 0 console errors.
