@@ -15,8 +15,10 @@ slide. The tutorials put each lesson on an artboard.
    the middle, [[Space]] to move it as you draw; [[Esc]] before you let go gives up. A click without dragging
    draws a Full HD artboard, 1920 by 1080, its top left corner where you
    clicked.
-3. Let go. The artboard, called Artboard and white, is selected, and the editor
-   is back on the Selection tool.
+3. Let go. The artboard, white, is selected, and the editor is back on the
+   Selection tool. Artboards are numbered as you draw them, Artboard 1,
+   Artboard 2 and so on: each new one takes the number after the highest on
+   the page.
 
 Layers you drew the artboard around go into it: every visible layer on the
 page that lies wholly inside it. Layers only partly inside, layers in groups and

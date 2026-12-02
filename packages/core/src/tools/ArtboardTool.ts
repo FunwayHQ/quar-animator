@@ -89,6 +89,20 @@ export class ArtboardTool extends DragCreateTool<DragRect> {
     for (const node of contained) this.context.moveNodeKeepingPlacement(node.id, artboard.id);
   }
 
+  /**
+   * Artboard 1, Artboard 2, …: one past the highest number an artboard on
+   * the page has in its name, as Figma numbers frames (D21), so the slide
+   * picker, the timeline and exports tell them apart.
+   */
+  private nextName(): string {
+    let highest = 0;
+    for (const node of this.context.sceneGraph.getRootNodes()) {
+      const number = node.type === 'artboard' ? /^Artboard (\d+)$/.exec(node.name)?.[1] : undefined;
+      if (number) highest = Math.max(highest, Number(number));
+    }
+    return `Artboard ${highest + 1}`;
+  }
+
   private createArtboardNode(cx: number, cy: number, width: number, height: number): ArtboardNode {
     const transform = createDefaultTransform();
     transform.position = { x: cx, y: cy };
@@ -97,7 +111,7 @@ export class ArtboardTool extends DragCreateTool<DragRect> {
 
     return {
       id: this.context.generateId(),
-      name: 'Artboard',
+      name: this.nextName(),
       type: 'artboard',
       parent: null,
       children: [],

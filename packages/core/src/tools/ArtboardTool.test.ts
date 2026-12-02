@@ -8,6 +8,7 @@ import type { ToolContext } from './BaseTool';
 import type { ArtboardNode, RectangleNode } from '@quar/types';
 import { createDefaultTransform, createGroupNode } from '../SceneGraph';
 import { createMockToolContext, createMockPointerEvent } from '../test/setup';
+import { toolHarness } from '../test/toolHarness';
 
 describe('ArtboardTool', () => {
   let context: ToolContext;
@@ -159,12 +160,12 @@ describe('ArtboardTool', () => {
       // The tool calls context.setActiveTool('selection') - verified through implementation
     });
 
-    it('should have name "Artboard"', () => {
+    it('should be named "Artboard 1", the first on the page', () => {
       tool.onPointerDown(createMockPointerEvent({ worldPosition: { x: 0, y: 0 }, button: 0 }));
       tool.onPointerUp(createMockPointerEvent({ worldPosition: { x: 100, y: 100 }, button: 0 }));
 
       const nodes = Array.from(context.sceneGraph.getNodes());
-      expect(nodes[0].name).toBe('Artboard');
+      expect(nodes[0].name).toBe('Artboard 1');
     });
 
     it('should have empty children array', () => {
@@ -345,5 +346,38 @@ describe('ArtboardTool — drawing around existing layers', () => {
     } as unknown as RectangleNode);
     drawArtboard();
     expect(moves.map(([id]) => id)).toEqual(['target']);
+  });
+});
+
+describe('new artboards are numbered (D21)', () => {
+  const names = (h: ReturnType<typeof toolHarness>) =>
+    h.context.sceneGraph.getRootNodes().map((node) => node.name);
+
+  it('Artboard 1, Artboard 2, … one past the highest number on the page', () => {
+    const h = toolHarness((context) => new ArtboardTool(context));
+    h.drag({ x: 0, y: 0 }, { x: 200, y: -100 });
+    h.drag({ x: 300, y: 0 }, { x: 500, y: -100 });
+    expect(names(h)).toEqual(['Artboard 1', 'Artboard 2']);
+    // A gap isn't filled: the next is one past the highest, as Figma's frames
+    h.context.sceneGraph.updateNode(h.context.sceneGraph.getRootNodes()[1]!.id, {
+      name: 'Artboard 7',
+    });
+    h.context.sceneGraph.updateNode(h.context.sceneGraph.getRootNodes()[0]!.id, { name: 'Intro' });
+    h.click({ x: 3000, y: 3000 });
+    expect(names(h)).toEqual(['Intro', 'Artboard 7', 'Artboard 8']);
+  });
+
+  it('counts only artboards, and names like "Artboard 2 copy" not at all', () => {
+    const h = toolHarness((context) => new ArtboardTool(context));
+    h.context.sceneGraph.addNode({
+      ...createGroupNode('g', 'Artboard 5'),
+      transform: { ...createDefaultTransform(), position: { x: 5000, y: 5000 } },
+    });
+    h.drag({ x: 0, y: 0 }, { x: 200, y: -100 });
+    h.context.sceneGraph.updateNode(h.context.sceneGraph.getRootNodes()[1]!.id, {
+      name: 'Artboard 2 copy',
+    });
+    h.drag({ x: 300, y: 0 }, { x: 500, y: -100 });
+    expect(names(h)).toEqual(['Artboard 5', 'Artboard 2 copy', 'Artboard 1']);
   });
 });

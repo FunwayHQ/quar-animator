@@ -359,7 +359,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
 - [x] **T6.12 — New layers go into the group you've entered** [D18] · M
   - `addDrawnNode` knows the entered group as it knows artboards.
 - [x] **T6.13 — The Text tool edits text it clicks on** [D17] · S
-- [ ] **T6.14 — New artboards get numbered names** [D21] · S
+- [x] **T6.14 — New artboards get numbered names** [D21] · S
   - Artboard 1, Artboard 2, …
 
 **Brush**
@@ -1022,3 +1022,9 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - Tests in `TextTool.test.ts`, 4: a click opens the text, picked, with no new layer; turned text is hit where it's drawn; a click beside it or a drag over it still makes new text; locked or hidden text is passed by. The first two fail on the old code; the other two guard what stays.
   - Guide: text.md, "Edit text".
   - Browser (new project, never saved): with T, clicked "Hello". It opened for typing, and " again" made it "Hello again" in the one layer; 0 console errors.
+- 2026-12-02: T6.14. New artboards get numbered names (D21): Artboard 1, Artboard 2, ….
+  - `ArtboardTool.nextName()` takes one past the highest number in a page artboard's name of the form "Artboard N". A gap isn't filled (Figma numbers frames the same way), and renamed artboards and other layers don't count.
+  - Duplicated and pasted artboards keep their names, as before.
+  - Tests in `ArtboardTool.test.ts`, 2 new: drawn in turn they're numbered, and after renames the next is one past the highest; only artboards are counted, and "Artboard 2 copy" not at all. Both fail on the old code. The old name check now expects "Artboard 1".
+  - Guide: artboards.md.
+  - Browser (new project, never saved): three drawn artboards were labelled and listed Artboard 1, 2 and 3; 0 console errors.
