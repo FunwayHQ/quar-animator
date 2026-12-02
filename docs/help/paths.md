@@ -101,7 +101,7 @@ The Selection tool moves whole layers; Direct Selection ([[A]]) moves their
 points.
 
 1. Press [[A]] for Direct Selection, and click a path: its points appear. (Or
-   double-click a path with the Selection tool.)
+   double-click a path or a shape with the Selection tool.)
 2. Click a point to pick it. Its handles appear, and the **Vertex** section in
    the Properties panel shows its settings (see [The Vertex section](#vertex)).
 3. Drag the point to move it.

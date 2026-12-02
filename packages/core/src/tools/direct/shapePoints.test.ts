@@ -206,6 +206,26 @@ describe('shapes stay shapes until a point is edited (T6.20)', () => {
     expect(revertChange).toHaveBeenCalledTimes(1);
   });
 
+  it('a double-click with the Selection tool shows a shape’s points, a shape still', () => {
+    const { h, convertShapeToPath } = setup(rectangle());
+    h.manager.setActiveTool('selection');
+    h.doubleClick({ x: 0, y: 0 });
+    expect(h.manager.getActiveTool()?.type).toBe('direct-selection');
+    expect([...h.selected]).toEqual(['rect']);
+    expect(h.sceneGraph.getNode('rect')?.type).toBe('rectangle');
+    expect(convertShapeToPath).not.toHaveBeenCalled();
+  });
+
+  it('a click, then a drag straight after it, still moves the shape with the Selection tool', () => {
+    const { h } = setup(rectangle());
+    h.manager.setActiveTool('selection');
+    h.click({ x: 0, y: 0 });
+    // The browser counts the second press as a double-click's
+    h.drag({ x: 0, y: 0 }, { x: 40, y: 0 }, { clickCount: 2 });
+    expect(h.manager.getActiveTool()?.type).toBe('selection');
+    expect(h.sceneGraph.getNode('rect')?.transform.position.x).toBeCloseTo(40);
+  });
+
   it('a locked shape’s points aren’t offered', () => {
     const { h, convertShapeToPath } = setup(rectangle('rect', { locked: true }));
     const corner = pagePoints(h.sceneGraph, 'rect')[0]!;

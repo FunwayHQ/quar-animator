@@ -611,3 +611,14 @@ describe('Space moves the Pen’s point being placed (T6.18, P12)', () => {
     expect(placed.y + m.ty).toBeCloseTo(50, 6);
   });
 });
+
+describe('a double-click on a shape (T6.20)', () => {
+  it('shows its points in Direct Selection, leaving it a shape', () => {
+    const h = renderCanvasHarness();
+    h.sceneGraph.addNode(rectangle('r'));
+    h.doubleClick({ x: 0, y: 0 });
+    expect(useEditorStore.getState().activeTool).toBe('direct-selection');
+    expect([...useEditorStore.getState().selectedNodeIds]).toEqual(['r']);
+    expect(h.sceneGraph.getNode('r')?.type).toBe('rectangle');
+  });
+});

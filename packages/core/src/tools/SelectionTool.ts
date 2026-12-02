@@ -24,6 +24,7 @@ import { MoveGesture, translateRect, worldDeltaToLocal } from './selection/MoveG
 import { ResizeGesture, type ResizeSnap } from './selection/ResizeGesture';
 import { RotateGesture } from './selection/RotateGesture';
 import { MIN_DRAG_PX } from './DragCreateTool';
+import { isOutlineShape } from '../path/vertexSource';
 
 export { textResizeAfterHandle } from './selection/resizeAdapters';
 
@@ -75,6 +76,12 @@ export class SelectionTool extends BaseTool {
   private gesture: SelectionGesture | null = null;
   /** An Alt-press on layers: once it's a drag, copies of them move instead (S18). */
   private copyOnDrag = false;
+  /**
+   * A double-click's second press on a shape: released without a drag, its
+   * points show in Direct Selection (T6.20); dragged, it moves as a press
+   * does, so a quick click-then-drag still moves the shape.
+   */
+  private pointsOnRelease: string | null = null;
   /** Where the gesture last followed the pointer: Shift or Alt redo it there (S24). */
   private lastPointer: Vector2 | null = null;
   private activeSmartGuides: SmartGuide[] = [];
@@ -109,6 +116,7 @@ export class SelectionTool extends BaseTool {
     if (event.button !== 0) return;
     // A new gesture: its change, if any, makes a step of its own
     this.endChange();
+    this.pointsOnRelease = null;
 
     // Sync symbol definitions to selectionManager for symbol-instance bounds
     this.selectionManager.setSymbolDefinitions(this.context.getSymbolDefinitions?.() ?? []);
@@ -211,6 +219,14 @@ export class SelectionTool extends BaseTool {
     if (hitNode) {
       const selectedIds = new Set(this.context.getSelectedIds());
       const isAlreadySelected = selectedIds.has(hitNode.id);
+      if (
+        event.clickCount === 2 &&
+        isOutlineShape(hitNode) &&
+        this.context.convertShapeToPath &&
+        !this.addsToSelection(event)
+      ) {
+        this.pointsOnRelease = hitNode.id;
+      }
 
       if (this.addsToSelection(event)) {
         // Ctrl/Cmd/Shift+click: toggle selection
@@ -287,6 +303,13 @@ export class SelectionTool extends BaseTool {
   }
 
   onPointerUp(event: CanvasPointerEvent): void {
+    // A shape double-clicked, not dragged: its points, in Direct Selection
+    const points =
+      this.pointsOnRelease &&
+      this.startPoint &&
+      !this.draggedFrom(this.startPoint, event.screenPosition)
+        ? this.pointsOnRelease
+        : null;
     if (this.gesture) {
       // Only a gesture that moved tells the app: a click without a move
       // never reparents or keys
@@ -318,6 +341,10 @@ export class SelectionTool extends BaseTool {
     this.endChange();
     this.forgetGesture();
     this.currentCursor = 'default';
+    if (points) {
+      this.context.setSelectedIds([points]);
+      this.context.setActiveTool('direct-selection');
+    }
   }
 
   /** A move of these layers from a press at `from`, snapping as their box lands. */
@@ -1051,6 +1078,7 @@ export class SelectionTool extends BaseTool {
     this.marqueeRect = null;
     this.gesture = null;
     this.copyOnDrag = false;
+    this.pointsOnRelease = null;
     this.publishSmartGuides([]);
   }
 }

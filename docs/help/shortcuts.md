@@ -132,8 +132,8 @@ More in [Path commands](paths.md#path-commands),
 [Convert shapes, strokes and text](paths.md#convert) and
 [Combine shapes](paths.md#boolean).
 
-With the Selection tool, double-click a path to edit its points (it switches
-to Direct Selection), or double-click text to edit it.
+With the Selection tool, double-click a path or a shape to edit its points (it
+switches to Direct Selection), or double-click text to edit it.
 
 **Editing points with [Direct Selection](paths.md#direct-selection):**
 
