@@ -308,7 +308,7 @@ _Every drag gets one owner from press to release: it ends cleanly however the po
   - **Approach:** part of T3.4's cache, measured here.
   - **Test:** one deform per gesture move.
 
-- [ ] **T4.5 — Eraser misses are cheap** [D26] · S · done in T1.8d (measure only)
+- [x] **T4.5 — Eraser misses are cheap** [D26] · S · done in T1.8d (measure only)
 
 - [ ] **T4.6 — Draw on demand** [C24] · M · risk medium
   - **Approach:** the frame loop draws only when the scene, camera, selection, preview, overlays or playback changed (a dirty flag set by those). Measure idle CPU first; keep it if it saves battery without stutter.
@@ -726,3 +726,9 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - hover with the picture selected in Direct Selection: 0.43–0.51 ms per move on the old renderer, 0.15–0.26 ms with this (200 moves sent to the canvas, five runs each).
   - The project was only played, scrubbed and selected in (no changes).
 - Guide: no change.
+- 2026-12-02: T4.5. Measured only, as planned: T1.8d's fix holds.
+  - D26's case: 20 brush-like strokes (closed outlines of 200 points), an eraser drag of 41 samples that misses all of them. About 1 ms per drag (0.9–1.3 ms over five; D26 found 76 ms).
+  - T1.8d's case: 20 dabs in the hole of a ring of 2,000 points. 13–14 ms once warm, 46 ms the first time (963 ms before T1.8d).
+  - Neither changed a layer.
+  - Timed in a throwaway test, removed after. The kept tests are T1.8d's, which check what makes a miss fast (no boolean cut, no new outline) rather than a time, as times under the full suite's load vary several-fold.
+- No code change; guide unchanged.
