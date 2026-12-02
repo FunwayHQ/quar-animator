@@ -216,6 +216,7 @@ export const typography = {
     normal: 400,
     medium: 500,
     semibold: 600,
+    bold: 700,
   },
   // Not a custom property in the app: its body text uses 1.5.
   lineHeight: {
@@ -393,6 +394,9 @@ export function generateCSSVariables(): string {
 :root {
   color-scheme: dark;
 ${colorVariables(colors)}
+  /* Older names for the accent, still read by some panels: they follow the theme's */
+  --color-primary: var(--color-accent-primary);
+  --color-primary-hover: var(--color-accent-primary-hover);
 
   /* Spacing */
   --space-xs: ${spacing.xs}px;
@@ -416,6 +420,7 @@ ${colorVariables(colors)}
   --font-weight-normal: ${typography.fontWeight.normal};
   --font-weight-medium: ${typography.fontWeight.medium};
   --font-weight-semibold: ${typography.fontWeight.semibold};
+  --font-weight-bold: ${typography.fontWeight.bold};
 
   /* Border Radius */
   --radius-none: ${borderRadius.none}px;
