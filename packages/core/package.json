@@ -1,6 +1,6 @@
 {
   "name": "@quar/core",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Core rendering engine and scene graph for Quar Animator",
   "main": "./src/index.ts",
