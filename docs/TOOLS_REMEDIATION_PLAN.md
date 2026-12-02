@@ -304,7 +304,7 @@ _Every drag gets one owner from press to release: it ends cleanly however the po
   - **Test:** 20 hover moves over empty canvas → no React render.
   - **Files:** `useCanvasTools.ts`
 
-- [ ] **T4.4 — Bound shapes posed once per gesture** [P17] · S · risk low
+- [x] **T4.4 — Bound shapes posed once per gesture** [P17] · S · risk low
   - **Approach:** part of T3.4's cache, measured here.
   - **Test:** one deform per gesture move.
 
@@ -709,4 +709,20 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - The picked points were already the store's alone (T3.5), and the other per-move states (preview, cursor, Pen, marquee) already kept their values when unchanged.
 - Test: `useCanvasTools.test.ts`, 20 hover moves over empty canvas with a selected path: no render of the hook (20 before), the overlay still listing the path.
 - Browser: a triangle's top point dragged with Direct Selection; mid-drag (button held), its marker is under the pointer.
+- Guide: no change.
+- 2026-12-02: T4.4. A bound shape is posed once per change, not once per question (P17).
+  - What T3.4 and T2.6 had already done: the hit tester poses each layer once per event, and a point drag frames its points at the press and writes each layer once per move.
+  - What was left: each question to the renderer (`getDeformedVertices`, `getVertexSkinMatrices`) was a full CPU deform. A move asked it several times: the tool's snap (a new tester each event), the Direct Selection overlay (its own tester each draw), the selection box. Drawing asked too: a bound shape's stroke, a bound picture, and the fill fallback without GPU skinning, in every frame drawn, still or not.
+  - The renderer now keeps the last pose of each kind (with morphs, without, skin matrices) on the mesh's geometry entry (`posed`, `posedMesh`). It's worked out again only when what it hangs on changed: the mesh's vertices, its skinning and its morphs by identity (each is replaced when it changes), the layer's local matrix and each bone's world matrix by value. So a move asks for it as often as before, and it's posed once.
+  - The weight-paint view keeps its own deform: it's a different pose (no morphs).
+- Tests: `ShapeRenderer.pose.test.ts`. Four of the five fail on the old renderer:
+  - asked six times, posed once, the same array back (other layers' edits don't matter);
+  - posed again after the layer moves, its weights change, or its outline is drawn anew (once after);
+  - an idle stroked bound shape drawn five frames: posed once (five before), and a tool asking after the frame gets that pose; posed again when its bone moves;
+  - the pose without morphs (the selection box's) kept apart.
+  - The fifth, a bone moved and moved back, guards against a stale pose (passes on both).
+- Browser, on the 19-layer Ram rig (a picture bent by 18 bones):
+  - it plays, and scrubbed to frame 78 the picture follows the raised arm;
+  - hover with the picture selected in Direct Selection: 0.43–0.51 ms per move on the old renderer, 0.15–0.26 ms with this (200 moves sent to the canvas, five runs each).
+  - The project was only played, scrubbed and selected in (no changes).
 - Guide: no change.

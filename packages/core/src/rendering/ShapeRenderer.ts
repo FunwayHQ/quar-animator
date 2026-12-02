@@ -538,6 +538,25 @@ interface TessellationCacheEntry {
   lastSkinData?: unknown;
   /** A binding made on other geometry, fitted to this geometry's vertices */
   fittedSkin?: { source: SkinData; skin: SkinData };
+  /** The last poses worked out on the CPU for these vertices (T4.4), by kind */
+  poses?: Map<PoseKind, PoseMemo>;
+}
+
+/** The CPU poses kept: vertices with and without Smart Bone morphs, and skin matrices. */
+type PoseKind = 'morphed' | 'unmorphed' | 'linear';
+
+/** A pose, and what it was worked out from. */
+interface PoseMemo {
+  vertices: Float32Array;
+  skin: SkinData;
+  morphs: Float32Array | undefined;
+  /** The node's local matrix, then each bone's: present (1) and its world matrix, or 0 */
+  key: number[];
+  result: Float32Array;
+}
+
+function samePoseKey(a: readonly number[], b: readonly number[]): boolean {
+  return a.length === b.length && a.every((value, i) => value === b[i]);
 }
 
 /** A piece of geometry's own vertex (and index) buffer, bound by its own VAO. */
@@ -4356,13 +4375,8 @@ export class ShapeRenderer {
           );
         }
       } else {
-        // CPU fallback for fills
-        const deformed = deformVertices(
-          cached.vertices,
-          placed,
-          boneWorldTransforms,
-          nodeMorphOffsets
-        );
+        // CPU fallback for fills (the pose the tools ask for: worked out once, T4.4)
+        const deformed = this.posedMesh(cached, node, skinData, nodeMorphOffsets, sceneGraph);
         this.renderer.useProgram(this.program);
         const identityMatrix = mat3.toFloat32Array(mat3.create());
         this.currentModelMatrix = identityMatrix;
@@ -4378,12 +4392,8 @@ export class ShapeRenderer {
 
     // --- Strokes (always CPU — needs deformed positions for outline generation) ---
     if (strokes.length > 0) {
-      const deformed = deformVertices(
-        cached.vertices,
-        placed,
-        boneWorldTransforms,
-        nodeMorphOffsets
-      );
+      // Posed again only when the bones or the shape moved, not every frame (T4.4)
+      const deformed = this.posedMesh(cached, node, skinData, nodeMorphOffsets, sceneGraph);
       this.renderSkinnedStrokes(
         // A bending mesh's outline comes first; the rest is inside
         cached.outlineVertexCount ? deformed.subarray(0, cached.outlineVertexCount * 2) : deformed,
@@ -4414,25 +4424,12 @@ export class ShapeRenderer {
 
     const gl = this.renderer.context;
 
-    // Collect current bone world transforms
-    const boneWorldTransforms: Record<string, AffineTransform2D> = {};
-    for (const boneId of Object.keys(skinData.inverseBindMatrices)) {
-      const boneNode = sceneGraph.getNode(boneId);
-      if (!boneNode) continue;
-      const bw = sceneGraph.getWorldTransform(boneId);
-      boneWorldTransforms[boneId] = { a: bw.a, b: bw.b, c: bw.c, d: bw.d, tx: bw.tx, ty: bw.ty };
-    }
-
     // Get morph offsets for this image node (from Smart Bones evaluation)
     const nodeMorphOffsets = this.currentMorphOffsets?.get(node.id);
 
-    // Deform quad vertices via CPU linear blend skinning — result is in world space
-    const deformed = deformVertices(
-      cached.vertices,
-      this.placedSkin(node, skinData),
-      boneWorldTransforms,
-      nodeMorphOffsets
-    );
+    // Deform quad vertices via CPU linear blend skinning — result is in world
+    // space; posed again only when the bones or the picture moved (T4.4)
+    const deformed = this.posedMesh(cached, node, skinData, nodeMorphOffsets, sceneGraph);
 
     // Interleave the deformed mesh with its texture coordinates
     const uvs = cached.uvs ?? new Float32Array([0, 1, 1, 1, 0, 0, 1, 0]);
@@ -4525,21 +4522,36 @@ export class ShapeRenderer {
     const cached = this.geometryCache.get(node.id);
     if (!cached) return null;
     const skinData = this.fittedSkin(cached, boundSkin);
-
-    // Collect current bone world transforms
-    const boneWorldTransforms: Record<string, AffineTransform2D> = {};
-    for (const boneId of Object.keys(skinData.inverseBindMatrices)) {
-      const boneNode = sceneGraph.getNode(boneId);
-      if (!boneNode) continue;
-      const bw = sceneGraph.getWorldTransform(boneId);
-      boneWorldTransforms[boneId] = { a: bw.a, b: bw.b, c: bw.c, d: bw.d, tx: bw.tx, ty: bw.ty };
+    if (!withMorphs) {
+      return this.posed(
+        'unmorphed',
+        cached,
+        node,
+        skinData,
+        undefined,
+        sceneGraph,
+        (placed, bones) => deformVertices(cached.vertices, placed, bones)
+      );
     }
+    return this.posedMesh(
+      cached,
+      node,
+      skinData,
+      this.currentMorphOffsets?.get(node.id),
+      sceneGraph
+    );
+  }
 
-    return deformVertices(
-      cached.vertices,
-      this.placedSkin(node, skinData),
-      boneWorldTransforms,
-      withMorphs ? this.currentMorphOffsets?.get(node.id) : undefined
+  /** A bound mesh's vertices as drawn, morphs included: shared by drawing and the tools. */
+  private posedMesh(
+    cached: TessellationCacheEntry,
+    node: Node,
+    skinData: SkinData,
+    morphs: Float32Array | undefined,
+    sceneGraph: SceneGraph
+  ): Float32Array {
+    return this.posed('morphed', cached, node, skinData, morphs, sceneGraph, (placed, bones) =>
+      deformVertices(cached.vertices, placed, bones, morphs)
     );
   }
 
@@ -4553,17 +4565,55 @@ export class ShapeRenderer {
     const cached = this.geometryCache.get(node.id);
     if (!cached) return null;
     const skinData = this.fittedSkin(cached, boundSkin);
-    const boneWorldTransforms: Record<string, AffineTransform2D> = {};
-    for (const boneId of Object.keys(skinData.inverseBindMatrices)) {
-      if (!sceneGraph.getNode(boneId)) continue;
-      const bw = sceneGraph.getWorldTransform(boneId);
-      boneWorldTransforms[boneId] = { a: bw.a, b: bw.b, c: bw.c, d: bw.d, tx: bw.tx, ty: bw.ty };
-    }
-    return skinLinearMatrices(
-      cached.vertices.length / 2,
-      this.placedSkin(node, skinData),
-      boneWorldTransforms
+    return this.posed('linear', cached, node, skinData, undefined, sceneGraph, (placed, bones) =>
+      skinLinearMatrices(cached.vertices.length / 2, placed, bones)
     );
+  }
+
+  /**
+   * A pose of a bound node's mesh, worked out on the CPU only when what it
+   * hangs on changed since last asked (T4.4, P17): its vertices, skinning
+   * and morphs (by identity: each is replaced when it changes), its local
+   * matrix and its bones' world matrices. The tool, its overlay and the
+   * selection box all ask, often for the same pose in one pointer move.
+   * The result is shared: callers only read it.
+   */
+  private posed(
+    kind: PoseKind,
+    cached: TessellationCacheEntry,
+    node: Node,
+    skinData: SkinData,
+    morphs: Float32Array | undefined,
+    sceneGraph: SceneGraph,
+    compute: (placed: SkinData, bones: Record<string, AffineTransform2D>) => Float32Array
+  ): Float32Array {
+    const { position, rotation, scale } = node.transform;
+    const local = mat3.compose(position, rotation, scale);
+    const key = [local.a, local.b, local.c, local.d, local.tx, local.ty];
+    const bones: Record<string, AffineTransform2D> = {};
+    for (const boneId of Object.keys(skinData.inverseBindMatrices)) {
+      if (!sceneGraph.getNode(boneId)) {
+        key.push(0);
+        continue;
+      }
+      const bw = sceneGraph.getWorldTransform(boneId);
+      bones[boneId] = { a: bw.a, b: bw.b, c: bw.c, d: bw.d, tx: bw.tx, ty: bw.ty };
+      key.push(1, bw.a, bw.b, bw.c, bw.d, bw.tx, bw.ty);
+    }
+    const memo = cached.poses?.get(kind);
+    if (
+      memo &&
+      memo.vertices === cached.vertices &&
+      memo.skin === skinData &&
+      memo.morphs === morphs &&
+      samePoseKey(memo.key, key)
+    ) {
+      return memo.result;
+    }
+    const result = compute(this.placedSkin(node, skinData), bones);
+    cached.poses ??= new Map();
+    cached.poses.set(kind, { vertices: cached.vertices, skin: skinData, morphs, key, result });
+    return result;
   }
 
   /**
