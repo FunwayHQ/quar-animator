@@ -8,6 +8,7 @@ import type { ToolContext } from './BaseTool';
 import type { PathNode } from '@quar/types';
 import { createMockToolContext, createMockPointerEvent } from '../test/setup';
 import { createDefaultTransform } from '../SceneGraph';
+import { managerHarness } from '../test/toolHarness';
 
 describe('PenTool', () => {
   let context: ToolContext;
@@ -188,7 +189,7 @@ describe('PenTool', () => {
       expect(path.closed).toBe(false);
     });
 
-    it('should cancel path on Escape', () => {
+    it('Escape with one point leaves nothing', () => {
       tool.onPointerDown(
         createMockPointerEvent({
           worldPosition: { x: 0, y: 0 },
@@ -1010,7 +1011,7 @@ describe('PenTool', () => {
       });
     });
 
-    it('leaves the path as it was on Escape', () => {
+    it('keeps the points added on Escape (P11, Q2)', () => {
       const path = addPath(
         [
           [0, 0],
@@ -1021,7 +1022,7 @@ describe('PenTool', () => {
       click(100, 0);
       click(100, 100);
       tool.onKeyDown(new KeyboardEvent('keydown', { key: 'Escape' }));
-      expect(pointsOf(path.id)).toHaveLength(2);
+      expect(pointsOf(path.id)).toHaveLength(3);
     });
 
     it("works in a moved, scaled path's own space", () => {
@@ -1072,4 +1073,81 @@ describe('PenTool', () => {
       expect(pointsOf(locked.id)).toHaveLength(3);
     });
   });
+});
+
+describe('finishing a path keeps it (P11, Q2)', () => {
+  const pathsOf = (h: ReturnType<typeof managerHarness>) =>
+    h.sceneGraph.getRootNodes().filter((node): node is PathNode => node.type === 'path');
+  const drawn = (h: ReturnType<typeof managerHarness>) => {
+    const [path] = pathsOf(h);
+    const m = h.sceneGraph.getWorldTransform(path!.id);
+    return {
+      closed: path!.closed,
+      points: path!.points.map((p) => ({
+        x: Math.round(p.position.x + m.tx),
+        y: Math.round(p.position.y + m.ty),
+      })),
+    };
+  };
+
+  it.each(['Escape', 'Enter'])('%s keeps it, open, and the Selection tool takes over', (key) => {
+    const h = managerHarness();
+    h.manager.setActiveTool('pen');
+    h.click({ x: 0, y: 0 });
+    h.click({ x: 100, y: 0 });
+    h.click({ x: 100, y: 100 });
+    h.key(key);
+    expect(drawn(h)).toEqual({
+      closed: false,
+      points: [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y: 100 },
+      ],
+    });
+    expect(h.manager.getActiveTool()?.type).toBe('selection');
+  });
+
+  it('Escape while a point’s handle is dragged out keeps the path, that point too', () => {
+    const h = managerHarness();
+    h.manager.setActiveTool('pen');
+    h.click({ x: 0, y: 0 });
+    h.press({ x: 100, y: 0 });
+    h.move({ x: 140, y: 20 });
+    h.key('Escape');
+    h.release({ x: 140, y: 20 });
+    expect(drawn(h).points).toHaveLength(2);
+  });
+
+  it('a double-click places the last point and finishes, with no point twice', () => {
+    const h = managerHarness();
+    h.manager.setActiveTool('pen');
+    h.click({ x: 0, y: 0 });
+    h.click({ x: 100, y: 0 });
+    h.doubleClick({ x: 200, y: 50 });
+    expect(drawn(h)).toEqual({
+      closed: false,
+      points: [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 200, y: 50 },
+      ],
+    });
+  });
+
+  it.each(['ctrlKey', 'metaKey'] as const)(
+    'a click away with %s finishes it, adding no point',
+    (modifier) => {
+      const h = managerHarness();
+      h.manager.setActiveTool('pen');
+      h.click({ x: 0, y: 0 });
+      h.click({ x: 100, y: 0 });
+      h.click({ x: 300, y: 300 }, { [modifier]: true });
+      expect(drawn(h).points).toEqual([
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+      ]);
+      expect(h.manager.getActiveTool()?.type).toBe('selection');
+    }
+  );
 });

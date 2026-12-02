@@ -58,7 +58,7 @@ function penPage(ids: TutorialNodes): TutorialPage {
     ids,
     '1 · Pen',
     'Draw with the pen',
-    'Press P for the Pen tool. Click to place a corner point, or click and drag to pull out a curve (Alt/Option breaks the handles, Shift keeps to 45°). Click the first point again to close the shape, or press Enter to finish an open line. Backspace removes the last point; Escape throws the path away. With a path selected, the Pen adds and removes points on it, and carries on from an open end.\n\n' +
+    'Press P for the Pen tool. Click to place a corner point, or click and drag to pull out a curve (Alt/Option breaks the handles, Shift keeps to 45°). Click the first point again to close the shape; to finish an open line, press Enter or Escape, or double-click its last point. Backspace removes the last point. With a path selected, the Pen adds and removes points on it, and carries on from an open end.\n\n' +
       'Try tracing the drop on the right: click its tip, drag down at its right side and up at its left, then click the tip to close the shape and give it a fill in Properties.'
   );
   return {
@@ -578,12 +578,13 @@ export const MORE_TUTORIALS: Tutorial[] = [
     // 2: the Pen and Direct Selection's new keys, Edit > Path
     // 3: a three-point drop to trace, which a click on its tip closes
     // 4: Ctrl/Cmd and Alt/Option, as on both keyboards
+    // 5: Escape and a double-click finish the path and keep it
     ...build('tutorial-paths-and-shapes', 'Tutorial 3 · Paths & shapes', 't3', (ids) => [
       penPage(ids),
       pointsPage(ids),
       combinePage(ids),
     ]),
-    version: 4,
+    version: 5,
   },
   {
     // 2: Figma-style text editing keys, Google Fonts asked for on first pick

@@ -562,3 +562,29 @@ describe('brush feel (T6.16, D20)', () => {
     expect(useEditorStore.getState().brushSize).toBe(9);
   });
 });
+
+describe('the Pen keeps the path it finishes (T6.17, P11)', () => {
+  const paths = (h: { sceneGraph: { getRootNodes(): Node[] } }) =>
+    h.sceneGraph.getRootNodes().filter((node) => node.type === 'path') as Array<
+      Node & { points: unknown[] }
+    >;
+
+  it('Escape keeps it, open, and the Selection tool takes over', () => {
+    const h = renderCanvasHarness({ tool: 'pen' });
+    h.click({ x: 0, y: 0 });
+    h.click({ x: 100, y: 0 });
+    h.keyDown('Escape');
+    expect(paths(h)).toHaveLength(1);
+    expect(paths(h)[0]!.points).toHaveLength(2);
+    expect(useEditorStore.getState().activeTool).toBe('selection');
+  });
+
+  it('a double-click finishes it on its last point', () => {
+    const h = renderCanvasHarness({ tool: 'pen' });
+    h.click({ x: 0, y: 0 });
+    h.click({ x: 100, y: 0 });
+    h.doubleClick({ x: 100, y: 100 });
+    expect(paths(h)).toHaveLength(1);
+    expect(paths(h)[0]!.points).toHaveLength(3);
+  });
+});

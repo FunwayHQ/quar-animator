@@ -111,6 +111,11 @@ export class PenTool extends BaseTool {
         ? constrainTo45(last.position, event.worldPosition)
         : { ...event.worldPosition };
 
+    if (this.isDrawing && this.finishesAt(event)) {
+      this.finalizePath(false);
+      return;
+    }
+
     // On a selected path: a click on a segment adds a point, on a point removes it
     if (!this.isDrawing && this.editSelectedPath(event.worldPosition)) return;
 
@@ -270,16 +275,11 @@ export class PenTool extends BaseTool {
     if (!this.isDrawing) return;
 
     switch (event.key) {
+      // Both finish the path, open, and keep it, as in Figma and Illustrator
+      // (P11, Q2); a lone point goes
       case 'Escape':
-        // Cancel path
-        this.cancelPath();
-        break;
-
       case 'Enter':
-        // Finalize path (open)
-        if (this.currentPath.length >= 2) {
-          this.finalizePath(false);
-        }
+        this.finalizePath(false);
         break;
 
       case 'Backspace':
@@ -289,15 +289,26 @@ export class PenTool extends BaseTool {
     }
   }
 
+  /**
+   * Whether this press finishes the path being drawn, open (P11): the second
+   * press of a double-click (the first placed its last point), or a click
+   * away from the path with Ctrl or Cmd held, as in Illustrator.
+   */
+  private finishesAt(event: CanvasPointerEvent): boolean {
+    if ((event.clickCount ?? 1) >= 2) return true;
+    return (event.ctrlKey || event.metaKey) && !this.drawnTargetAt(event.worldPosition);
+  }
+
   /** While a point's handle is dragged out (the button held). */
   isBusy(): boolean {
     return this.isDraggingHandle;
   }
 
-  /** Escape: the path being drawn goes. */
+  /** Escape: the path being drawn is finished, open, and kept (P11, Q2); a lone point goes. */
   cancel(): boolean {
-    if (!this.isDrawing && !this.isDraggingHandle) return false;
-    this.cancelPath();
+    if (this.isDrawing) this.finalizePath(false);
+    else if (this.isDraggingHandle) this.cancelPath();
+    else return false;
     return true;
   }
 

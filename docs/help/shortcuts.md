@@ -53,10 +53,11 @@ you're drawing, goes to the canvas: it works once you've clicked on it.
 | [[Shift]] (hold)                                                          | Selection, moving layers                    | moves them only across, or only up and down           |
 | [[Alt]] (hold), starting to drag                                          | Selection, moving layers                    | moves a copy and leaves the layers where they were    |
 | [[Shift]] (hold)                                                          | Pen                                         | keeps the line to steps of 45°                        |
-| [[Enter]]                                                                 | Pen                                         | finishes the path, open                               |
+| [[Enter]] or [[Esc]]                                                      | Pen                                         | finishes the path, open, and keeps it                 |
+| double-click                                                              | Pen                                         | places the last point and finishes the path           |
+| [[Mod]]+click away from the path                                          | Pen                                         | finishes it                                           |
 | [[Backspace]] or [[Delete]]                                               | Pen                                         | takes away the last point                             |
 | [[Mod+Z]]                                                                 | Pen, while drawing                          | takes away the last point too                         |
-| [[Esc]]                                                                   | Pen                                         | gives up on the path                                  |
 | [[Alt]]+click a point                                                     | Pen                                         | turns it between a corner and a smooth point          |
 | [[Alt]] (hold), dragging out a point                                      | Pen                                         | breaks its handles apart: only the one you drag moves |
 | <kbd class="keys"><kbd>[</kbd></kbd> <kbd class="keys"><kbd>]</kbd></kbd> | Brush                                       | makes the brush smaller or bigger                     |
@@ -82,17 +83,17 @@ More in [Save your work](getting-started.md#saving) and
 
 ## Edit {#edit}
 
-| Keys                            | Does                                                         |
-| ------------------------------- | ------------------------------------------------------------ |
-| [[Mod+Z]]                       | Undo                                                         |
-| [[Mod+Shift+Z]] or [[Mod+Y]]    | Redo                                                         |
-| [[Mod+X]], [[Mod+C]], [[Mod+V]] | Cut, Copy, Paste                                             |
-| [[Mod+D]]                       | Duplicate                                                    |
-| [[Delete]] or [[Backspace]]     | Delete                                                       |
-| [[Mod+A]]                       | Select All (with Direct Selection on a path: all its points) |
-| [[Esc]]                         | select nothing; inside a group, go up one level              |
-| [[Mod+Shift+K]]                 | **Edit › Create Symbol**                                     |
-| [[Esc]], while editing a symbol | back to the page (first giving up a drag or a Pen path)      |
+| Keys                            | Does                                                              |
+| ------------------------------- | ----------------------------------------------------------------- |
+| [[Mod+Z]]                       | Undo                                                              |
+| [[Mod+Shift+Z]] or [[Mod+Y]]    | Redo                                                              |
+| [[Mod+X]], [[Mod+C]], [[Mod+V]] | Cut, Copy, Paste                                                  |
+| [[Mod+D]]                       | Duplicate                                                         |
+| [[Delete]] or [[Backspace]]     | Delete                                                            |
+| [[Mod+A]]                       | Select All (with Direct Selection on a path: all its points)      |
+| [[Esc]]                         | select nothing; inside a group, go up one level                   |
+| [[Mod+Shift+K]]                 | **Edit › Create Symbol**                                          |
+| [[Esc]], while editing a symbol | back to the page (first giving up a drag or finishing a Pen path) |
 
 More in [Undo and redo](getting-started.md#undo),
 [Copy, paste and duplicate](selecting-and-arranging.md#clipboard) and

@@ -22,7 +22,9 @@ reshape any path point by point, and cut, join and combine them.
 5. Finish the path:
    - To close it, click its first point, once it has two points or more. A
      closed path is filled.
-   - To leave it open, press [[Enter]]. An open path has only its stroke.
+   - To leave it open, press [[Enter]] or [[Esc]], or double-click to place
+     its last point and finish there. A click away from the path with
+     [[Mod]] held finishes it too. An open path has only its stroke.
 
 The path is selected, and the editor is back on the Selection tool ([[V]]).
 
@@ -50,9 +52,11 @@ While you draw:
 - Press [[Backspace]] or [[Delete]] to take away the last point. Undo
   ([[Mod+Z]]) does the same while you're drawing, so it never takes back the
   layer before the path.
-- Press [[Esc]] to throw away the path you're drawing.
+- To throw a path away, finish it and press [[Delete]], or undo it
+  ([[Mod+Z]]).
 
-Choosing another tool finishes the path, open, if it has two points or more.
+Choosing another tool finishes the path, open, too. A path needs two points:
+finishing one with a single point leaves nothing.
 
 A new path's stroke is 2 pixels wide, black or near white, whichever stands
 out against what's behind it, and a closed path is filled cornflower blue, as

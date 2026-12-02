@@ -370,7 +370,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
 
 **Pen**
 
-- [ ] **T6.17 — Finishing a path keeps it** [P11] · S · Q2
+- [x] **T6.17 — Finishing a path keeps it** [P11] · S · Q2
   - Escape and Enter finish it; so do double-click and clicking away with Ctrl/Cmd.
 - [ ] **T6.18 — The Pen snaps; Space moves the point being placed** [P12] · S
 - [ ] **T6.19 — The Pen joins onto another open path's end** [P16] · M
@@ -1046,3 +1046,12 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - The T6.11 text test now clears the text it leaves open, which kept later canvas presses from reaching the tools.
   - Shortcuts list and `shortcuts.md`: Brush [ ]. Guide: brush-and-eraser.md.
   - Browser (new project, never saved): with B, ] ×4 took the size from 5 to 9 and the ring's radius was 4.5 at 100%. A mouse stroke painted 9 wide; 0 console errors.
+- 2026-12-02: T6.17. Finishing a path keeps it (P11, Q2 "yes"):
+  - Escape now finishes the Pen's path, open, and keeps it, as Enter does. That covers both `onKeyDown` and `cancel()`, the app's Escape route, so Escape in a symbol finishes the path before it leaves the symbol.
+  - Two presses finish it too (`finishesAt`): the second press of a double-click (the first placed the last point, so no point is placed twice), and a click away from the path with Ctrl or Cmd held, which adds no point.
+  - A path with a single point leaves nothing, as before. Continuing an open path, Escape now keeps the points added. A point's handle being dragged out when Escape comes is kept with the path.
+  - The tool goes back to Selection, as Enter did.
+  - Tests in `PenTool.test.ts`: Escape and Enter keep the path, open, and hand over to Selection; Escape mid handle-drag keeps that point; a double-click finishes with no point twice; a Ctrl- or Cmd-click away finishes with no point added. The continuing test now expects the added points kept; "Escape with one point leaves nothing" is renamed. `Canvas.gestures.test.tsx`, 2: through the app, Escape keeps the path and Selection takes over, and a double-click finishes on its last point. All but the Enter case fail on the old code.
+  - Shortcuts list and shortcuts.md: Enter or Esc finishes and keeps; double-click; Mod+click away; the symbol row says finishing. Guide: paths.md, which now says how to throw a path away: finish it, then Delete or undo.
+  - Tutorial 3's Pen text no longer says Escape throws the path away (version 5).
+  - Browser (new project, never saved): a path finished with Esc and one finished with a double-click were both kept, open, each with its points, and Selection took over; 0 console errors.
