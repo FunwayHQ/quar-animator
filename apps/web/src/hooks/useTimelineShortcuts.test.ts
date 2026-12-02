@@ -5,7 +5,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { useTimelineShortcuts } from './useTimelineShortcuts';
-import { setPointerOverCanvas } from '../services/canvasTool';
+import { setCanvasTool, setPointerOverCanvas } from '../services/canvasTool';
 import { useEditorStore, DEFAULT_FILL, DEFAULT_STROKE } from '../stores/editorStore';
 import { DEFAULT_ONION_SKIN_SETTINGS } from '@quar/core';
 
@@ -101,6 +101,38 @@ describe('useTimelineShortcuts', () => {
 
       expect(callbacks.togglePlay).toHaveBeenCalledTimes(1);
       canvas.remove();
+    });
+
+    it('leaves Space to the canvas’s tool while it draws: no play, the key goes on (D14)', () => {
+      const callbacks = createCallbacks();
+      renderHook(() => useTimelineShortcuts(callbacks));
+      const button = mount(document.createElement('button'));
+      const heard = vi.fn();
+      window.addEventListener('keydown', heard);
+      window.addEventListener('keyup', heard);
+      setPointerOverCanvas(true);
+      setCanvasTool({ isBusy: () => true, undoStep: () => false });
+      try {
+        const down = spaceOn(button, 'keydown');
+        // The tool is done by the release: it still doesn't play
+        setCanvasTool({ isBusy: () => false, undoStep: () => false });
+        const up = spaceOn(button, 'keyup');
+        expect(callbacks.togglePlay).not.toHaveBeenCalled();
+        expect(heard).toHaveBeenCalledTimes(2);
+        // Nor is it the focused button's click
+        expect(down.defaultPrevented).toBe(true);
+        expect(up.defaultPrevented).toBe(true);
+        // Afterwards Space plays again
+        spaceOn(button, 'keydown');
+        spaceOn(button, 'keyup');
+        expect(callbacks.togglePlay).toHaveBeenCalledTimes(1);
+      } finally {
+        setCanvasTool(null);
+        setPointerOverCanvas(false);
+        window.removeEventListener('keydown', heard);
+        window.removeEventListener('keyup', heard);
+        button.remove();
+      }
     });
 
     it('does not play after a Space+drag pan on the canvas', () => {

@@ -155,3 +155,48 @@ describe('a click without a drag draws a shape of the default size (D13)', () =>
     expect(box.width).toBeCloseTo(100, 6);
   });
 });
+
+describe('Space held while drawing moves the shape (D14)', () => {
+  const box = (h: ReturnType<typeof managerHarness>) => {
+    const p = h.manager.getPreviewNode() as unknown as {
+      width: number;
+      height: number;
+      transform: { position: { x: number; y: number } };
+    };
+    return {
+      left: p.transform.position.x - p.width / 2,
+      bottom: p.transform.position.y - p.height / 2,
+      width: p.width,
+      height: p.height,
+    };
+  };
+
+  it('moves the box with the pointer while Space is down, then sizes it again', () => {
+    const h = managerHarness();
+    h.manager.setActiveTool('rectangle');
+    h.press({ x: 0, y: 0 });
+    h.move({ x: 100, y: 50 });
+    h.keyDown(' ', { code: 'Space' });
+    h.move({ x: 130, y: 70 });
+    expect(box(h)).toEqual({ left: 30, bottom: 20, width: 100, height: 50 });
+    // Held down, the key repeats: the move goes on from where it is
+    h.keyDown(' ', { code: 'Space', repeat: true });
+    h.move({ x: 140, y: 70 });
+    expect(box(h)).toMatchObject({ left: 40, width: 100 });
+    h.keyUp(' ', { code: 'Space' });
+    h.move({ x: 160, y: 70 });
+    expect(box(h)).toMatchObject({ left: 40, width: 120, height: 50 });
+    h.release();
+    const [drawn] = h.sceneGraph.getRootNodes() as unknown as { width: number }[];
+    expect(drawn!.width).toBe(120);
+  });
+
+  it('does nothing with Space before a press', () => {
+    const h = managerHarness();
+    h.manager.setActiveTool('ellipse');
+    h.keyDown(' ', { code: 'Space' });
+    h.drag({ x: 0, y: 0 }, { x: 100, y: 100 });
+    const [drawn] = h.sceneGraph.getRootNodes() as unknown as { radiusX: number }[];
+    expect(drawn!.radiusX).toBe(50);
+  });
+});

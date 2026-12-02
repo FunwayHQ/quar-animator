@@ -14,6 +14,10 @@
  * its own (the presentation); the timeline keeps Delete and the arrows for
  * its keyframes and sound clips.
  *
+ * Space goes to the canvas while its tool draws (it moves the shape, D14),
+ * and its release always does, from anywhere but a field (useTimelineShortcuts
+ * keeps a focused button from taking it as a click).
+ *
  * Shift and Alt, down and up, go to the canvas from anywhere, a field too:
  * a drag on the canvas follows them at once (S24, D15), and a press there
  * leaves the focus where it was. The browser keeps them as well (nothing
@@ -24,9 +28,14 @@
 import { useEffect, type RefObject } from 'react';
 import { useEditorStore } from '../stores/editorStore';
 import { ARROWS, canvasTakesKey } from '../components/canvas/canvasKeys';
+import { canvasToolBusy } from '../services/canvasTool';
+import { takesSpace } from './useTimelineShortcuts';
 
 /** Shift or Alt itself, pressed or let go. */
 const isModifier = (event: KeyboardEvent) => event.key === 'Shift' || event.key === 'Alt';
+
+/** Space, but not typed into a field. */
+const isSpace = (event: KeyboardEvent) => event.code === 'Space' && !takesSpace(event.target);
 
 /** Delete and the arrows: the keys that remove or move what's picked. */
 function editsPicked(event: KeyboardEvent): boolean {
@@ -67,6 +76,12 @@ export function useEditShortcuts({ canvasRef, onKeyDown, onKeyUp }: EditShortcut
     const down = (event: KeyboardEvent) => {
       if (event.target === canvasRef.current) return;
       if (isModifier(event)) return onKeyDown(event);
+      if (isSpace(event)) {
+        if (!canvasToolBusy()) return;
+        // Nor does a focused button take it as a click
+        event.preventDefault();
+        return onKeyDown(event);
+      }
       if (!canvasTakesKey(event, useEditorStore.getState().activeTool)) return;
       if (keyStaysThere(event)) return;
       // Nor does the browser bookmark the page, or scroll a list with the arrows
@@ -76,7 +91,7 @@ export function useEditShortcuts({ canvasRef, onKeyDown, onKeyUp }: EditShortcut
     // A run of arrow nudges ends, as one undo step, when the key is let go
     const up = (event: KeyboardEvent) => {
       if (event.target === canvasRef.current) return;
-      if (isModifier(event)) return onKeyUp(event);
+      if (isModifier(event) || isSpace(event)) return onKeyUp(event);
       if (!ARROWS.has(event.key)) return;
       if (keyStaysThere(event)) return;
       onKeyUp(event);

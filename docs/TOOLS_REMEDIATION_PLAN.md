@@ -351,7 +351,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
 
 - [x] **T6.8 — A click without a drag makes a default-size shape** [D13] · S
   - 100×100 (artboards: 1920×1080) at the click.
-- [ ] **T6.9 — Space moves the shape while drawing** [D14] · S
+- [x] **T6.9 — Space moves the shape while drawing** [D14] · S
 - [ ] **T6.10 — Polygon and Star sides with ↑/↓ while drawing** [D16] · S
   - The count is remembered for the next one.
 - [ ] **T6.11 — Colors before drawing** [D12] · M · Q6
@@ -972,3 +972,14 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - D9's "2 px of jitter at 25% draws nothing" is now "is a click, not a tiny shape". Seven older tests in RectangleTool, EllipseTool, PolygonTool and ArtboardTool, which said a click draws nothing, now expect the default-size layer.
   - Guide: shapes.md (click to draw) and artboards.md (a click draws Full HD).
   - Browser (new project, never saved): a Rectangle click drew 100 × 100 with its corner at the click. An Alt-click Ellipse was centred on it. An Artboard click drew 1920 × 1080 from the click, taking in the layers inside it. 0 console errors.
+- 2026-12-02: T6.9. Space held while drawing a shape or artboard moves it with the pointer, its size kept (D14). Let go of Space and dragging sizes it again.
+  - Core: `DragCreateTool` moves the press with the pointer while Space is down (`movingFrom`); a key repeat changes nothing. `isSpaceKey` is exported for the Pen (T6.18).
+  - App: Space has three other jobs (the pan key, play on release over the canvas, a focused button's click), and none of them may act while the canvas's tool is drawing (`canvasToolBusy`). The pan key doesn't arm (`useCanvasNavigation`). `useSpaceToPlay` keeps that press and its release (`toolSpace`), playing nothing, stopping nothing, and preventing the button's click. The canvas's own key handler gives the pan key to the tool then, and its key-up now passes Space on as well. `useEditShortcuts` sends Space to the canvas from elsewhere while the tool draws, and its release always.
+  - Tests:
+    - core `DragCreateTool.test.ts`, 2: the box moved and sized again (a repeat in between); Space before a press does nothing.
+    - app `Canvas.gestures.test.tsx`, 2: drawn moved, with the canvas focused and with the focus elsewhere.
+    - app `useTimelineShortcuts.test.ts`, 1: no play and the key goes on, with neither the press nor the release left to the focused button.
+    - app `useCanvasNavigation.test.tsx`, 1: no pan key, no hand.
+    - All fail on the old code except "Space before a press", which passes there too, as a guard.
+  - Guide: shapes.md, artboards.md and the shortcuts table; the in-app list has the Space row.
+  - Browser (new project, never saved, the focus away from the canvas): an ellipse dragged to 100 × 50, then moved 50 px each way with Space held (the key repeating), then sized to 120 wide. It was drawn at 550–670 by 350–400 and the timeline didn't start; 0 console errors.

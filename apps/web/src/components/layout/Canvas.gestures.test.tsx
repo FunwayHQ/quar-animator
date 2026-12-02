@@ -444,3 +444,27 @@ describe('Alt-drag moves a copy (T6.2)', () => {
     expect(useEditorStore.getState().undoStack).toHaveLength(0);
   });
 });
+
+describe('Space held while drawing moves the shape (T6.9)', () => {
+  const drawn = (h: { sceneGraph: { getRootNodes(): Node[] } }) =>
+    h.sceneGraph.getRootNodes()[0] as Node & { width: number; height: number };
+
+  it.each([
+    ['with the canvas focused', null],
+    ['with the focus elsewhere', 'body'],
+  ] as const)('moves the box and draws it there, %s', (_, elsewhere) => {
+    const h = renderCanvasHarness({ tool: 'rectangle' });
+    const target = elsewhere ? { target: document.body } : {};
+    h.press({ x: 0, y: 0 });
+    h.move({ x: 100, y: 50 });
+    h.keyDown(' ', { code: 'Space', ...target });
+    h.move({ x: 130, y: 70 });
+    h.keyUp(' ', { code: 'Space', ...target });
+    h.release();
+    const rect = drawn(h);
+    expect(rect.width).toBeCloseTo(100, 6);
+    expect(rect.height).toBeCloseTo(50, 6);
+    expect(rect.transform.position.x).toBeCloseTo(80, 6);
+    expect(rect.transform.position.y).toBeCloseTo(45, 6);
+  });
+});

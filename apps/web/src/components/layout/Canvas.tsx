@@ -6,6 +6,7 @@ import { useCanvasTools } from '../../hooks/useCanvasTools';
 import { useToolShortcuts } from '../../hooks/useToolShortcuts';
 import { useEditShortcuts } from '../../hooks/useEditShortcuts';
 import { useEditorStore } from '../../stores/editorStore';
+import { canvasToolBusy } from '../../services/canvasTool';
 import { useToolOverlay, type ToolOverlay } from '../../stores/toolOverlay';
 import { useSceneGraph } from '../../contexts/SceneGraphContext';
 import { SelectionOverlay } from '../canvas/SelectionOverlay';
@@ -408,7 +409,8 @@ export function Canvas({
       e.preventDefault();
       switch (command) {
         case 'pan-key':
-          // Held: see the Space effect
+          // Held: see the Space effect. Mid-drawing it's the tool's (D14)
+          if (canvasToolBusy()) toolKeyDown(e);
           return;
         case 'leave-symbol':
           // Escape gives up the tool's drag or half-drawn path first (C4)
@@ -473,9 +475,7 @@ export function Canvas({
 
   const handleKeyUp = useCallback(
     (e: React.KeyboardEvent | KeyboardEvent) => {
-      if (e.code === 'Space') return;
-
-      // Pass to tool system
+      // Space too: a tool moving its shape with it lets go (D14)
       toolKeyUp(e);
     },
     [toolKeyUp]

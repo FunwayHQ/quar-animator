@@ -11,6 +11,7 @@ import { act, render } from '@testing-library/react';
 import { Camera, SceneGraph, createDefaultTransform } from '@quar/core';
 import type { Node } from '@quar/types';
 import { useEditorStore } from '../../stores/editorStore';
+import { setCanvasTool } from '../../services/canvasTool';
 import { CanvasGesture } from './canvasGesture';
 import { useCanvasNavigation, type CanvasNavigation } from './useCanvasNavigation';
 
@@ -148,6 +149,20 @@ describe('useCanvasNavigation', () => {
     key('keyup');
     expect(navigation.isSpaceHeld()).toBe(false);
     expect(canvas.style.cursor).toBe('crosshair');
+  });
+
+  it('leaves Space to the tool while it draws: no pan key, no hand (D14)', () => {
+    const { canvas } = mount();
+    hover(canvas);
+    setCanvasTool({ isBusy: () => true, undoStep: () => false });
+    try {
+      key('keydown');
+      expect(navigation.isSpaceHeld()).toBe(false);
+      expect(canvas.style.cursor).not.toBe('grab');
+    } finally {
+      key('keyup');
+      setCanvasTool(null);
+    }
   });
 
   it('doesn’t hold Space typed into a field, with modifiers, or with the pointer away', () => {

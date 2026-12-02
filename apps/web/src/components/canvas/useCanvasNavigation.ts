@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, type RefObject } from 'react';
 import type { Camera, SceneGraph } from '@quar/core';
 import { useEditorStore } from '../../stores/editorStore';
-import { pointerOverCanvas, setPointerOverCanvas } from '../../services/canvasTool';
+import { canvasToolBusy, pointerOverCanvas, setPointerOverCanvas } from '../../services/canvasTool';
 import { takesSpace } from '../../hooks/useTimelineShortcuts';
 import type { CanvasGesture, GestureSink } from './canvasGesture';
 import { fitViewToArtwork } from './fitView';
@@ -109,6 +109,8 @@ export function useCanvasNavigation(options: CanvasNavigationOptions): CanvasNav
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || isSpaceHeldRef.current) return;
       if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || takesSpace(e.target)) return;
+      // Mid-drawing, Space is the tool's (it moves the shape, D14), not the pan key
+      if (canvasToolBusy()) return;
       const onCanvas = e.target === canvasRef.current;
       if (!onCanvas && !pointerOverCanvas()) return;
       isSpaceHeldRef.current = true;

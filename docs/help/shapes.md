@@ -36,8 +36,12 @@ While you drag, you can hold:
 - [[Alt]] to draw from the middle: where you started dragging is the shape's
   center.
 
-The shape changes as soon as you press or let go of the key, without moving
-the mouse.
+- [[Space]] to move the shape: it follows the mouse, its size kept, until you
+  let go of [[Space]] and go on sizing it. It doesn't pan the view or play
+  the animation then.
+
+The shape changes as soon as you press or let go of [[Shift]] or [[Alt]],
+without moving the mouse.
 
 Press [[Esc]] before you let go to draw nothing.
 

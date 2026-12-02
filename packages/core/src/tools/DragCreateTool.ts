@@ -8,11 +8,17 @@
  *   press → preview … (each move) → release: drawn if large enough | Escape: nothing
  *
  * A click without a drag draws the layer at its default size (D13), its top
- * left corner at the click, or its middle with Alt.
+ * left corner at the click, or its middle with Alt. Space held mid-drag
+ * moves what's being drawn with the pointer (D14).
  */
 
 import type { CanvasPointerEvent, Node, Vector2 } from '@quar/types';
 import { BaseTool, TOOL_PREVIEW_ID } from './BaseTool';
+import { vec2 } from '../math';
+
+/** Space, held to move what's being drawn. */
+export const isSpaceKey = (event: KeyboardEvent): boolean =>
+  event.code === 'Space' || event.key === ' ';
 
 /**
  * A drag under this many screen pixels either way draws nothing (D9): it's a
@@ -32,6 +38,8 @@ export abstract class DragCreateTool<G> extends BaseTool {
   private previewNode: Node | null = null;
   /** The drag's last pointer event: Shift or Alt redo the preview there (D15). */
   private lastEvent: CanvasPointerEvent | null = null;
+  /** Space held: where the pointer was, the box moving with it (D14). */
+  private movingFrom: Vector2 | null = null;
 
   /** What a drag from `start` to `end` draws, with the event's modifiers (Shift, Alt). */
   protected abstract geometry(start: Vector2, end: Vector2, event: CanvasPointerEvent): G;
@@ -106,6 +114,14 @@ export abstract class DragCreateTool<G> extends BaseTool {
   onPointerMove(event: CanvasPointerEvent): void {
     if (!this.state.isDragging || !this.startPoint) return;
     this.lastEvent = event;
+    if (this.movingFrom) {
+      // Space held: the press moves as far as the pointer, the box with it
+      this.startPoint = vec2.add(
+        this.startPoint,
+        vec2.subtract(event.worldPosition, this.movingFrom)
+      );
+      this.movingFrom = { ...event.worldPosition };
+    }
     const geometry = this.geometry(this.startPoint, event.worldPosition, event);
     this.previewNode = this.fitPreview(this.previewNode, geometry);
   }
@@ -131,11 +147,19 @@ export abstract class DragCreateTool<G> extends BaseTool {
 
   onKeyDown(event: KeyboardEvent): void {
     if (event.key === 'Escape') this.cancel();
+    else if (isSpaceKey(event)) this.startMoving();
     else this.followModifiers(event);
   }
 
   onKeyUp(event: KeyboardEvent): void {
-    this.followModifiers(event);
+    if (isSpaceKey(event)) this.movingFrom = null;
+    else this.followModifiers(event);
+  }
+
+  /** Space down mid-drag: from here the box follows the pointer (a key repeat changes nothing). */
+  private startMoving(): void {
+    if (!this.state.isDragging || this.movingFrom || !this.lastEvent) return;
+    this.movingFrom = { ...this.lastEvent.worldPosition };
   }
 
   /** Shift or Alt down or up mid-drag: the preview follows at once (D15). */
@@ -170,6 +194,7 @@ export abstract class DragCreateTool<G> extends BaseTool {
     this.startPoint = null;
     this.startScreen = null;
     this.lastEvent = null;
+    this.movingFrom = null;
     this.resetState();
   }
 }

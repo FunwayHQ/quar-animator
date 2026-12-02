@@ -5,7 +5,7 @@
 
 import { useEffect, useCallback, useRef } from 'react';
 import { useEditorStore } from '../stores/editorStore';
-import { pointerOverCanvas } from '../services/canvasTool';
+import { canvasToolBusy, pointerOverCanvas } from '../services/canvasTool';
 
 /** Input types Space doesn't type into: there it plays and pauses too. */
 const NON_TEXT_INPUTS = new Set([
@@ -213,7 +213,9 @@ export function useTimelineShortcuts(callbacks: TimelineShortcutCallbacks) {
  * which would otherwise take Space as a click. On the canvas Space is also
  * the pan key (Space+drag), so there it plays on release, unless the pointer
  * went down while it was held. "There" is the canvas focused, or the pointer
- * over it whatever has focus (T2.4).
+ * over it whatever has focus (T2.4). Pressed while the canvas's tool is
+ * drawing, Space is the tool's (it moves the shape, D14): it doesn't play,
+ * then or on its release, and goes on to the canvas.
  */
 function useSpaceToPlay(togglePlay: () => void) {
   const togglePlayRef = useRef(togglePlay);
@@ -221,6 +223,8 @@ function useSpaceToPlay(togglePlay: () => void) {
 
   useEffect(() => {
     let canvasSpace: { pointerWentDown: boolean } | null = null;
+    /** Space went down while the tool drew: it's the tool's until it's let go. */
+    let toolSpace = false;
 
     const isPlayKey = (event: KeyboardEvent) =>
       event.key === ' ' &&
@@ -232,6 +236,12 @@ function useSpaceToPlay(togglePlay: () => void) {
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (!isPlayKey(event)) return;
+      if (toolSpace || (!event.repeat && canvasToolBusy())) {
+        // No click of a focused button either; the key goes on to the canvas
+        toolSpace = true;
+        event.preventDefault();
+        return;
+      }
       const onCanvas = isCanvas(event.target);
       if (onCanvas || pointerOverCanvas()) {
         // Space is the pan key there (T2.4): it plays on release instead. The
@@ -250,6 +260,11 @@ function useSpaceToPlay(togglePlay: () => void) {
 
     const onKeyUp = (event: KeyboardEvent) => {
       if (event.key !== ' ') return;
+      if (toolSpace) {
+        toolSpace = false;
+        event.preventDefault();
+        return;
+      }
       if (canvasSpace) {
         const panned = canvasSpace.pointerWentDown;
         canvasSpace = null;
@@ -274,6 +289,7 @@ function useSpaceToPlay(togglePlay: () => void) {
     // A window switch takes the key's release elsewhere: it plays nothing after
     const onBlur = () => {
       canvasSpace = null;
+      toolSpace = false;
     };
 
     window.addEventListener('keydown', onKeyDown, true);
