@@ -310,7 +310,7 @@ _Every drag gets one owner from press to release: it ends cleanly however the po
 
 - [x] **T4.5 — Eraser misses are cheap** [D26] · S · done in T1.8d (measure only)
 
-- [ ] **T4.6 — Draw on demand** [C24] · M · risk medium
+- [x] **T4.6 — Draw on demand** [C24] · M · risk medium
   - **Approach:** the frame loop draws only when the scene, camera, selection, preview, overlays or playback changed (a dirty flag set by those). Measure idle CPU first; keep it if it saves battery without stutter.
   - **Files:** `Canvas.tsx` (or `useCanvasRenderer` after T5.2)
 
@@ -732,3 +732,32 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - Neither changed a layer.
   - Timed in a throwaway test, removed after. The kept tests are T1.8d's, which check what makes a miss fast (no boolean cut, no new outline) rather than a time, as times under the full suite's load vary several-fold.
 - No code change; guide unchanged.
+- 2026-12-02: T4.6. The canvas draws when something it shows changed, not on every animation frame (C24).
+  - Measured first, as the plan asked. Chisinau diorama (1,284 layers listed), opened and left still: 16.1% of a core on the main thread (13% in scripts) and 72% in the browser's GPU process, drawing the same picture 60 times a second. Ram (a bent picture): 5–6% main thread.
+  - The frame loop still ticks each animation frame (cheap). `components/canvas/drawOnDemand.createDrawScheduler` says whether to draw. The canvas marks it changed on:
+    - every scene event, except those made while a frame is drawn: IK poses its bones inside the frame it draws them in, so passing those on would draw forever;
+    - every store change;
+    - a camera change, a resize, a new pixel ratio, a restored WebGL context;
+    - a new preview (Canvas state, not the store);
+    - pointer, wheel and key events: tools draw things they hold without saying so, such as the Point Magnet's working offsets.
+  - Not every Canvas render: Canvas bumps state on each `nodeChanged`, IK's in-frame ones included, which would loop the same way.
+  - Fonts arriving count: `FontManager.generation`, compared each tick.
+  - A frame that can't show everything yet asks for the next: the renderer's new `takeIncomplete()` is set by a picture still loading (`getTexture`) and by any video layer drawn, as its picture changes as it plays or decodes. So a scene with a video draws every frame, as before. A frame that fails is tried again on the next, as before.
+  - A backstop draws at least once a second, so anything that changes the picture without saying so shows within a second rather than at the next input.
+  - The web tests' mock WebGL context lacked `uniform1i`, textures and framebuffers, so every canvas frame in a web test failed (and was retried). It now has what core's mock has, and frames draw in the tests.
+- Tests:
+  - `drawOnDemand.test.ts` (5): first frame drawn, none after; one draw however many changes; drawing on while a frame asks; a font arriving; the backstop.
+  - `Canvas.drawOnDemand.test.tsx` (7), six failing on the old loop:
+    - a still scene isn't drawn over 20 frames (20 before);
+    - a scene edit, a camera change and a selection each draw once (10 before);
+    - a hover draws, then rests;
+    - a scene with an IK chain isn't drawn every frame, though IK poses its bones in each frame drawn;
+    - a picture still loading keeps it drawing (passes on both).
+  - `ShapeRenderer.video.test.ts`: a video layer asks for the next frame, and the flag is taken once.
+- Browser:
+  - Chisinau diorama, still, after: 4.9% main thread (0.4% scripts) and 12% GPU process, from 16.1% and 72%.
+  - It pans with the wheel, zooms to 125%, shows a selection's box, and plays: 4 s 2 frames in about 4 s, cars and people moving, the box following its person.
+  - A new project: a rectangle's preview shows mid-draw (the size dragged), a move held mid-way shows it moved, text shows, and undo and redo redraw.
+  - A brush stroke's preview mid-stroke was byte-identical at 150 ms and 1,450 ms (after a backstop draw): it trails the pointer by its smoothing, not a stale frame.
+  - The diorama and Ram were only opened, viewed and played (their saved dates unchanged). The test project was deleted.
+- Guide: no change.

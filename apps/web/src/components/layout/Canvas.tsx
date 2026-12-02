@@ -14,6 +14,7 @@ import {
   inTimelineScope,
   findSvgMarkup,
   getSelectionFrame,
+  getFontManager,
 } from '@quar/core';
 import { scopedTimeline } from '@quar/animation';
 import type { SceneGraph, SceneGraphEvent } from '@quar/core';
@@ -66,6 +67,7 @@ import { createCanvasVideoFrames, selectionShowsNothing } from '../canvas/canvas
 import { poseScene } from '../../stores/scenePosing';
 import { fitViewToArtwork } from '../canvas/fitView';
 import { deleteKeyTarget } from '../canvas/deleteKeyTarget';
+import { createDrawScheduler } from '../canvas/drawOnDemand';
 import { flipSelected } from '../canvas/flipSelected';
 import {
   MENU_PASTE_EVENT,
@@ -210,6 +212,12 @@ export function Canvas({
   // The timeline in view on its own, for the ghosts (other artboards aren't at these frames)
   const ghostTimelineRef = useRef<{ inputs: unknown[]; timeline: Timeline } | null>(null);
   const animationFrameRef = useRef<number>(0);
+  // Frames are drawn when something shown changed, not every frame (T4.6)
+  const drawSchedulerRef = useRef(
+    createDrawScheduler({ generation: () => getFontManager().generation })
+  );
+  // While a frame is drawn: the changes it makes (IK posing its bones) are its own
+  const drawingRef = useRef(false);
 
   // Selection infrastructure (initialized immediately, doesn't depend on WebGL)
   const selectionManagerRef = useRef<SelectionManager>(new SelectionManager());
@@ -302,6 +310,7 @@ export function Canvas({
   useEffect(() => {
     const changed = () => {
       sceneVersionRef.current++;
+      if (!drawingRef.current) drawSchedulerRef.current.invalidate();
     };
     const off = (
       ['nodeAdded', 'nodeRemoved', 'nodeChanged', 'nodeMoved', 'graphReplaced'] as const
@@ -428,6 +437,9 @@ export function Canvas({
   // Keep preview node in a ref for the render loop (avoids stale closure)
   const previewNodeRef = useRef(previewNode);
   previewNodeRef.current = previewNode;
+  // Drawn on the next frame: a new preview, or any change to the editor's state
+  useEffect(() => drawSchedulerRef.current.invalidate(), [previewNode]);
+  useEffect(() => useEditorStore.subscribe(() => drawSchedulerRef.current.invalidate()), []);
   // Its cached shape goes when it ends
   usePreviewRelease(previewNode?.id ?? null, shapeRendererRef);
 
@@ -716,7 +728,10 @@ export function Canvas({
       onionSkinRendererRef.current = onionSkinRenderer;
 
       // Listen to camera changes
+      const scheduler = drawSchedulerRef.current;
+      const invalidate = () => scheduler.invalidate();
       const unsubscribe = camera.on('change', () => {
+        invalidate();
         setZoomPercent(Math.round(camera.zoom * 100));
         setCameraVersion((v) => v + 1);
       });
@@ -734,6 +749,7 @@ export function Canvas({
             renderer.setViewport(width, height);
             camera.setViewport(width, height);
             setViewportSize({ width, height });
+            invalidate();
           }
         }
       });
@@ -743,7 +759,16 @@ export function Canvas({
       // for it, so the drawing stays sharp (C20)
       const stopWatchingRatio = watchPixelRatio(() => {
         if (lastWidth > 0 && lastHeight > 0) renderer.setViewport(lastWidth, lastHeight);
+        invalidate();
       });
+      // A press, a move or a key: tools draw what they hold (the Point
+      // Magnet's working offsets, a weight-paint brush) without saying so
+      const inputEvents = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel'];
+      for (const type of inputEvents) {
+        container.addEventListener(type, invalidate, { capture: true, passive: true });
+      }
+      window.addEventListener('keydown', invalidate, true);
+      window.addEventListener('keyup', invalidate, true);
 
       // Start render loop
       const drawFrame = () => {
@@ -1007,19 +1032,28 @@ export function Canvas({
         }
       };
 
-      // The next frame is asked for whatever this one does: a frame that
-      // fails (a damaged file's node) is reported once, and drawing goes on
+      // The next frame is asked for whatever this one does, and drawn when
+      // something it shows changed (T4.6): a frame that fails (a damaged
+      // file's node) is reported once, and tried again on the next
       let lastFailure = '';
-      const render = () => {
+      const render = (now: number) => {
         animationFrameRef.current = requestAnimationFrame(render);
+        if (!scheduler.shouldDraw(now)) return;
+        let failed = false;
+        drawingRef.current = true;
         try {
           drawFrame();
           lastFailure = '';
         } catch (error) {
+          failed = true;
           const said = error instanceof Error ? error.message : String(error);
           if (said !== lastFailure) console.error('A canvas frame failed to draw:', error);
           lastFailure = said;
+        } finally {
+          drawingRef.current = false;
         }
+        // A picture still loading or a video: the next frame shows more
+        scheduler.drew(now, shapeRenderer.takeIncomplete() || failed);
       };
 
       animationFrameRef.current = requestAnimationFrame(render);
@@ -1045,6 +1079,7 @@ export function Canvas({
           if (lastWidth > 0 && lastHeight > 0) {
             renderer.setViewport(lastWidth, lastHeight);
           }
+          invalidate();
           setCanvasProblem(null);
         } catch (error) {
           console.error('Failed to restore WebGL:', error);
@@ -1064,6 +1099,9 @@ export function Canvas({
 
         cancelAnimationFrame(animationFrameRef.current);
         clearTimeout(lostTimer);
+        for (const type of inputEvents) container.removeEventListener(type, invalidate, true);
+        window.removeEventListener('keydown', invalidate, true);
+        window.removeEventListener('keyup', invalidate, true);
         resizeObserver.disconnect();
         stopWatchingRatio();
         unsubscribe();

@@ -28,6 +28,9 @@ function createMockWebGL2Context() {
   const mockBuffer = {} as WebGLBuffer;
   const mockVAO = {} as WebGLVertexArrayObject;
   const mockUniformLocation = {} as WebGLUniformLocation;
+  // Textures and framebuffers get handles of their own (as in core's mock)
+  let textureId = 0;
+  let framebufferId = 0;
 
   return {
     // Constants
@@ -51,6 +54,25 @@ function createMockWebGL2Context() {
     UNSIGNED_SHORT: 5123,
     LINES: 1,
     TRIANGLES: 4,
+    UNSIGNED_INT: 5125,
+    TRIANGLE_STRIP: 5,
+    TRIANGLE_FAN: 6,
+    // Texture / framebuffer constants
+    TEXTURE_2D: 3553,
+    TEXTURE0: 33984,
+    RGBA: 6408,
+    RGBA8: 32856,
+    UNSIGNED_BYTE: 5121,
+    TEXTURE_MIN_FILTER: 10241,
+    TEXTURE_MAG_FILTER: 10240,
+    TEXTURE_WRAP_S: 10242,
+    TEXTURE_WRAP_T: 10243,
+    LINEAR: 9729,
+    CLAMP_TO_EDGE: 33071,
+    FRAMEBUFFER: 36160,
+    COLOR_ATTACHMENT0: 36064,
+    FRAMEBUFFER_COMPLETE: 36053,
+    UNPACK_PREMULTIPLY_ALPHA_WEBGL: 37441,
 
     // State management
     enable: vi.fn(),
@@ -61,6 +83,9 @@ function createMockWebGL2Context() {
     clearColor: vi.fn(),
     clear: vi.fn(),
     viewport: vi.fn(),
+    isEnabled: vi.fn().mockReturnValue(false),
+    getParameter: vi.fn().mockReturnValue(null),
+    scissor: vi.fn(),
 
     // Shader operations
     createShader: vi.fn().mockReturnValue(mockShader),
@@ -99,9 +124,11 @@ function createMockWebGL2Context() {
     vertexAttribPointer: vi.fn(),
 
     // Uniform operations
+    uniform1i: vi.fn(),
     uniform1f: vi.fn(),
     uniform2fv: vi.fn(),
     uniform2f: vi.fn(),
+    uniform3f: vi.fn(),
     uniform3fv: vi.fn(),
     uniform4fv: vi.fn(),
     uniformMatrix3fv: vi.fn(),
@@ -110,6 +137,27 @@ function createMockWebGL2Context() {
     // Draw operations
     drawArrays: vi.fn(),
     drawElements: vi.fn(),
+    lineWidth: vi.fn(),
+
+    // Textures and framebuffers: what the canvas draws a frame with (a frame
+    // that can't, as before, failed every time in the tests)
+    createTexture: vi.fn(() => ({ __isTexture: true, id: ++textureId }) as unknown as WebGLTexture),
+    bindTexture: vi.fn(),
+    activeTexture: vi.fn(),
+    texImage2D: vi.fn(),
+    texSubImage2D: vi.fn(),
+    pixelStorei: vi.fn(),
+    texParameteri: vi.fn(),
+    deleteTexture: vi.fn(),
+    createFramebuffer: vi.fn(
+      () => ({ __isFramebuffer: true, id: ++framebufferId }) as unknown as WebGLFramebuffer
+    ),
+    bindFramebuffer: vi.fn(),
+    framebufferTexture2D: vi.fn(),
+    checkFramebufferStatus: vi.fn(() => 36053), // FRAMEBUFFER_COMPLETE
+    deleteFramebuffer: vi.fn(),
+    drawingBufferWidth: 100,
+    drawingBufferHeight: 100,
 
     // Canvas reference (will be set per-canvas)
     canvas: null as HTMLCanvasElement | null,

@@ -781,6 +781,8 @@ export class ShapeRenderer {
   /** Opacity masks of images that were bound, by src */
   private alphaMasks = new Map<string, AlphaMask | null>();
   private pendingImages: Map<string, Promise<HTMLImageElement>> = new Map();
+  /** A frame drew something not ready yet (a picture loading, a video): see takeIncomplete */
+  private incomplete = false;
   /** When each image that failed to load last failed (it's tried again after a pause) */
   private failedImages = new Map<string, number>();
   /** Set by dispose(): images that finish loading afterwards make no textures. */
@@ -1671,8 +1673,11 @@ export class ShapeRenderer {
     if (cached) return cached;
     if (!isDocumentImage(src)) return null;
 
-    // Already loading?
-    if (this.pendingImages.has(src)) return null;
+    // Already loading? The frame shows it once it's here
+    if (this.pendingImages.has(src)) {
+      this.incomplete = true;
+      return null;
+    }
 
     // Failed lately: not tried again on every frame
     const failedAt = this.failedImages.get(src);
@@ -1680,6 +1685,7 @@ export class ShapeRenderer {
     this.failedImages.delete(src);
 
     // Start async load
+    this.incomplete = true;
     const promise = new Promise<HTMLImageElement>((resolve, reject) => {
       const img = new Image();
       img.crossOrigin = 'anonymous';
@@ -1858,6 +1864,18 @@ export class ShapeRenderer {
   // Video Textures
   // --------------------------------------------------------------------------
 
+  /**
+   * Whether a frame drawn since last asked couldn't show everything yet — a
+   * picture still loading, a video layer (its picture changes as it plays or
+   * is decoded) — and forget it. A canvas that draws on demand draws the next
+   * frame too (T4.6).
+   */
+  takeIncomplete(): boolean {
+    const was = this.incomplete;
+    this.incomplete = false;
+    return was;
+  }
+
   /** Where video layers' pictures come from (null: they draw nothing). */
   setVideoFrames(provider: VideoFrameProvider | null): void {
     this.videoFrames = provider;
@@ -1872,6 +1890,8 @@ export class ShapeRenderer {
    * closed meanwhile): it's tried again on the next frame.
    */
   private videoTexture(node: VideoNode): WebGLTexture | null {
+    // Its picture changes as it plays or is decoded, unasked: drawn again next frame
+    this.incomplete = true;
     let frame: VideoFrameImage | null;
     try {
       frame = this.videoFrames?.(node) ?? null;

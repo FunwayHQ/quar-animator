@@ -88,6 +88,21 @@ describe('ShapeRenderer - video layers', () => {
     expect(quadsDrawn()).toBe(0);
   });
 
+  it('asks a canvas drawing on demand for the next frame while a video layer is drawn (T4.6)', () => {
+    sceneGraph.addNode(createVideoNode('v'));
+    frames.set('v', { source: picture(), key: 'f0' });
+    render();
+    // Its picture changes as it plays or is decoded, without the scene changing
+    expect(shapeRenderer.takeIncomplete()).toBe(true);
+    // Asked once: forgotten until the next frame drawn
+    expect(shapeRenderer.takeIncomplete()).toBe(false);
+
+    // Without it, a frame is whole
+    sceneGraph.removeNode('v');
+    render();
+    expect(shapeRenderer.takeIncomplete()).toBe(false);
+  });
+
   it('draws nothing without a provider', () => {
     shapeRenderer.setVideoFrames(null);
     sceneGraph.addNode(createVideoNode('v'));
