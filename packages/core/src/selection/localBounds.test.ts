@@ -203,13 +203,18 @@ describe('a layer’s own box is the box of what’s drawn', () => {
 });
 
 describe('the tools hit what’s drawn', () => {
-  /** Just under a rounded pentagon's top vertex: inside its corners' box, above what's drawn. */
+  /**
+   * Just under a rounded pentagon's top vertex: inside its corners' box,
+   * 2.7 above what's drawn. Zoomed in 4×, since a click a few screen
+   * pixels off a shape's drawing still hits it (T7.1).
+   */
   const aboveRoundedTop = { x: 0, y: 48 };
 
   it('a click above a rounded polygon’s drawn top picks nothing (Selection)', () => {
     const h = managerHarness();
     h.sceneGraph.addNode(polygon({ cornerRadius: 20 }));
     h.manager.setActiveTool('selection');
+    h.view(4);
     h.click(aboveRoundedTop);
     expect([...h.selected]).toEqual([]);
     h.click({ x: 0, y: 30 });
@@ -220,6 +225,7 @@ describe('the tools hit what’s drawn', () => {
     const h = managerHarness();
     h.sceneGraph.addNode(polygon({ cornerRadius: 20 }));
     h.manager.setActiveTool('direct-selection');
+    h.view(4);
     h.click(aboveRoundedTop);
     expect([...h.selected]).toEqual([]);
     h.click({ x: 0, y: 30 });

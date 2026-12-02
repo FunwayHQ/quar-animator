@@ -23,6 +23,8 @@ import type {
 } from '../path/PathHitTester';
 import { isEffectivelyLocked } from '../SceneGraph';
 import { getNodeLocalBounds, transformBoundsToWorld } from '../selection/localBounds';
+import { clipsAllowPoint, drawnHitAt, hitRole } from '../selection/layerHit';
+import { drawnShapeOf, shapeReach } from '../selection/shapeHit';
 import {
   type DirectGesture,
   MarqueeGesture,
@@ -36,6 +38,9 @@ import { PullHandlesGesture } from './direct/PullHandlesGesture';
 import { editablePoints, isOutlineShape, outlinePath, withPoints } from '../path/vertexSource';
 
 /** The layers Direct Selection picks from the canvas: those with points to edit, or to be. */
+/** The grace round a shape's drawing a click still picks it in, in screen pixels (T7.1). */
+const HIT_GRACE_PX = 5;
+
 const DIRECT_HIT_TYPES = new Set<Node['type']>([
   'rectangle',
   'ellipse',
@@ -840,20 +845,42 @@ export class DirectSelectionTool extends BaseTool {
   private hitTestNode(worldPos: Vector2): Node | null {
     let hitNode: Node | null = null;
     const hitTolerance = this.screenPx(8);
+    const sg = this.context.sceneGraph;
+    const entered = this.context.getEnteredGroupId?.() ?? null;
+    const grace = this.screenPx(HIT_GRACE_PX);
 
-    this.context.sceneGraph.traverseVisible((node: Node) => {
-      if (node.type === 'group') return; // Skip groups — hit children, resolve up
+    sg.traverseVisible((node: Node) => {
+      // Groups are hit through their layers, a closed boolean group where its result is
+      if (node.type === 'group' && !node.booleanOp) return;
       if (this.isLockedInScene(node)) return; // clicks pass through locked layers
+      // Where it's drawn, as the Selection tool hits it (T7.1)
+      const role = hitRole(sg, node, entered);
+      if (role === 'skip' || !clipsAllowPoint(sg, node, worldPos)) return;
+      if (node.type === 'group') {
+        if (drawnHitAt(sg, node, worldPos, grace, role)) hitNode = node;
+        return;
+      }
 
       const localBounds = DIRECT_HIT_TYPES.has(node.type) ? getNodeLocalBounds(node) : null;
       if (!localBounds) return;
 
-      const worldBounds = transformBoundsToWorld(
-        localBounds,
-        this.context.sceneGraph.getWorldTransform(node.id)
-      );
+      const world = sg.getWorldTransform(node.id);
+      const worldBounds = transformBoundsToWorld(localBounds, world);
+
+      const shape = drawnShapeOf(node);
+      if (shape) {
+        const margin = shapeReach(shape, world, grace);
+        if (
+          rect.contains(rect.expand(worldBounds, margin), worldPos) &&
+          drawnHitAt(sg, node, worldPos, grace, role)
+        ) {
+          hitNode = node;
+        }
+        return;
+      }
 
       let testBounds = worldBounds;
+      // A bound path keeps its box, a little wider to catch a thin one
       if (node.type === 'path') {
         testBounds = {
           x: worldBounds.x - hitTolerance,

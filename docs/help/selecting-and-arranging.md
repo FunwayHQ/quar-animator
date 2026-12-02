@@ -32,6 +32,17 @@ select, and that layer's row lights up in the Layers panel. Then:
   selection, even where another layer lies over it (a bone over the shape
   bound to it, say).
 
+A click goes by what's drawn, not by a layer's box. A shape is picked inside
+its fill or on its stroke, and a few pixels off its edge still count, so a
+thin line is easy to catch. The empty corners of a turned shape's box, the
+inside of an arc or a frame with no fill, and a ring's hole all reach what's
+below. Where a mask hides part of a layer, or an artboard that clips its
+contents cuts it off, that part isn't picked either. A shape with no fill
+and no stroke is picked anywhere inside it, so you can still find it. Text,
+pictures and symbols are picked anywhere in their box. The selection box
+goes by what's drawn too: it has to touch a shape's fill or stroke, not just
+its box.
+
 You can also select in the Layers panel: click a layer's row, [[Mod]]+click to
 add or remove one, and [[Shift]]+click to select every row from the last one you
 clicked to this one. Pointing at a row outlines its layer on the canvas, so you

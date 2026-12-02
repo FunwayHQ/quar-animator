@@ -396,7 +396,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
 
 ## <a id="t7"></a>T7 — Larger features
 
-- [ ] **T7.1 — Clicks hit the shape, not its box** [S16] · L
+- [x] **T7.1 — Clicks hit the shape, not its box** [S16] · L
   - Fill test through the tessellation the renderer already has; stroke reach for lines and open paths; the box only as a fast reject. Marquee "touch" by shape.
 - [ ] **T7.2 — Touch and stylus** [C17, D20] · L
   - On T2.3's Pointer Events: `touch-action: none`, two-finger pan and pinch, Pencil drawing with pressure and coalesced events. Opening the editor to tablets (today the DesktopOnlyGate stops touch-only screens under 1024 px) is the owner's call when this lands.
@@ -1144,3 +1144,23 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
     - With a menu open, the first Escape closed only the menu and kept the selection; a second cleared the selection.
     - A first try without the closers marking the key had cleared the selection, which is why they mark it now.
     - 0 console errors.
+- 2026-12-02: T7.1. Clicks hit the shape, not its box (S16):
+  - `selection/shapeHit.ts`:
+    - A shape (rectangle, ellipse, polygon or star, path, brush stroke) is hit inside its fill by its fill rule, and within its widest stroke's reach of its outline (half the width when centered, the whole width inside or outside), plus a 5-screen-pixel grace.
+    - A fill counts only when it's drawn: visible, not 'none', opacity above 0. An unfilled frame is hit on its stroke. A shape with no paint at all is hit inside it, so it can still be picked on the canvas. Open paths draw no fill, so they're hit along their line.
+    - Outlines are tessellated in the shape's own units with the renderer's builders (`createRectanglePath`, `applyCornerRadius`, `tessellatePathToVertices`…), at a thousandth of the shape's size. They're kept per node until their geometry fields change by reference, as the Eraser keeps its outlines, and a point is tested in local space.
+    - Deviation: the plan said "through the tessellation the renderer already has". That lives on the GPU side, out of the tools' reach, so this uses the same builders instead.
+  - `selection/layerHit.ts`, what a layer's scene does:
+    - `hitRole`: a closed boolean group's layers and a closed group's mask aren't hit; open (entered, or around the one entered) they're hit by their area.
+    - A closed boolean group is hit where its result is: its layers' insides combined by union, subtract, intersect or exclude, near their lines within its own stroke's reach.
+    - `clipsAllowPoint` / `clipsAllowRect`: a mask's content is hit only inside the mask, and an artboard's content (when the artboard clips) only inside its frame; the marquee is cut to the frame.
+  - The Selection tool (click, hover outline, right-click's `selectionAt`, marquee) and Direct Selection's layer pick all go by it. The box remains as the quick reject, widened by the stroke's reach.
+  - Text, pictures, video, symbols and IK and Vitruvian icons keep their box. Bound meshes keep their posed box, and `drawnShapeOf` isn't a type guard, since a bound path is still a path.
+  - The marquee touches a shape when its line (with the stroke's reach and 1 px) crosses or lies in the box, or the box lies in its fill.
+  - Tests:
+    - `tools/SelectionTool.shapeHit.test.ts` (17): turned square's corner, diagonal line with grace, zoomed-in grace, open arc, wide stroke, unfilled frame, hidden fill, no paint, ring hole by fill rule, mask, boolean subtract, clipping artboard, hover and right-click, three marquee cases, Direct Selection. 14 fail on the old code; the wide-stroke and no-paint tests are guards.
+    - `selection/shapeHit.test.ts` (7): paint, outline cache, world grace, box in the fill or a hole, unfilled frame, intersect, exclude and union groups, the artboard cut.
+    - Three older tests updated: the rounded-polygon clicks zoom in 4×, since a point 2.7 units off the drawing is now within the grace at 1×; a Direct Selection click lands on its diagonal line rather than 14 units off it.
+  - Guide: selecting-and-arranging.md, a paragraph on what a click and the selection box go by.
+  - Browser, a fresh project: a rectangle under a diagonal Pen line. A click off the line in its box picked the rectangle; on the line and 3 px off it, the line. A marquee over the line's box corner selected only the rectangle, and the hover outline followed. 0 console errors.
+  - Left as follow-ups: symbol instances still go by their box (their artwork would need its own scene); a bound mesh is hit by its posed box.

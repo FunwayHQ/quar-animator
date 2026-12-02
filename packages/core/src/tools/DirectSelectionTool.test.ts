@@ -2427,8 +2427,9 @@ describe('DirectSelectionTool', () => {
     it('a click without dragging still selects the layer under it', () => {
       const path = createTestPath(context, [createPoint(0, 0), createPoint(100, 100)], true);
 
-      tool.onPointerDown(createMockPointerEvent({ worldPosition: { x: 60, y: 40 }, button: 0 }));
-      tool.onPointerUp(createMockPointerEvent({ worldPosition: { x: 60, y: 40 } }));
+      // On its line, between its points (in its box but off the line misses: T7.1)
+      tool.onPointerDown(createMockPointerEvent({ worldPosition: { x: 52, y: 50 }, button: 0 }));
+      tool.onPointerUp(createMockPointerEvent({ worldPosition: { x: 52, y: 50 } }));
 
       expect(context.getSelectedIds().has(path.id)).toBe(true);
     });

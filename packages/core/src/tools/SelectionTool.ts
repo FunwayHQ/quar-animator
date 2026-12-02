@@ -11,6 +11,15 @@ import { TransformHandles } from '../selection/TransformHandles';
 import { getSymbolBounds } from '../symbols/symbolResolver';
 import { isEffectivelyLocked } from '../SceneGraph';
 import { getNodeLocalBounds, pointInImage, transformBoundsToWorld } from '../selection/localBounds';
+import {
+  clipsAllowPoint,
+  clipsAllowRect,
+  drawnHitAt,
+  drawnTouchesRect,
+  hitRole,
+  type HitRole,
+} from '../selection/layerHit';
+import { drawnShapeOf, shapeReach } from '../selection/shapeHit';
 import { getSelectionFrame, type SelectionFrame } from '../selection/selectionFrame';
 import {
   calculateSmartGuideSnap,
@@ -58,6 +67,11 @@ function smartGuidesEqual(a: SmartGuide[], b: SmartGuide[]): boolean {
 // ============================================================================
 // Types
 // ============================================================================
+
+/** The grace round a shape's drawing a click still hits it in, in screen pixels (T7.1). */
+const HIT_GRACE_PX = 5;
+/** The marquee's: it touches a shape where it's drawn, give or take a pixel. */
+const MARQUEE_GRACE_PX = 1;
 
 type SelectionMode = 'idle' | 'selecting' | 'moving' | 'marquee' | 'resizing' | 'rotating';
 
@@ -532,16 +546,21 @@ export class SelectionTool extends BaseTool {
    */
   hitTest(worldPoint: Vector2): Node | null {
     let hitNode: Node | null = null;
+    const sg = this.context.sceneGraph;
+    const entered = this.context.getEnteredGroupId?.() ?? null;
 
-    // Traverse in reverse order (top to bottom in render order)
-    this.context.sceneGraph.traverseVisible((node) => {
+    // In render order: the last hit is the topmost
+    sg.traverseVisible((node) => {
       // Artboard backgrounds should not intercept clicks on their contents.
       // The frame itself is hit-tested separately at its top-left corner.
       // Clicks pass through locked layers, and what's in a locked group (F053)
-      if (node.type === 'artboard' || isEffectivelyLocked(this.context.sceneGraph, node)) return;
+      if (node.type === 'artboard' || isEffectivelyLocked(sg, node)) return;
       // Nor can hidden bones be picked off the canvas
       if (this.context.isHiddenOnCanvas?.(node.id)) return;
-      if (this.isPointInNode(worldPoint, node)) {
+      // Hit where it's drawn (T7.1): not a closed boolean group's layers or a mask
+      const role = hitRole(sg, node, entered);
+      if (role === 'skip') return;
+      if (this.isPointInNode(worldPoint, node, role) && clipsAllowPoint(sg, node, worldPoint)) {
         hitNode = node;
       }
     });
@@ -573,11 +592,16 @@ export class SelectionTool extends BaseTool {
    */
   selectionAt(worldPoint: Vector2): boolean {
     const sg = this.context.sceneGraph;
+    const entered = this.context.getEnteredGroupId?.() ?? null;
     for (const id of this.context.getSelectedIds()) {
       const node = sg.getNode(id);
       if (!node || node.type === 'artboard' || !node.visible) continue;
       if (this.context.isHiddenOnCanvas?.(id)) continue;
-      if (this.isPointInNode(worldPoint, node)) return true;
+      const role = hitRole(sg, node, entered);
+      if (role === 'skip') continue;
+      if (this.isPointInNode(worldPoint, node, role) && clipsAllowPoint(sg, node, worldPoint)) {
+        return true;
+      }
     }
     return false;
   }
@@ -654,7 +678,12 @@ export class SelectionTool extends BaseTool {
     return [...ids].every((id) => this.context.sceneGraph.getNode(id)?.type === 'bone');
   }
 
-  private isPointInNode(point: Vector2, node: Node): boolean {
+  /**
+   * Whether a point hits a layer where it's drawn (T7.1): a shape inside its
+   * fill and along its strokes, a closed boolean group where its result is
+   * (`layerHit`); text, pictures, symbols and bound meshes by their box.
+   */
+  private isPointInNode(point: Vector2, node: Node, role: HitRole = 'paint'): boolean {
     if (node.type === 'bone') {
       // Near the bone itself: a diagonal bone's bounding box takes clicks far from it
       const inverse = mat3.invert(this.context.sceneGraph.getWorldTransform(node.id));
@@ -671,10 +700,25 @@ export class SelectionTool extends BaseTool {
       return inverse !== null && pointInImage(node, mat3.transformPoint(inverse, point));
     }
 
+    const sg = this.context.sceneGraph;
+    const grace = this.screenPx(HIT_GRACE_PX);
+    if (node.type === 'group' && node.booleanOp) {
+      return drawnHitAt(sg, node, point, grace, role) === true;
+    }
+
     const bounds = this.getNodeBounds(node);
     if (!bounds) return false;
 
-    // For paths, expand the bounds by a hit tolerance to make thin paths easier to select
+    // A layer the canvas draws bent (a bound mesh) keeps its posed box
+    const shape = this.context.posedBounds?.(node.id) ? null : drawnShapeOf(node);
+    if (shape) {
+      // Its box (with its strokes' reach) first: most layers are nowhere near
+      const margin = shapeReach(shape, sg.getWorldTransform(node.id), grace);
+      if (!rect.contains(rect.expand(bounds, margin), point)) return false;
+      return drawnHitAt(sg, node, point, grace, role) === true;
+    }
+
+    // A bound path keeps its (posed) box, a little wider to catch a thin one
     if (node.type === 'path') {
       const hitTolerance = this.screenPx(8);
       const expandedBounds = {
@@ -732,15 +776,42 @@ export class SelectionTool extends BaseTool {
     const hitTolerance = this.screenPx(8);
     const scopedIds = new Set<string>();
     const scopedNodes: Node[] = [];
+    const sg = this.context.sceneGraph;
+    const entered = this.context.getEnteredGroupId?.() ?? null;
+    const add = (node: Node) => {
+      const scoped = this.resolveHitToScope(node);
+      if (scoped && !scopedIds.has(scoped.id)) {
+        scopedIds.add(scoped.id);
+        scopedNodes.push(scoped);
+      }
+    };
 
-    this.context.sceneGraph.traverseVisible((node) => {
+    sg.traverseVisible((node) => {
       // The box ignores frames, locked layers and what's in a locked group
-      if (node.type === 'artboard' || isEffectivelyLocked(this.context.sceneGraph, node)) return;
+      if (node.type === 'artboard' || isEffectivelyLocked(sg, node)) return;
       if (this.context.isHiddenOnCanvas?.(node.id)) return;
+      // What it touches where it's drawn (T7.1), inside its masks and frames
+      const role = hitRole(sg, node, entered);
+      if (role === 'skip') return;
+      const reaching = clipsAllowRect(sg, node, selectionRect);
+      if (!reaching) return;
+      const grace = this.screenPx(MARQUEE_GRACE_PX);
+      if (node.type === 'group' && node.booleanOp) {
+        if (drawnTouchesRect(sg, node, reaching, grace, role)) add(node);
+        return;
+      }
       let bounds = this.getNodeBounds(node);
       if (!bounds) return;
+      const shape = this.context.posedBounds?.(node.id) ? null : drawnShapeOf(node);
+      if (shape) {
+        const margin = shapeReach(shape, sg.getWorldTransform(node.id), grace);
+        if (rect.intersects(reaching, rect.expand(bounds, margin))) {
+          if (drawnTouchesRect(sg, node, reaching, grace, role)) add(node);
+        }
+        return;
+      }
 
-      // For paths, expand bounds to make thin paths easier to marquee select
+      // A bound path keeps its (posed) box, a little wider to catch a thin one
       if (node.type === 'path') {
         bounds = {
           x: bounds.x - hitTolerance,
@@ -750,13 +821,7 @@ export class SelectionTool extends BaseTool {
         };
       }
 
-      if (rect.intersects(selectionRect, bounds)) {
-        const scoped = this.resolveHitToScope(node);
-        if (scoped && !scopedIds.has(scoped.id)) {
-          scopedIds.add(scoped.id);
-          scopedNodes.push(scoped);
-        }
-      }
+      if (rect.intersects(reaching, bounds)) add(node);
     });
 
     return scopedNodes;
