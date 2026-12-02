@@ -349,7 +349,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
 
 **Drawing**
 
-- [ ] **T6.8 — A click without a drag makes a default-size shape** [D13] · S
+- [x] **T6.8 — A click without a drag makes a default-size shape** [D13] · S
   - 100×100 (artboards: 1920×1080) at the click.
 - [ ] **T6.9 — Space moves the shape while drawing** [D14] · S
 - [ ] **T6.10 — Polygon and Star sides with ↑/↓ while drawing** [D16] · S
@@ -966,3 +966,9 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - Tests, 8 in core and 1 in the app. `DragCreateTool.test.ts`, 3: Shift squares the preview and lets it go; Alt from the middle; the release draws what the keys say. `SelectionTool.test.ts`, 5: Shift locks a move on the spot; Alt resizes about the middle and back; nothing before a move; a side handle with Shift centred, growing; and shrinking. `useEditShortcuts.test.ts`, 1: Shift and Alt from a panel and a field, down and up, not prevented, and not twice from the canvas. All fail on the old code except the release test, which passes there too, as a guard.
   - Guide: shapes.md (the keys act at once) and selecting-and-arranging.md (a side handle with Shift, and the keys acting at once).
   - Browser (new project, never saved, the focus in the Layers panel): a right handle dragged 50 px. Shift with the pointer still made it 150 × 75 about the held side's middle, and letting go undid it. Alt resized about the middle (450–650). Shift mid-draw made an ellipse a 120 × 120 circle. 0 console errors.
+- 2026-12-02: T6.8. A click without a drag draws the layer at its default size (D13), as in Figma: 100 × 100 for rectangles, ellipses, polygons and stars, and 1920 × 1080 for artboards, each with its top left corner at the click. With Alt it's centred on the click, and the Selection tool takes over as after a drag. The Text tool keeps its own click (auto width text).
+  - A click is a release within `MIN_DRAG_PX` (3) of the press on screen, both ways (`DragCreateTool.isClick`). `clickGeometry` sizes it by `clickSize()`, which `ArtboardTool` overrides. A drag along a line, long one way and under 3 px the other, still draws nothing.
+  - Tests (`DragCreateTool.test.ts`): a click for each kind (rectangle, ellipse and artboard by size and corner; polygon and star inside the 100 box from the click), centred with Alt, and a long thin drag drawing nothing. All but the thin drag fail on the old code; it passes there too, as a guard.
+  - D9's "2 px of jitter at 25% draws nothing" is now "is a click, not a tiny shape". Seven older tests in RectangleTool, EllipseTool, PolygonTool and ArtboardTool, which said a click draws nothing, now expect the default-size layer.
+  - Guide: shapes.md (click to draw) and artboards.md (a click draws Full HD).
+  - Browser (new project, never saved): a Rectangle click drew 100 × 100 with its corner at the click. An Alt-click Ellipse was centred on it. An Artboard click drew 1920 × 1080 from the click, taking in the layers inside it. 0 console errors.

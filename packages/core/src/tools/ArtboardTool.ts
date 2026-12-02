@@ -25,6 +25,11 @@ export class ArtboardTool extends DragCreateTool<DragRect> {
     return rect;
   }
 
+  /** A click draws a Full HD artboard (D13). */
+  protected clickSize(): { width: number; height: number } {
+    return { width: 1920, height: 1080 };
+  }
+
   protected createNode(rect: DragRect): ArtboardNode {
     return this.createArtboardNode(
       rect.x + rect.width / 2,

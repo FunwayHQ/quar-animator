@@ -41,9 +41,11 @@ the mouse.
 
 Press [[Esc]] before you let go to draw nothing.
 
-A drag under 3 pixels across on screen, either way, draws nothing either,
-whatever the zoom: a click, or the mouse moving a little as you click, isn't a
-shape. Zoomed in, a few pixels' drag draws a shape smaller than one unit.
+**Click** without dragging to draw a shape 100 by 100, its top left corner
+where you clicked (with [[Alt]], its middle). The mouse moving under 3 pixels
+on screen as you click is still a click, whatever the zoom. A drag along a
+line, under 3 pixels the other way, draws nothing. Zoomed in, a few pixels'
+drag draws a shape smaller than one unit.
 
 A polygon or a star always has equal sides, with a corner at the top. It fits
 inside the box you drag, as big as the box's shorter side allows. With [[Alt]], start at its

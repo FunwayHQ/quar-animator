@@ -281,7 +281,7 @@ describe('PolygonTool', () => {
       expect(polygon.radius).toBeCloseTo(expectedRadius, 5);
     });
 
-    it('should enforce minimum size', () => {
+    it('draws the default size for a press barely moved, not a tiny one', () => {
       const downEvent = createMockPointerEvent({
         worldPosition: { x: 0, y: 0 },
         button: 0,
@@ -294,7 +294,8 @@ describe('PolygonTool', () => {
       });
       tool.onPointerUp(upEvent);
 
-      expect(context.sceneGraph.getNodeCount()).toBe(0);
+      // A click, not a drag: one of the default size, not a tiny one (D13)
+      expect(context.sceneGraph.getNodeCount()).toBe(1);
     });
 
     it('should select the new polygon after creation', () => {
@@ -663,7 +664,7 @@ describe('PolygonTool', () => {
       expect(polygon.transform.position.y).toBe(50);
     });
 
-    it('should handle same start and end position', () => {
+    it('draws the default size for a click in one place', () => {
       const downEvent = createMockPointerEvent({
         worldPosition: { x: 50, y: 50 },
         button: 0,
@@ -675,9 +676,8 @@ describe('PolygonTool', () => {
         button: 0,
       });
       tool.onPointerUp(upEvent);
-
-      // Should not create polygon
-      expect(context.sceneGraph.getNodeCount()).toBe(0);
+      // A click, not a drag: one of the default size, not a tiny one (D13)
+      expect(context.sceneGraph.getNodeCount()).toBe(1);
     });
 
     it('should handle pointer up without pointer down', () => {

@@ -119,7 +119,7 @@ describe('EllipseTool', () => {
       expect(ellipse.transform.position.y).toBe(50);
     });
 
-    it('should enforce minimum size', () => {
+    it('draws the default size for a press barely moved, not a tiny one', () => {
       const downEvent = createMockPointerEvent({
         worldPosition: { x: 0, y: 0 },
         button: 0,
@@ -132,7 +132,8 @@ describe('EllipseTool', () => {
       });
       tool.onPointerUp(upEvent);
 
-      expect(context.sceneGraph.getNodeCount()).toBe(0);
+      // A click, not a drag: one of the default size, not a tiny one (D13)
+      expect(context.sceneGraph.getNodeCount()).toBe(1);
     });
 
     it('should select the new ellipse after creation', () => {

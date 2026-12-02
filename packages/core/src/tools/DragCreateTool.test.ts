@@ -7,6 +7,7 @@
 import { describe, it, expect } from 'vitest';
 import type { ToolType } from '@quar/types';
 import { managerHarness } from '../test/toolHarness';
+import { SelectionManager } from '../selection/SelectionManager';
 
 const shapeTools: ToolType[] = ['rectangle', 'ellipse', 'polygon', 'star', 'artboard'];
 
@@ -22,11 +23,24 @@ function dragOnScreen(tool: ToolType, zoom: number, px: number) {
 }
 
 describe('the smallest drag that draws, on screen (D9)', () => {
-  it.each(shapeTools)('%s: 2 px of jitter at 25%% draws nothing, and the tool stays', (tool) => {
+  it.each(shapeTools)('%s: 2 px of jitter at 25%% is a click, not a tiny shape (D13)', (tool) => {
     const h = dragOnScreen(tool, 0.25, 2);
-    expect(h.sceneGraph.getRootNodes()).toEqual([]);
-    expect(h.manager.getActiveToolType()).toBe(tool);
+    const drawn = h.sceneGraph.getRootNodes();
+    expect(drawn).toHaveLength(1);
+    const box = new SelectionManager().getSelectionBounds(new Set([drawn[0]!.id]), h.sceneGraph);
+    expect(box!.rect.width).toBeGreaterThan(50);
   });
+
+  it.each(shapeTools)(
+    '%s: a long drag only 1 px tall draws nothing, and the tool stays',
+    (tool) => {
+      const h = managerHarness();
+      h.manager.setActiveTool(tool);
+      h.drag(h.toWorld({ x: 400, y: 300 }), h.toWorld({ x: 600, y: 301 }));
+      expect(h.sceneGraph.getRootNodes()).toEqual([]);
+      expect(h.manager.getActiveToolType()).toBe(tool);
+    }
+  );
 
   it.each(shapeTools)('%s: 6 px at 800%% draws a shape under one unit', (tool) => {
     const h = dragOnScreen(tool, 8, 6);
@@ -94,5 +108,50 @@ describe('Shift and Alt act as they go down or up, the pointer still (D15)', () 
     h.release(undefined, { shiftKey: true });
     const [drawn] = h.sceneGraph.getRootNodes() as unknown as { width: number; height: number }[];
     expect(drawn!.width).toBe(drawn!.height);
+  });
+});
+
+describe('a click without a drag draws a shape of the default size (D13)', () => {
+  const boxOf = (h: ReturnType<typeof managerHarness>) => {
+    const [drawn] = h.sceneGraph.getRootNodes();
+    return new SelectionManager().getSelectionBounds(new Set([drawn!.id]), h.sceneGraph)!.rect;
+  };
+
+  it.each([
+    ['rectangle', 100, 100],
+    ['ellipse', 100, 100],
+    ['artboard', 1920, 1080],
+  ] as const)('%s: %d × %d, its top left corner at the click', (tool, width, height) => {
+    const h = managerHarness();
+    h.manager.setActiveTool(tool);
+    h.click({ x: 10, y: 20 });
+    const box = boxOf(h);
+    expect(box.width).toBeCloseTo(width, 6);
+    expect(box.height).toBeCloseTo(height, 6);
+    // Y points up: its top is at the click
+    expect(box.x).toBeCloseTo(10, 6);
+    expect(box.y + box.height).toBeCloseTo(20, 6);
+    expect(h.manager.getActiveToolType()).toBe('selection');
+  });
+
+  it.each(['polygon', 'star'] as const)('%s: inside a 100 × 100 box from the click', (tool) => {
+    const h = managerHarness();
+    h.manager.setActiveTool(tool);
+    h.click({ x: 10, y: 20 });
+    const box = boxOf(h);
+    expect(box.width).toBeGreaterThan(80);
+    expect(box.width).toBeLessThanOrEqual(100 + 1e-6);
+    expect(box.x).toBeGreaterThanOrEqual(10 - 1e-6);
+    expect(box.y + box.height).toBeLessThanOrEqual(20 + 1e-6);
+  });
+
+  it('centres it on the click with Alt', () => {
+    const h = managerHarness();
+    h.manager.setActiveTool('rectangle');
+    h.click({ x: 10, y: 20 }, { altKey: true });
+    const box = boxOf(h);
+    expect(box.x + box.width / 2).toBeCloseTo(10, 6);
+    expect(box.y + box.height / 2).toBeCloseTo(20, 6);
+    expect(box.width).toBeCloseTo(100, 6);
   });
 });

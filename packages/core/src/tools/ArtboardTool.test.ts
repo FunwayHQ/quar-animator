@@ -132,11 +132,12 @@ describe('ArtboardTool', () => {
       expect(artboard.transform.position.y).toBe(100);
     });
 
-    it('should enforce minimum size', () => {
+    it('draws the default size for a press barely moved, not a tiny one', () => {
       tool.onPointerDown(createMockPointerEvent({ worldPosition: { x: 0, y: 0 }, button: 0 }));
       tool.onPointerUp(createMockPointerEvent({ worldPosition: { x: 0.5, y: 0.5 }, button: 0 }));
 
-      expect(context.sceneGraph.getNodeCount()).toBe(0);
+      // A click, not a drag: one of the default size, not a tiny one (D13)
+      expect(context.sceneGraph.getNodeCount()).toBe(1);
     });
 
     it('should select the new artboard after creation', () => {
@@ -241,11 +242,12 @@ describe('ArtboardTool', () => {
       expect(artboard.height).toBe(80);
     });
 
-    it('should handle same start and end position', () => {
+    it('draws the default size for a click in one place', () => {
       tool.onPointerDown(createMockPointerEvent({ worldPosition: { x: 50, y: 50 }, button: 0 }));
       tool.onPointerUp(createMockPointerEvent({ worldPosition: { x: 50, y: 50 }, button: 0 }));
 
-      expect(context.sceneGraph.getNodeCount()).toBe(0);
+      // A click, not a drag: one of the default size, not a tiny one (D13)
+      expect(context.sceneGraph.getNodeCount()).toBe(1);
     });
   });
 });

@@ -6,6 +6,9 @@
  * the press, the drag, Escape and the release are here, once.
  *
  *   press → preview … (each move) → release: drawn if large enough | Escape: nothing
+ *
+ * A click without a drag draws the layer at its default size (D13), its top
+ * left corner at the click, or its middle with Alt.
  */
 
 import type { CanvasPointerEvent, Node, Vector2 } from '@quar/types';
@@ -17,10 +20,15 @@ import { BaseTool, TOOL_PREVIEW_ID } from './BaseTool';
  */
 export const MIN_DRAG_PX = 3;
 
+/** What a click draws, as in Figma (D13). */
+export const CLICK_SIZE = { width: 100, height: 100 };
+
 export abstract class DragCreateTool<G> extends BaseTool {
   readonly cursor = 'crosshair';
 
   private startPoint: Vector2 | null = null;
+  /** The press on screen: a release this near is a click. */
+  private startScreen: Vector2 | null = null;
   private previewNode: Node | null = null;
   /** The drag's last pointer event: Shift or Alt redo the preview there (D15). */
   private lastEvent: CanvasPointerEvent | null = null;
@@ -49,6 +57,32 @@ export abstract class DragCreateTool<G> extends BaseTool {
     return width >= least && height >= least;
   }
 
+  /** How big a click draws it (null: a click draws nothing). */
+  protected clickSize(): { width: number; height: number } | null {
+    return CLICK_SIZE;
+  }
+
+  /**
+   * What a click at `at` draws: its default size, its top left corner there
+   * (the page's y points up), or its middle with Alt.
+   */
+  private clickGeometry(at: Vector2, event: CanvasPointerEvent): G | null {
+    const size = this.clickSize();
+    if (!size) return null;
+    const reach = this.isFromCenter(event) ? 0.5 : 1;
+    const corner = { x: at.x + size.width * reach, y: at.y - size.height * reach };
+    return this.geometry(at, corner, event);
+  }
+
+  /** Whether the release is a click's: within MIN_DRAG_PX of the press on screen, both ways. */
+  private isClick(event: CanvasPointerEvent): boolean {
+    const from = this.startScreen;
+    if (!from) return false;
+    const dx = Math.abs(event.screenPosition.x - from.x);
+    const dy = Math.abs(event.screenPosition.y - from.y);
+    return dx < MIN_DRAG_PX && dy < MIN_DRAG_PX;
+  }
+
   /** Into the scene: onto the topmost artboard it's drawn on, else the page. */
   protected place(node: Node): void {
     this.addDrawnNode(node);
@@ -64,6 +98,7 @@ export abstract class DragCreateTool<G> extends BaseTool {
     if (event.button !== 0) return;
     this.state.isDragging = true;
     this.startPoint = { ...event.worldPosition };
+    this.startScreen = { ...event.screenPosition };
     this.lastEvent = event;
     this.previewNode = this.beginPreview(this.geometry(this.startPoint, this.startPoint, event));
   }
@@ -78,8 +113,13 @@ export abstract class DragCreateTool<G> extends BaseTool {
   onPointerUp(event: CanvasPointerEvent): void {
     const start = this.startPoint;
     if (this.state.isDragging && start) {
-      const geometry = this.geometry(start, event.worldPosition, event);
-      if (this.largeEnough(geometry)) {
+      const dragged = this.geometry(start, event.worldPosition, event);
+      const geometry = this.largeEnough(dragged)
+        ? dragged
+        : this.isClick(event)
+          ? this.clickGeometry(start, event)
+          : null;
+      if (geometry) {
         const node = this.createNode(geometry);
         this.context.onTransformStart?.();
         this.place(node);
@@ -128,6 +168,7 @@ export abstract class DragCreateTool<G> extends BaseTool {
   private reset(): void {
     this.previewNode = null;
     this.startPoint = null;
+    this.startScreen = null;
     this.lastEvent = null;
     this.resetState();
   }
