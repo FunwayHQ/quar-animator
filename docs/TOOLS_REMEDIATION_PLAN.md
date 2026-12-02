@@ -784,3 +784,15 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
 - Tests: `canvasMenu.test.ts` (9).
   - Menus: nothing selected; picked points (counted); one shape (the full list, what's disabled); two shapes (group and booleans, Group acting on the scene); groups and boolean groups; open, closed and locked paths; a bone's IK chain; Bind/Unbind/Weight Paint; show, hide, lock and delete as undo steps.
   - Canvas.tsx's menu tests (T1.5) pass unchanged.
+- 2026-12-02: T5.2b. What's pasted and dropped onto the canvas moves to `components/canvas/useCanvasImport` (C21).
+  - Pasted: Ctrl+V's paste event and its Clipboard API fallback, Edit › Paste and the menu's Paste, and where things land (the view's middle, also given to the Symbols panel and video import).
+  - Dropped: the drop hint, project files, sounds, videos, GIFs, pictures and SVGs.
+  - `importSvgAt` moves with it. The two copies of "add a picture" (pasted, dropped) are now one `addPictureAt`.
+  - The store's `pasteClipboard` is read when it's needed, not mirrored.
+  - Canvas.tsx calls the hook: 2,463 → 1,949 lines.
+- Tests: `useCanvasImport.test.tsx` (9).
+  - Pasted: an SVG pasted mid-view as one undo step and selected; Quar layers from another window; the editor's own clipboard when the system's has nothing it takes; the Figma hint; a paste into a text field left alone.
+  - Dropped: an SVG lands where it's dropped; a picture over 10 MB is turned down; an unknown file gets the hint; a project file goes to the importer.
+  - Unmounted, it stops listening.
+  - Canvas.test.tsx's paste and drop tests pass unchanged.
+- Browser (new project): an SVG file dropped 200 px right of the middle lands at x 200, as an Imported SVG group. Copy and paste make a second one, offset. The menu opens. 0 console errors.
