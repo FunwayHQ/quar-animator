@@ -9,6 +9,7 @@ import type { ToolContext } from './BaseTool';
 import type { TextNode } from '@quar/types';
 import { createMockToolContext, createMockPointerEvent } from '../test/setup';
 import { getTextLocalBounds } from '../font/textPlacement';
+import { mat3 } from '../math';
 
 describe('TextTool', () => {
   let context: ToolContext;
@@ -177,5 +178,76 @@ describe('the fill new text gets (T6.11)', () => {
     h.click({ x: 40, y: 30 });
     const [text] = h.context.sceneGraph.getRootNodes();
     expect((text as { fills: unknown[] }).fills).toEqual([h.context.defaultFill]);
+  });
+});
+
+describe('a click on text edits it (D17)', () => {
+  /** Text reading "Hello there" whose box's middle is at `at`, and the harness. */
+  function withText(
+    at = { x: 200, y: 100 },
+    { rotation, ...change }: Partial<TextNode> & { rotation?: number } = {}
+  ) {
+    const h = toolHarness((context) => new TextTool(context));
+    const edits: Array<[string, boolean | undefined]> = [];
+    h.context.onEnterTextEdit = (id, created) => edits.push([id, created]);
+    h.click({ x: 0, y: 0 });
+    const [made] = h.context.sceneGraph.getRootNodes() as TextNode[];
+    h.context.sceneGraph.updateNode(made!.id, {
+      content: 'Hello there',
+      ...change,
+      transform: { ...made!.transform, rotation: rotation ?? 0 },
+    });
+    const text = h.context.sceneGraph.getNode(made!.id) as TextNode;
+    const box = getTextLocalBounds(text);
+    // Its box's middle where asked, however it's turned
+    const middle = mat3.transformPoint(h.context.sceneGraph.getWorldTransform(text.id), {
+      x: box.x + box.width / 2,
+      y: box.y + box.height / 2,
+    });
+    h.context.sceneGraph.updateNode(text.id, {
+      transform: {
+        ...text.transform,
+        position: {
+          x: text.transform.position.x + at.x - middle.x,
+          y: text.transform.position.y + at.y - middle.y,
+        },
+      },
+    });
+    edits.length = 0;
+    return { h, edits, id: text.id, box };
+  }
+
+  it('opens it for typing, picked, and makes no new layer', () => {
+    const { h, edits, id } = withText();
+    h.click({ x: 200, y: 100 });
+    expect(h.context.sceneGraph.getRootNodes()).toHaveLength(1);
+    expect(edits).toEqual([[id, undefined]]);
+    expect([...h.context.getSelectedIds()]).toEqual([id]);
+  });
+
+  it('turned text, where it’s drawn', () => {
+    const { h, edits, id, box } = withText({ x: 200, y: 100 }, { rotation: 90 });
+    // Its long side now runs up and down: a point above the middle is on it
+    h.click({ x: 200, y: 100 + box.width * 0.4 });
+    expect(edits).toEqual([[id, undefined]]);
+    expect(h.context.sceneGraph.getRootNodes()).toHaveLength(1);
+  });
+
+  it('a click beside it, or a drag over it, still makes new text', () => {
+    const { h, edits, box } = withText();
+    h.click({ x: 200 + box.width, y: 100 });
+    expect(h.context.sceneGraph.getRootNodes()).toHaveLength(2);
+    h.drag({ x: 200, y: 100 }, { x: 320, y: 40 });
+    expect(h.context.sceneGraph.getRootNodes()).toHaveLength(3);
+    expect(edits.every(([, created]) => created === true)).toBe(true);
+  });
+
+  it('locked or hidden text is passed by', () => {
+    for (const change of [{ locked: true }, { visible: false }]) {
+      const { h, edits } = withText({ x: 200, y: 100 }, change);
+      h.click({ x: 200, y: 100 });
+      expect(h.context.sceneGraph.getRootNodes()).toHaveLength(2);
+      expect(edits.every(([, created]) => created === true)).toBe(true);
+    }
   });
 });

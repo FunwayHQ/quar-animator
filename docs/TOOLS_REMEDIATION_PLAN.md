@@ -358,7 +358,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
   - With nothing selected, Properties gets **New layers: Fill / Stroke**, through `setDefaultFill`/`setDefaultStroke`. Text gets the contrast pick strokes already have.
 - [x] **T6.12 — New layers go into the group you've entered** [D18] · M
   - `addDrawnNode` knows the entered group as it knows artboards.
-- [ ] **T6.13 — The Text tool edits text it clicks on** [D17] · S
+- [x] **T6.13 — The Text tool edits text it clicks on** [D17] · S
 - [ ] **T6.14 — New artboards get numbered names** [D21] · S
   - Artboard 1, Artboard 2, …
 
@@ -1016,3 +1016,9 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - Guide: selecting-and-arranging.md.
   - Browser (new project, never saved): grouped two rectangles and double-clicked to enter the group. A rectangle drawn with R and a text drawn with T went into the group, on top, where drawn; 0 console errors.
   - Full check green but the known-flaky `keyframeBatch` timing test (passed 3/3 alone).
+- 2026-12-02: T6.13. The Text tool edits text it clicks on (D17):
+  - On a press, `TextTool` looks for the topmost text under the pointer that's seen and unlocked (not a hidden bone's layer either), inside its own box however it's turned (`getTextLocalBounds` through the inverse world transform).
+  - A release within the tool's 4 px click distance picks that text and opens it for typing (`onEnterTextEdit` without `created`, as a Selection double-click does), and no new layer is made. A drag that starts on text still draws a new fixed box.
+  - Tests in `TextTool.test.ts`, 4: a click opens the text, picked, with no new layer; turned text is hit where it's drawn; a click beside it or a drag over it still makes new text; locked or hidden text is passed by. The first two fail on the old code; the other two guard what stays.
+  - Guide: text.md, "Edit text".
+  - Browser (new project, never saved): with T, clicked "Hello". It opened for typing, and " again" made it "Hello again" in the one layer; 0 console errors.

@@ -2,10 +2,13 @@
  * Text Tool for Quar Animator
  * Works like Figma's: a click starts auto width text, which grows to fit what
  * is typed; a drag draws a fixed size box the text wraps in. Either way the
- * new text opens for inline editing.
+ * new text opens for inline editing. A click on text there already opens that
+ * text instead (D17).
  */
 
-import type { Node, RectangleNode, TextNode, Vector2 } from '@quar/types';
+import type { CanvasPointerEvent, Node, RectangleNode, TextNode, Vector2 } from '@quar/types';
+import { mat3, rect } from '../math';
+import { isEffectivelyLocked } from '../SceneGraph';
 import { getTextLocalBounds } from '../font/textPlacement';
 import { DragCreateTool } from './DragCreateTool';
 import type { DragRect } from './RectangleTool';
@@ -25,6 +28,54 @@ interface TextDrag {
 
 export class TextTool extends DragCreateTool<TextDrag> {
   readonly type = 'text' as const;
+
+  /** Text under the press, and where on screen: a click there edits it (D17). */
+  private pressed: { text: TextNode; screen: Vector2 } | null = null;
+
+  onPointerDown(event: CanvasPointerEvent): void {
+    const text = event.button === 0 ? this.textAt(event.worldPosition) : null;
+    this.pressed = text ? { text, screen: { ...event.screenPosition } } : null;
+    super.onPointerDown(event);
+  }
+
+  onPointerUp(event: CanvasPointerEvent): void {
+    const pressed = this.pressed;
+    this.pressed = null;
+    const moved = pressed
+      ? Math.max(
+          Math.abs(event.screenPosition.x - pressed.screen.x),
+          Math.abs(event.screenPosition.y - pressed.screen.y)
+        )
+      : Infinity;
+    if (pressed && this.state.isDragging && moved < DRAG_THRESHOLD_PX) {
+      // A click on text: it's picked and opens for typing, as in Figma
+      this.cancel();
+      this.context.setSelectedIds([pressed.text.id]);
+      this.context.onEnterTextEdit?.(pressed.text.id);
+      return;
+    }
+    super.onPointerUp(event);
+  }
+
+  cancel(): boolean {
+    this.pressed = null;
+    return super.cancel();
+  }
+
+  /** The topmost text at this point, in its box however it's turned, that's seen and unlocked. */
+  private textAt(point: Vector2): TextNode | null {
+    const sceneGraph = this.context.sceneGraph;
+    let hit: TextNode | null = null;
+    sceneGraph.traverseVisible((node) => {
+      if (node.type !== 'text' || isEffectivelyLocked(sceneGraph, node)) return;
+      if (this.context.isHiddenOnCanvas?.(node.id)) return;
+      const inverse = mat3.invert(sceneGraph.getWorldTransform(node.id));
+      if (inverse && rect.contains(getTextLocalBounds(node), mat3.transformPoint(inverse, point))) {
+        hit = node;
+      }
+    });
+    return hit;
+  }
 
   protected geometry(start: Vector2, end: Vector2): TextDrag {
     return { start, rect: this.getRectFromPoints(start, end, false, false) };

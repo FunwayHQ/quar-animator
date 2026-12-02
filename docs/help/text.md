@@ -30,9 +30,11 @@ on an artboard [goes into it](artboards.md#layers).
 
 ## Edit text {#edit}
 
-Double-click text with the Selection tool. All its words are selected, so what
-you type replaces them; click inside the text to put the cursor somewhere
-instead. Finish as before, with [[Esc]], [[Mod+Enter]] or a click away.
+Double-click text with the Selection tool, or click it with the Text tool
+([[T]]): a click on text there already opens it instead of starting new text.
+All its words are selected, so what you type replaces them; click inside the
+text to put the cursor somewhere instead. Finish as before, with [[Esc]],
+[[Mod+Enter]] or a click away. Locked and hidden text is passed by.
 
 To change the box, drag the text's handles with the Selection tool. They make
 the box bigger or smaller and never stretch the letters. Dragging a side handle
