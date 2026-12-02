@@ -22,7 +22,10 @@ Press [[Esc]] before you let go to throw the stroke away.
 
 With a pen on a tablet, or a screen that feels how hard you press, the stroke
 is wider where you press harder and thinner where you press lightly. With a
-mouse it's even all along. You can make it wider or thinner afterwards too
+mouse or a finger it's even all along, at the full size. A ring round the
+pointer shows how wide the Brush paints, at the zoom you're at. Quick strokes
+keep their curves: the Brush takes every position the pointer passed through,
+not only the ones the screen had time to show. You can make it wider or thinner afterwards too
 (see [Change a stroke's width](#brush-width)).
 
 ### The Brush's settings {#brush-settings}
@@ -30,8 +33,11 @@ mouse it's even all along. You can make it wider or thinner afterwards too
 While the Brush is chosen, the top of the Properties panel has a **Brush**
 section, whatever is selected:
 
-- **Size**, from 1 to 100: how wide the stroke is where a pen presses
-  hardest. A mouse paints about half as wide. It starts at 5.
+- **Size**, from 1 to 100: how wide the stroke is: a mouse paints at this
+  width, a pen where it presses hardest. It starts at 5. Press
+  <kbd class="keys"><kbd>]</kbd></kbd> or <kbd class="keys"><kbd>[</kbd></kbd>
+  to make it bigger or smaller as you paint: by 1 below 10, by 5 up to 50, by
+  10 above.
 - **Smoothing**, from 0 to 100: how much a shaky hand is smoothed. At 0 the
   stroke follows the pointer exactly. It starts at 50. It smooths what you
   see on the screen: a stroke keeps the detail you paint, whatever the zoom,

@@ -59,6 +59,7 @@ you're drawing, goes to the canvas: it works once you've clicked on it.
 | [[Esc]]                                                                   | Pen                                         | gives up on the path                                  |
 | [[Alt]]+click a point                                                     | Pen                                         | turns it between a corner and a smooth point          |
 | [[Alt]] (hold), dragging out a point                                      | Pen                                         | breaks its handles apart: only the one you drag moves |
+| <kbd class="keys"><kbd>[</kbd></kbd> <kbd class="keys"><kbd>]</kbd></kbd> | Brush                                       | makes the brush smaller or bigger                     |
 | <kbd class="keys"><kbd>[</kbd></kbd> <kbd class="keys"><kbd>]</kbd></kbd> | Eraser                                      | makes the eraser smaller or bigger                    |
 | [[Esc]]                                                                   | Bone                                        | drops the bone you're drawing; again, ends the chain  |
 

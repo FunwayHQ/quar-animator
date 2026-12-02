@@ -365,7 +365,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
 **Brush**
 
 - [x] **T6.15 — The Brush stays active after a stroke** [D11] · S · Q3
-- [ ] **T6.16 — Brush feel** [D20, known] · S×4
+- [x] **T6.16 — Brush feel** [D20, known] · S×4
   - `[` `]` size keys; a size ring cursor; a mouse paints at the set size (full pressure); coalesced pointer events.
 
 **Pen**
@@ -1033,3 +1033,16 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - Tests in `BrushTool.test.ts`: the old "switches to selection" test is replaced by one where the tool stays and two strokes in a row each make a layer and pick it (fails on the old code). The Kalman test's second stroke now uses the same tool instead of a new one, so it also checks the filter starts fresh on a kept tool.
   - Guide: brush-and-eraser.md.
   - Browser (new project, never saved): with B, two strokes in a row made two Brush Stroke layers, the Brush still on; 0 console errors.
+- 2026-12-02: T6.16. Brush feel (D20), four parts:
+  - **[ and ] change the size.** The Brush takes [ and ] (`BRUSH_KEYS`, so they work with the focus anywhere): smaller or bigger by 1 below 10, by 5 up to 50, by 10 above, within 1 to 100. The panel follows (`reportBrushSettings`, as the Eraser's).
+  - **A size ring.** A ring round the pointer is as wide as the Brush paints at this zoom, and follows the zoom (`camera.on('zoomChange')`); it never gets smaller than a dot. `EraserCursorOverlay.tsx` now holds one `CursorRing` for both tools: `EraserCursorOverlay` (screen size, as before) and `BrushCursorOverlay`.
+  - **A mouse paints at the set size.** `CanvasPointerEvent.pointerType` is new, filled from the browser's event. Only a pen's pressure counts: a mouse (always 0.5 while pressed) or a finger paints at the full size. Before, a mouse painted at 55%. An event without a type (synthetic) keeps the old rule. The Properties hint and the guide say so.
+  - **Coalesced events.** While the Brush or the Eraser is on, each move's coalesced samples (`pointerSamples`, `getCoalescedEvents`) reach the tool, so a fast curve isn't cut into straight lines between frames. The canvas test harness can now send them (`coalesced` on a move).
+  - Tests:
+    - `BrushTool.test.ts`, 2: the key steps at every range and the 1/100 limits; mouse and touch at full size, a pen by its pressure. Both fail on the old code.
+    - `Canvas.gestures.test.tsx`, 4: a mouse paints at full size; a pen by its pressure (a guard); a fast move's in-between samples are painted; [ and ] reach the panel. The mouse, samples and keys tests fail on the old web code.
+    - `EraserCursorOverlay.test.tsx`: the Brush ring follows size and zoom, with its dot minimum.
+    - `pointerSamples.test.ts`, 2; `canvasKeys.test.ts`: the Brush takes [ and ].
+  - The T6.11 text test now clears the text it leaves open, which kept later canvas presses from reaching the tools.
+  - Shortcuts list and `shortcuts.md`: Brush [ ]. Guide: brush-and-eraser.md.
+  - Browser (new project, never saved): with B, ] ×4 took the size from 5 to 9 and the ring's radius was 4.5 at 100%. A mouse stroke painted 9 wide; 0 console errors.

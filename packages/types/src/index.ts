@@ -914,6 +914,11 @@ export interface CanvasPointerEvent {
   pressure: number;
   timestamp: number;
   clickCount?: number;
+  /**
+   * What pressed: 'mouse', 'pen' or 'touch' (PointerEvent.pointerType). Only
+   * a pen's pressure is its own: a mouse's is 0.5 whenever a button is down.
+   */
+  pointerType?: string;
 }
 
 // ============================================================================

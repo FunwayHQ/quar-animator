@@ -68,6 +68,11 @@ export interface PointerOptions extends Modifiers {
   pressure?: number;
   /** The click count a press carries (2 for the second press of a double-click). */
   clickCount?: number;
+  /**
+   * A move's in-between samples, on the page: the browser's coalesced events
+   * for a fast move (getCoalescedEvents), the move's own point last.
+   */
+  coalesced?: Vector2[];
 }
 
 export interface KeyOptions extends Modifiers {
@@ -239,19 +244,26 @@ export function renderCanvasHarness(options: CanvasHarnessOptions = {}): CanvasH
       button,
       buttons,
     };
+    const pointerEvent = (props: typeof init) =>
+      new PointerEvent(type, {
+        ...props,
+        pointerId: POINTER_ID,
+        pointerType,
+        isPrimary: true,
+        pressure,
+        width: 1,
+        height: 1,
+      });
+    const event = pointerEvent(init);
+    if (o.coalesced) {
+      const samples = [...o.coalesced, at].map((point) =>
+        pointerEvent({ ...init, ...toClient(point) })
+      );
+      Object.defineProperty(event, 'getCoalescedEvents', { value: () => samples });
+    }
     let notCancelled = true;
     act(() => {
-      notCancelled = target.dispatchEvent(
-        new PointerEvent(type, {
-          ...init,
-          pointerId: POINTER_ID,
-          pointerType,
-          isPrimary: true,
-          pressure,
-          width: 1,
-          height: 1,
-        })
-      );
+      notCancelled = target.dispatchEvent(event);
     });
     if (type === 'pointerdown' && !notCancelled) mouseSuppressed = true;
     // Focus moves as mousedown's default: not when the press was cancelled

@@ -120,6 +120,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       key('Esc', 'Pen: give up on the path'),
       key('Alt+Click', 'Pen, on a point: corner or smooth'),
       key('Alt+Drag', 'Pen, dragging out a point: break its handles'),
+      pair(['[', ']'], 'Brush: smaller / bigger'),
       pair(['[', ']'], 'Eraser: smaller / bigger'),
       key('Esc', 'Bone: drop the bone being drawn; again, end the chain'),
     ],

@@ -5,7 +5,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import { useEditorStore } from '../../stores/editorStore';
-import { EraserCursorOverlay } from './EraserCursorOverlay';
+import { Camera } from '@quar/core';
+import { BrushCursorOverlay, EraserCursorOverlay } from './EraserCursorOverlay';
 
 const moveTo = (clientX: number, clientY: number) =>
   act(() => {
@@ -40,5 +41,30 @@ describe('EraserCursorOverlay', () => {
     moveTo(120, 80);
     moveTo(900, 80);
     expect(screen.queryByTestId('eraser-ring')).not.toBeInTheDocument();
+  });
+});
+
+describe('BrushCursorOverlay (D20)', () => {
+  beforeEach(() => {
+    useEditorStore.setState({ brushSize: 20 });
+  });
+
+  it('rings the pointer as wide as the Brush paints at this zoom, following size and zoom', () => {
+    const camera = new Camera();
+    camera.zoom = 2;
+    render(<BrushCursorOverlay camera={camera} canvasWidth={800} canvasHeight={600} />);
+    expect(screen.queryByTestId('brush-ring')).not.toBeInTheDocument();
+
+    moveTo(120, 80);
+    const ring = () => screen.getByTestId('brush-ring').querySelector('circle');
+    // 20 on the page is 40 on screen at 2×: a radius of 20
+    expect(ring()).toHaveAttribute('r', '20');
+
+    act(() => useEditorStore.getState().setBrushSize(5));
+    expect(ring()).toHaveAttribute('r', '5');
+    act(() => (camera.zoom = 0.5));
+    expect(ring()).toHaveAttribute('r', '1.5');
+    act(() => (camera.zoom = 4));
+    expect(ring()).toHaveAttribute('r', '10');
   });
 });

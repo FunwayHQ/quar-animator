@@ -161,6 +161,19 @@ export class BrushTool extends BaseTool {
 
   onKeyDown(event: KeyboardEvent): void {
     if (event.key === 'Escape') this.cancel();
+    else if (event.key === '[') this.stepSize(-1);
+    else if (event.key === ']') this.stepSize(1);
+  }
+
+  /**
+   * [ and ] (D20): smaller or bigger by a step that suits the size, 1 below
+   * 10, 5 up to 50, 10 above, as painting apps step theirs.
+   */
+  private stepSize(direction: 1 | -1): void {
+    const size = this.options.size;
+    const past = (limit: number) => (direction > 0 ? size >= limit : size > limit);
+    const step = past(50) ? 10 : past(10) ? 5 : 1;
+    this.setSize(size + direction * step);
   }
 
   /** Escape mid-stroke: the stroke goes. */
@@ -204,16 +217,18 @@ export class BrushTool extends BaseTool {
       }
     }
 
-    // Compute per-point width
-    // When pressure is disabled, use full pressure (1.0).
-    // When enabled, event.pressure may be 0 (mouse) or undefined (synthetic events) —
-    // default to 0.5 so widths don't become NaN.
+    // Compute per-point width. Only a pen presses: a mouse or a finger paints
+    // at the full size (D20), as does any input with pressure turned off.
+    // A pen's sample may come without pressure (0, or none on a synthetic
+    // event): 0.5 then, so widths don't become NaN.
     const rawPressure = event.pressure;
-    const pressure = !this.options.pressureEnabled
-      ? 1.0
-      : rawPressure != null && rawPressure > 0
-        ? rawPressure
-        : 0.5;
+    const pressing = event.pointerType === undefined || event.pointerType === 'pen';
+    const pressure =
+      !this.options.pressureEnabled || !pressing
+        ? 1.0
+        : rawPressure != null && rawPressure > 0
+          ? rawPressure
+          : 0.5;
     const mappedPressure =
       this.options.pressureMin + pressure * (this.options.pressureMax - this.options.pressureMin);
     const pointWidth = this.options.size * mappedPressure;

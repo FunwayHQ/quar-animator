@@ -43,7 +43,10 @@ export interface UseCanvasToolsOptions {
 export type ToolPointerInput = Pick<
   PointerEvent,
   'button' | 'buttons' | 'shiftKey' | 'altKey' | 'ctrlKey' | 'metaKey' | 'pressure' | 'timeStamp'
->;
+> & {
+  /** Mouse, pen or touch: only a pen's pressure is its own (the Brush, D20). */
+  pointerType?: string;
+};
 
 export interface UseCanvasToolsReturn {
   /** Reference to the ToolManager instance */
@@ -105,6 +108,7 @@ function createCanvasPointerEvent(
     pressure: event.pressure,
     timestamp: event.timeStamp,
     clickCount,
+    pointerType: event.pointerType,
   };
 }
 
@@ -176,6 +180,13 @@ function reportEraserSettings(tool: EraserTool): void {
   const state = useEditorStore.getState();
   const { size } = tool.getOptions();
   if (size !== state.eraserSize) state.setEraserSize(size);
+}
+
+/** The Brush's size, as its keys ([ ]) left it, shown in the panel (D20). */
+function reportBrushSettings(tool: BrushTool): void {
+  const state = useEditorStore.getState();
+  const { size } = tool.getOptions();
+  if (size !== state.brushSize) state.setBrushSize(size);
 }
 
 export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsReturn {
@@ -576,10 +587,11 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
       if (!toolManagerRef.current) return;
       const keyDown = 'nativeEvent' in event ? event.nativeEvent : event;
       toolManagerRef.current?.handleKeyDown(keyDown);
-      // Brush keys ([ ] X) change the tool's brush, [ ] the Eraser's size: show it in the panel
+      // Brush keys ([ ] X) change the tool's brush, [ ] the Eraser's and Brush's size: show it in the panel
       const tool = toolManagerRef.current.getActiveTool();
       if (tool?.type === 'weight-paint') reportWeightPaintSettings(tool as WeightPaintTool);
       if (tool?.type === 'eraser') reportEraserSettings(tool as EraserTool);
+      if (tool?.type === 'brush') reportBrushSettings(tool as BrushTool);
       refreshToolState();
     },
     [refreshToolState]

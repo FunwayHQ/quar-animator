@@ -478,7 +478,11 @@ describe('the paint new layers get (T6.11)', () => {
   };
   const topNode = (h: { sceneGraph: { getRootNodes(): Node[] } }) =>
     h.sceneGraph.getRootNodes()[0] as Node & { fills: unknown[]; strokes: { color: unknown }[] };
-  afterEach(() => useEditorStore.getState().resetDefaultPaint());
+  afterEach(() => {
+    useEditorStore.getState().resetDefaultPaint();
+    // The text test leaves its text open for typing
+    useEditorStore.setState({ editingTextNodeId: null, editingTextCreatedStep: null });
+  });
 
   it('draws shapes and text with the fill and stroke chosen', () => {
     useEditorStore.getState().setDefaultFill(red);
@@ -500,5 +504,61 @@ describe('the paint new layers get (T6.11)', () => {
     expect(text.fills).toEqual([
       expect.objectContaining({ color: { r: 244, g: 244, b: 245, a: 1 } }),
     ]);
+  });
+});
+
+describe('brush feel (T6.16, D20)', () => {
+  type Stroke = Node & {
+    brushData: { widths: number[]; spine: { position: Vector2 }[] };
+    transform: { position: Vector2 };
+  };
+  const strokeOf = (h: { sceneGraph: { getRootNodes(): Node[] } }) =>
+    h.sceneGraph.getRootNodes()[0] as Stroke;
+  beforeEach(() =>
+    useEditorStore.setState({ brushSize: 10, brushSmoothing: 0, editingTextNodeId: null })
+  );
+
+  it('a mouse paints at the full size', () => {
+    const h = renderCanvasHarness({ tool: 'brush' });
+    h.drag({ x: 0, y: 0 }, { x: 200, y: 0 }, { steps: 10 });
+    expect(Math.max(...strokeOf(h).brushData.widths)).toBeCloseTo(10, 6);
+  });
+
+  it('a pen by how hard it presses', () => {
+    const h = renderCanvasHarness({ tool: 'brush' });
+    h.drag({ x: 0, y: 0 }, { x: 200, y: 0 }, { steps: 10, pointerType: 'pen', pressure: 0.2 });
+    expect(Math.max(...strokeOf(h).brushData.widths)).toBeCloseTo(10 * (0.1 + 0.2 * 0.9), 6);
+  });
+
+  it('a fast move’s in-between samples are painted, not cut across', () => {
+    const h = renderCanvasHarness({ tool: 'brush' });
+    h.press({ x: 0, y: 0 });
+    // One move to (200, 0) that went by (100, 80) on its way
+    h.move(
+      { x: 200, y: 0 },
+      {
+        coalesced: [
+          { x: 50, y: 60 },
+          { x: 100, y: 80 },
+          { x: 150, y: 60 },
+        ],
+      }
+    );
+    h.release({ x: 200, y: 0 });
+    const stroke = strokeOf(h);
+    const top = Math.max(
+      ...stroke.brushData.spine.map((point) => point.position.y + stroke.transform.position.y)
+    );
+    // Cut across, it would stay near 0
+    expect(top).toBeGreaterThan(40);
+  });
+
+  it('[ and ] change its size, shown in Properties', () => {
+    const h = renderCanvasHarness({ tool: 'brush' });
+    h.keyDown(']');
+    expect(useEditorStore.getState().brushSize).toBe(15);
+    h.keyDown('[');
+    h.keyDown('[');
+    expect(useEditorStore.getState().brushSize).toBe(9);
   });
 });

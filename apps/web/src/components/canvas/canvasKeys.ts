@@ -95,6 +95,7 @@ const BRUSH_KEYS: Partial<Record<ToolType, readonly string[]>> = {
   'weight-paint': ['[', ']', 'x', 'X'],
   'point-magnet': POINT_MAGNET_KEYS,
   eraser: ['[', ']'],
+  brush: ['[', ']'],
 };
 
 export const ARROWS: ReadonlySet<string> = new Set([

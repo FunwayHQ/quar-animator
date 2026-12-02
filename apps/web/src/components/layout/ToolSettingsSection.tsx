@@ -56,7 +56,8 @@ function BrushSettings() {
           title="How much a shaky hand is smoothed: 0 follows the pointer exactly"
         />
         <p className={styles.slideNote}>
-          Size is the width where a pen presses hardest. A mouse paints about half as wide.
+          Size is the stroke&rsquo;s width: a mouse paints at it, a pen where it presses hardest. [
+          and ] make it smaller or bigger.
         </p>
       </div>
     </div>

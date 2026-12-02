@@ -25,7 +25,8 @@ import { HoverOutline } from '../canvas/HoverOutline';
 import { useHoveredLayer } from '../../stores/hoveredLayer';
 import { WeightPaintOverlay } from '../canvas/WeightPaintOverlay';
 import { PointMagnetOverlay } from '../canvas/PointMagnetOverlay';
-import { EraserCursorOverlay } from '../canvas/EraserCursorOverlay';
+import { BrushCursorOverlay, EraserCursorOverlay } from '../canvas/EraserCursorOverlay';
+import { pointerSamples } from '../canvas/pointerSamples';
 import { CanvasUnavailable } from '../canvas/CanvasUnavailable';
 import { ContextMenu } from '../common/ContextMenu';
 import { buildCanvasMenu } from '../canvas/canvasMenu';
@@ -279,8 +280,15 @@ export function Canvas({
   if (!gestureRef.current) {
     gestureRef.current = new CanvasGesture({
       move: (e: PointerEvent) => {
-        const positions = getCanvasPositions(e);
-        if (positions) toolPointerMoveRef.current(positions.screenPos, positions.worldPos, e);
+        // The Brush and the Eraser take each sample of a fast move (D20)
+        const tool = useEditorStore.getState().activeTool;
+        const samples = tool === 'brush' || tool === 'eraser' ? pointerSamples(e) : [e];
+        for (const sample of samples) {
+          const positions = getCanvasPositions(sample);
+          if (positions) {
+            toolPointerMoveRef.current(positions.screenPos, positions.worldPos, sample);
+          }
+        }
       },
       up: (e: GesturePointer) => {
         const positions = getCanvasPositions(e);
@@ -719,6 +727,13 @@ export function Canvas({
       )}
       {activeTool === 'eraser' && (
         <EraserCursorOverlay canvasWidth={viewportSize.width} canvasHeight={viewportSize.height} />
+      )}
+      {activeTool === 'brush' && cameraRef.current && (
+        <BrushCursorOverlay
+          camera={cameraRef.current}
+          canvasWidth={viewportSize.width}
+          canvasHeight={viewportSize.height}
+        />
       )}
       {activeTool === 'point-magnet' && cameraRef.current && (
         <PointMagnetOverlay

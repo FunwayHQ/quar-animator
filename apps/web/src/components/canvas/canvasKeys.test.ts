@@ -102,6 +102,8 @@ describe('canvasTakesKey: the keys the canvas takes with the focus elsewhere', (
   it('takes a brush’s keys while its tool is active', () => {
     expect(takes({ key: '[' })).toBe(false);
     expect(canvasTakesKey(press({ key: '[' }), 'eraser')).toBe(true);
+    expect(canvasTakesKey(press({ key: '[' }), 'brush')).toBe(true);
+    expect(canvasTakesKey(press({ key: ']' }), 'brush')).toBe(true);
     expect(canvasTakesKey(press({ key: 'x' }), 'weight-paint')).toBe(true);
     expect(canvasTakesKey(press({ key: 'f' }), 'point-magnet')).toBe(true);
     expect(canvasTakesKey(press({ key: 'Escape' }), 'point-magnet')).toBe(true);

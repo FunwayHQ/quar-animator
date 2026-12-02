@@ -1526,3 +1526,55 @@ describe('BrushTool', () => {
     });
   });
 });
+
+describe('brush feel (D20)', () => {
+  const key = (k: string) => new KeyboardEvent('keydown', { key: k });
+
+  it('[ and ] change the size by a step that suits it, within 1 to 100', () => {
+    const tool = new BrushTool(createMockToolContext());
+    const sizes = (k: string, times: number) => {
+      const seen: number[] = [];
+      for (let i = 0; i < times; i++) {
+        tool.onKeyDown(key(k));
+        seen.push(tool.getOptions().size);
+      }
+      return seen;
+    };
+    tool.setSize(8);
+    expect(sizes(']', 6)).toEqual([9, 10, 15, 20, 25, 30]);
+    tool.setSize(45);
+    expect(sizes(']', 4)).toEqual([50, 60, 70, 80]);
+    expect(sizes(']', 3)).toEqual([90, 100, 100]);
+    tool.setSize(60);
+    expect(sizes('[', 4)).toEqual([50, 45, 40, 35]);
+    tool.setSize(12);
+    expect(sizes('[', 5)).toEqual([7, 6, 5, 4, 3]);
+    tool.setSize(2);
+    expect(sizes('[', 2)).toEqual([1, 1]);
+  });
+
+  it('a mouse or a finger paints at the full size; a pen by its pressure', () => {
+    const widthsOf = (pointerType: string, pressure: number) => {
+      const context = createMockToolContext();
+      const tool = new BrushTool(context);
+      tool.setSize(20);
+      tool.setSmoothing(0);
+      const at = (x: number, t: number) =>
+        createMockPointerEvent({
+          worldPosition: { x, y: 0 },
+          button: 0,
+          pressure,
+          pointerType,
+          timestamp: t,
+        });
+      tool.onPointerDown(at(0, 0));
+      for (let i = 1; i <= 10; i++) tool.onPointerMove(at(i * 10, i * 16));
+      tool.onPointerUp(at(100, 176));
+      const [stroke] = context.sceneGraph.getRootNodes() as PathNode[];
+      return stroke!.brushData!.widths ?? [];
+    };
+    expect(Math.max(...widthsOf('mouse', 0.5))).toBeCloseTo(20, 6);
+    expect(Math.max(...widthsOf('touch', 0.5))).toBeCloseTo(20, 6);
+    expect(Math.max(...widthsOf('pen', 0.5))).toBeCloseTo(20 * (0.1 + 0.5 * 0.9), 6);
+  });
+});
