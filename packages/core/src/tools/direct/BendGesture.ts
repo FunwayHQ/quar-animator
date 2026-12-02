@@ -10,6 +10,7 @@ import { screenTolerance, vec2 } from '../../math';
 import { bendSegment, getAllPoints, setAllPoints } from '../../path/pathUtils';
 import { segmentEndIndex } from '../../path/pathEditing';
 import { PointsEdit, localOffset, offsetToLocal } from './DirectGesture';
+import { editablePoints } from '../../path/vertexSource';
 
 export class BendGesture extends PointsEdit {
   readonly kind = 'bend';
@@ -26,7 +27,7 @@ export class BendGesture extends PointsEdit {
    */
   constructor(
     context: ToolContext,
-    beginChange: () => void,
+    beginChange: (edited: Set<string>) => void,
     node: PathNode,
     private readonly segmentIndex: number,
     private readonly t: number,
@@ -43,7 +44,8 @@ export class BendGesture extends PointsEdit {
     this.endPoint = points[this.endIndex];
     this.toLocal = offsetToLocal(frame);
     this.nodeId = node.id;
-    this.remember(node);
+    // The layer as it is (a shape's outline is only a view of it)
+    this.remember(context.sceneGraph.getNode(node.id) ?? node);
   }
 
   protected get edited(): Set<string> {
@@ -54,12 +56,15 @@ export class BendGesture extends PointsEdit {
     const offset = vec2.subtract(world, this.from);
     if (!this.changed && vec2.length(offset) <= screenTolerance(3, this.context.camera.zoom))
       return;
-    const node = this.context.sceneGraph.getNode(this.nodeId) as Node | undefined;
-    if (node?.type !== 'path' || !this.startPoint || !this.endPoint) return;
+    if (!this.startPoint || !this.endPoint) return;
     if (!this.changed) {
+      // A shape's segment: it becomes a path as the bend begins (T6.20)
+      if (!editablePoints(this.context.sceneGraph.getNode(this.nodeId))) return;
       this.start();
-      this.onFirstBend(node.id);
+      this.onFirstBend(this.nodeId);
     }
+    const node = this.context.sceneGraph.getNode(this.nodeId) as Node | undefined;
+    if (node?.type !== 'path') return;
     const bent = bendSegment(
       this.startPoint,
       this.endPoint,

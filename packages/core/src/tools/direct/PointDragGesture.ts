@@ -31,7 +31,7 @@ export class PointDragGesture extends PointsEdit {
    */
   constructor(
     context: ToolContext,
-    beginChange: () => void,
+    beginChange: (edited: Set<string>) => void,
     picked: ReadonlyArray<{ nodeId: string; pointIndex: number }>,
     framesOf: (node: Node) => (index: number) => Matrix3,
     private readonly from: Vector2,

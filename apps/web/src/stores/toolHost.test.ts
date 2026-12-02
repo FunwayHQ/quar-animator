@@ -158,6 +158,25 @@ describe('createToolHost', () => {
     expect(sceneGraph.getNode('a')?.opacity).toBe(0.3);
   });
 
+  it('a shape made a path as its points are edited: in the edit’s step, the selection kept (T6.20)', () => {
+    const { options } = host();
+    sceneGraph.addNode(rectangle('a'));
+    sceneGraph.addNode(rectangle('b'));
+    useEditorStore.getState().setSelection(['a', 'b']);
+    const steps = useEditorStore.getState().undoStack.length;
+
+    options.onTransformStart?.();
+    expect(options.convertShapeToPath?.('a')).toBe('a');
+    expect(sceneGraph.getNode('a')?.type).toBe('path');
+    // One step, the edit's, and both still selected
+    expect(useEditorStore.getState().undoStack.length).toBe(steps + 1);
+    expect([...useEditorStore.getState().selectedNodeIds].sort()).toEqual(['a', 'b']);
+    // Escape: a rectangle again, and no step left
+    options.revertChange?.();
+    expect(sceneGraph.getNode('a')?.type).toBe('rectangle');
+    expect(useEditorStore.getState().undoStack.length).toBe(steps);
+  });
+
   it('forgets the change when told (another scene came), and takes no step while a Smart Bone records', () => {
     const tools = host();
     sceneGraph.addNode(rectangle('a'));

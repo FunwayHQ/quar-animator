@@ -146,10 +146,15 @@ Right-click with points picked to cut the path there, join paths or delete the
 points (see [Path commands](#path-commands)).
 
 > [!TIP]
-> Click a rectangle, an ellipse, a polygon or a star with Direct Selection and
-> it becomes a path, with all its points picked, ready to reshape. It stays the
-> same layer and keeps its animation, but it's a path from then on: its corner
-> radius, sides and so on are gone.
+> Direct Selection works on rectangles, ellipses, polygons and stars too.
+> Click one and its points show, and it stays the shape it is: you can pick
+> its points, and its corner radius, sides and so on are kept. It becomes a
+> path the first time you change its points: when you drag a point, a handle
+> or a segment, move points with the arrow keys, delete a point, add one, or
+> [[Alt]]-click one. It stays the same layer and keeps its animation, but
+> it's a path from then on, and its corner radius and sides are gone. Press
+> [[Esc]] during that first drag and you have the shape back. The
+> **Vertex** section appears once it's a path.
 
 To reshape a path inside a group, click the group to select it, then click it
 again to go inside: its paths' points can be picked. With no points picked,
@@ -203,7 +208,8 @@ menu too.
   they meet. With several open paths selected, it joins them end to end, the
   nearest ends first, into the one lowest in the Layers panel.
 - **Cut at Point** cuts a path at the points picked with Direct Selection
-  (not its ends), into open pieces. The first piece stays the layer, and the
+  (not its ends), into open pieces. A shape's points can be cut too: it
+  becomes a path as it's cut. The first piece stays the layer, and the
   others become layers just above it, with its animation. It's in the
   right-click menu too, as **Cut Path Here**, once points are picked.
 

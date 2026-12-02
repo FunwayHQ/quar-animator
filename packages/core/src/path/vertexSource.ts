@@ -4,10 +4,62 @@
  * TR] whose moves are its corner warp (`vertexOffsets`). One place answers
  * "which points" and "the change that sets them", so the tool and its
  * gestures don't each branch on paths and pictures.
+ *
+ * A rectangle's, ellipse's or polygon's points are those of the path it
+ * would become (T6.20, Q5): shown and picked as they are, it stays a shape
+ * until an edit makes it that path (the tool asks the app to convert it).
  */
 
-import type { ImageNode, Node, PathPoint, Vector2 } from '@quar/types';
+import type {
+  EllipseNode,
+  ImageNode,
+  Node,
+  PathNode,
+  PathPoint,
+  PolygonNode,
+  RectangleNode,
+  Vector2,
+} from '@quar/types';
 import { getAllPoints, setAllPoints } from './pathUtils';
+import { getShapeOutlinePoints } from './shapeToPath';
+
+/** A shape whose points show as the path it would become. */
+export type OutlineShape = RectangleNode | EllipseNode | PolygonNode;
+
+/** Whether a layer is a rectangle, ellipse or polygon (a star too). */
+export function isOutlineShape(node: Node | undefined): node is OutlineShape {
+  return node?.type === 'rectangle' || node?.type === 'ellipse' || node?.type === 'polygon';
+}
+
+// One view a shape as it is (a node is replaced, never changed, when edited)
+const outlineViews = new WeakMap<Node, PathNode | null>();
+
+/**
+ * A layer as the path whose points are edited: a path as it is, a shape as
+ * the path Convert to Path makes of it (the same id and transform; nothing
+ * is added to the scene), else null.
+ */
+export function outlinePath(node: Node | undefined): PathNode | null {
+  if (!node) return null;
+  if (node.type === 'path') return node;
+  if (!isOutlineShape(node)) return null;
+  let view = outlineViews.get(node);
+  if (view === undefined) {
+    const outline = getShapeOutlinePoints(node);
+    view =
+      outline && outline.points.length >= 2
+        ? ({
+            ...node,
+            type: 'path',
+            points: outline.points,
+            subpaths: outline.subpaths,
+            closed: outline.closed,
+          } as unknown as PathNode)
+        : null;
+    outlineViews.set(node, view);
+  }
+  return view;
+}
 
 /** A picture's unwarped corners [BL, BR, TL, TR], in its own space. */
 function imageCorners(node: ImageNode): [Vector2, Vector2, Vector2, Vector2] {
@@ -50,7 +102,8 @@ export function imagePointsToOffsets(
 export function editablePoints(node: Node | undefined): PathPoint[] | null {
   if (node?.type === 'path') return getAllPoints(node);
   if (node?.type === 'image') return getImagePoints(node);
-  return null;
+  const outline = isOutlineShape(node) ? outlinePath(node) : null;
+  return outline ? getAllPoints(outline) : null;
 }
 
 /** The change that gives a path or picture these points (by flat index). */

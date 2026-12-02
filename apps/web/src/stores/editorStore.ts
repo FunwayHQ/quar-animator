@@ -152,6 +152,8 @@ import {
   mat3,
   artboardAt,
   inTimelineScope,
+  isOutlineShape,
+  outlinePath,
   SceneGraph as PageScene,
 } from '@quar/core';
 import type { OnionSkinSettings, BooleanOp, SceneGraph } from '@quar/core';
@@ -1609,6 +1611,10 @@ export interface EditorStore
   convertTextToPath: (sceneGraph: SceneGraphLike) => void;
   /** Edit > Convert to Path: the selected shapes in place, the selected text as letters. */
   convertSelectionToPaths: (sceneGraph: SceneGraphLike) => void;
+  /**
+   * One shape to a path, in place, as a tool begins editing its points: part
+   * of the undo step the tool just began, the selection kept (T6.20).
+   */
   convertShapeToPath: (sceneGraph: SceneGraphLike, nodeId: string) => string | null;
   /**
    * Rectangles, ellipses and polygons to paths, in place (same layer, its
@@ -3156,8 +3162,9 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     const notes = new Set<string>();
     const plans: Array<{ node: PathNode; pieces: PathPoint[][] }> = [];
     for (const [nodeId, cuts] of cutsByPath) {
-      const node = sceneGraph.getNode(nodeId);
-      if (node?.type !== 'path' || node.locked) continue;
+      // A shape's points are cut as the path it becomes (T6.20)
+      const node = outlinePath(sceneGraph.getNode(nodeId));
+      if (!node || node.locked) continue;
       if (node.subpaths && node.subpaths.length > 0) {
         notes.add('Paths of several contours (with holes) can’t be cut yet.');
         continue;
@@ -3178,8 +3185,20 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     }
 
     get().pushUndo(sceneGraph);
+    // Shapes cut become paths first, in this step (their keyframes too)
+    const shapes = plans.filter(({ node }) => isOutlineShape(sceneGraph.getNode(node.id)));
+    if (shapes.length > 0) {
+      get().convertShapesToPaths(
+        sceneGraph,
+        shapes.map(({ node }) => node.id)
+      );
+      timeline = get().timeline;
+    }
     const selected: string[] = [];
-    for (const { node, pieces } of plans) {
+    for (const plan of plans) {
+      const node = sceneGraph.getNode(plan.node.id);
+      if (node?.type !== 'path') continue;
+      const { pieces } = plan;
       // Open pieces aren't filled: they keep the shape visible as outlines
       const stroke = strokeForOpening(node, get().defaultStroke);
       // The first piece stays this layer; each other one a copy just above it
@@ -4387,7 +4406,11 @@ function createBooleanActions(
     },
 
     convertShapeToPath: (sceneGraph: SceneGraphLike, nodeId: string): string | null => {
+      // A tool's edit of the shape's points makes it a path (T6.20): the
+      // selection stays as it was, the layer being the same one
+      const { selectedNodeIds } = get();
       const converted = get().convertShapesToPaths(sceneGraph, [nodeId]);
+      if (converted.length > 0) set({ selectedNodeIds });
       return converted[0] ?? null;
     },
 
@@ -4403,7 +4426,9 @@ function createBooleanActions(
       const outlines = shapes.map((node) => getShapeOutlinePoints(node));
       if (!outlines.some((outline) => outline && outline.points.length >= 2)) return [];
 
-      get().pushUndo(sceneGraph);
+      // Its own step, or part of the edit that just began one (a tool's,
+      // T6.20: Escape then gives back the shape with the edit)
+      get().pushUndoStep(sceneGraph);
       let timeline = get().timeline;
       const converted: string[] = [];
       shapes.forEach((node, i) => {

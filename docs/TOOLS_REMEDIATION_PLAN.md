@@ -377,7 +377,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
 
 **Direct Selection**
 
-- [ ] **T6.20 — Shapes keep being shapes until a point is dragged** [P13] · M · Q5
+- [x] **T6.20 — Shapes keep being shapes until a point is dragged** [P13] · M · Q5
   - Virtual points through T3.4's `VertexSource`; the shape becomes a path on the first drag.
 - [ ] **T6.21 — Shift constrains point and handle drags; Alt-drag on a corner pulls out handles** [P14] · S
 - [ ] **T6.22 — Picking feels like Figma** [P15] · S
@@ -1075,3 +1075,17 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - Tests in `PenTool.test.ts`, 5: a new path joins onto a moved, scaled path's start, in its own space, as an `extend` at 'start', selected, and Selection takes over; onto its last point, keeping its direction; carrying one on and joining another leaves one layer; the cursor over the end while drawing; a locked path is passed by (a guard). All but the guard fail on the old code.
   - Guide: paths.md, new "Join onto another path".
   - Browser (new project, never saved): an open path, then a new path clicked onto its end, made one Path layer of four points, with the carry-on cursor over the end; 0 console errors.
+- 2026-12-02: T6.20. Shapes keep being shapes until a point is edited (P13, Q5):
+  - A click with Direct Selection on a rectangle, ellipse, polygon or star picks it and leaves it a shape. That includes Shift/Ctrl-click and a click on one of its points. Its points show as those of the path it would become, and they can be picked.
+  - How the points are found: the vertex source's `outlinePath` gives a cached view of the shape as that path (same id and transform, nothing added to the scene). `editablePoints` uses it, and so do the hit tester (points, handles, segments, bound shapes posed) and the overlay (`useCanvasTools` publishes the views in `pointPaths`).
+  - The first edit makes it a path in place, inside that edit's undo step (`editedAsPath`). This covers a point, handle or segment drag (the gestures' `beginChange` now gets the layers edited), an arrow nudge, Delete, Alt-click, a double-click adding a point, and Cut at Point (which converts the shapes it cuts in its step).
+  - The store's `convertShapesToPaths` now takes `pushUndoStep`, so it joins a step a tool has just begun. `convertShapeToPath` keeps the selection. Escape mid-drag therefore gives back the shape, and one Undo takes back the edit and the conversion together.
+  - Shapes are offered only when the app can convert them (`convertShapeToPath`), and locked ones never are.
+  - The Vertex section appears once it's a path.
+  - Left out on purpose: a Selection-tool double-click on a shape stays as it was (no switch to Direct Selection). It made a quick click-then-drag of a rectangle land in point editing, as eight canvas tests showed.
+  - Tests:
+    - New `tools/direct/shapePoints.test.ts`, 9: a click and a Shift-click leave shapes; a corner click picks that point; a corner drag converts once, in place, after the undo step began, the corner moved and the rest in place; an ellipse handle drag (a guard: it passed on the old code too); Delete, nudge and Alt-click convert in their steps; a double-click on an edge adds a fifth point; Escape mid-drag goes to the app's revert; a locked shape is left alone (a guard). All but the two guards fail on the old code.
+    - The old "converts on click" tests were rewritten to the new behaviour.
+    - Web: `toolHost.test.ts` (one step, selection kept, Escape gives the rectangle back), `useCanvasTools.test.ts` (a rounded rectangle's 8 outline points reach the overlay and a drag makes one step) and `pathCommands.test.ts` (Cut at Point on a rectangle's corner, undone to a rectangle). All three fail on the old code.
+  - Guide: paths.md (the tip rewritten, and Cut at Point on shapes).
+  - Browser (new project, never saved): a clicked rectangle showed its four points and stayed a Rectangle. A corner drag made it a Path with that corner moved, and Undo gave the Rectangle back. Escape mid-drag also gave the Rectangle back. 0 console errors.

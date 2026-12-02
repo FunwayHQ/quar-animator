@@ -11,6 +11,7 @@ import { mat3, vec2 } from '../../math';
 import { getAllPoints, setAllPoints } from '../../path/pathUtils';
 import { updateHandleWithSymmetry } from '../../path/pointUtils';
 import { PointsEdit, localOffset, offsetToLocal } from './DirectGesture';
+import { editablePoints } from '../../path/vertexSource';
 
 export class HandleDragGesture extends PointsEdit {
   readonly kind = 'handle';
@@ -18,7 +19,7 @@ export class HandleDragGesture extends PointsEdit {
   /** `frame` is where the point is drawn from at the press (its bones' pose on a bound path). */
   constructor(
     context: ToolContext,
-    beginChange: () => void,
+    beginChange: (edited: Set<string>) => void,
     private readonly hit: { nodeId: string; pointIndex: number; type: 'handle-in' | 'handle-out' },
     private readonly frame: Matrix3
   ) {
@@ -32,6 +33,9 @@ export class HandleDragGesture extends PointsEdit {
   }
 
   update(world: Vector2, free: boolean): void {
+    // A shape's handle: it becomes a path as the drag begins (T6.20)
+    if (!editablePoints(this.context.sceneGraph.getNode(this.hit.nodeId))) return;
+    this.start();
     const node = this.context.sceneGraph.getNode(this.hit.nodeId) as Node | undefined;
     if (node?.type !== 'path') return;
     const points = [...getAllPoints(node)];

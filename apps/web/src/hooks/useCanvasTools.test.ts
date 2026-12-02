@@ -1109,6 +1109,70 @@ describe('useCanvasTools', () => {
       expect(useEditorStore.getState().directSelectionPoints).toEqual([]);
     });
   });
+  describe('a shape under Direct Selection (T6.20)', () => {
+    it('shows its points as the path it would become, and stays a shape until they’re dragged', () => {
+      sceneGraph.addNode({
+        id: 'box',
+        name: 'box',
+        type: 'rectangle',
+        parent: null,
+        children: [],
+        transform: {
+          position: { x: 400, y: 300 },
+          rotation: 0,
+          scale: { x: 1, y: 1 },
+          anchor: { x: 0.5, y: 0.5 },
+          skew: { x: 0, y: 0 },
+        },
+        visible: true,
+        locked: false,
+        opacity: 1,
+        blendMode: 'normal',
+        width: 100,
+        height: 60,
+        cornerRadius: [10, 10, 10, 10],
+        fills: [],
+        strokes: [],
+      } as never);
+      const { result } = renderHook(() => useCanvasTools({ camera, sceneGraph }));
+      act(() => {
+        useEditorStore.getState().setActiveTool('direct-selection');
+        useEditorStore.getState().setSelection(['box']);
+      });
+      const at = { x: 400, y: 300 };
+      act(() =>
+        result.current.handlePointerMove(camera.worldToScreen(at), at, createMockPointerEvent())
+      );
+      const shown = result.current.overlay.get().pointPaths;
+      expect(shown.map((n) => n.id)).toEqual(['box']);
+      // Rounded corners: two points each
+      expect(shown[0]?.points).toHaveLength(8);
+      expect(sceneGraph.getNode('box')?.type).toBe('rectangle');
+      const steps = useEditorStore.getState().undoStack.length;
+
+      // A drag of a point: a path, one undo step
+      const corner = shown[0]!.points[0]!.position;
+      const from = { x: 400 + corner.x, y: 300 + corner.y };
+      const to = { x: from.x - 20, y: from.y };
+      act(() =>
+        result.current.handlePointerDown(camera.worldToScreen(from), from, createMockPointerEvent())
+      );
+      act(() =>
+        result.current.handlePointerMove(
+          camera.worldToScreen(to),
+          to,
+          createMockPointerEvent({ buttons: 1 })
+        )
+      );
+      act(() =>
+        result.current.handlePointerUp(camera.worldToScreen(to), to, createMockPointerEvent())
+      );
+      expect(sceneGraph.getNode('box')?.type).toBe('path');
+      expect(useEditorStore.getState().undoStack).toHaveLength(steps + 1);
+      expect([...useEditorStore.getState().selectedNodeIds]).toEqual(['box']);
+    });
+  });
+
   describe('Direct Selection hover (T4.3)', () => {
     it('draws nothing again for 20 moves over empty canvas', () => {
       sceneGraph.addNode({

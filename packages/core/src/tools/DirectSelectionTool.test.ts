@@ -2118,51 +2118,16 @@ describe('DirectSelectionTool', () => {
       return node;
     }
 
-    it('should convert selected rectangle to path on click', () => {
-      let convertedId: string | null = null;
-      context.convertShapeToPath = vi.fn((nodeId: string) => {
-        // Simulate the store action: remove old node, add path node
-        const node = context.sceneGraph.getNode(nodeId);
-        if (!node || node.type !== 'rectangle') return null;
-
-        const pathId = context.generateId();
-        const pathNode: PathNode = {
-          id: pathId,
-          name: `${node.name} (Path)`,
-          type: 'path',
-          parent: null,
-          children: [],
-          transform: { ...node.transform },
-          visible: true,
-          locked: false,
-          opacity: 1,
-          blendMode: 'normal',
-          points: [
-            createPoint(-25, -15),
-            createPoint(25, -15),
-            createPoint(25, 15),
-            createPoint(-25, 15),
-          ],
-          closed: true,
-          fills: [],
-          strokes: [],
-        };
-
-        context.sceneGraph.addNode(pathNode);
-        context.sceneGraph.removeNode(nodeId);
-        context.setSelectedIds([pathId]);
-        convertedId = pathId;
-        return pathId;
-      });
-
+    it('a click selects a shape and leaves it a shape (it becomes a path when its points are edited, T6.20)', () => {
+      context.convertShapeToPath = vi.fn(() => null);
       const rect = createTestRectangle(context, 50, 30);
 
-      // Single click on the rectangle → triggers conversion immediately
       tool.onPointerDown(createMockPointerEvent({ worldPosition: { x: 0, y: 0 }, button: 0 }));
       tool.onPointerUp(createMockPointerEvent({ worldPosition: { x: 0, y: 0 } }));
 
-      expect(context.convertShapeToPath).toHaveBeenCalledWith(rect.id);
-      expect(convertedId).not.toBeNull();
+      expect(context.convertShapeToPath).not.toHaveBeenCalled();
+      expect(context.getSelectedIds().has(rect.id)).toBe(true);
+      expect(context.sceneGraph.getNode(rect.id)?.type).toBe('rectangle');
     });
 
     it('should not convert when convertShapeToPath is not available', () => {
@@ -2176,77 +2141,6 @@ describe('DirectSelectionTool', () => {
 
       // Should have selected the node without conversion
       expect(context.getSelectedIds().has(rect.id)).toBe(true);
-    });
-
-    it('should convert selected polygon to path on click', () => {
-      context.convertShapeToPath = vi.fn((nodeId: string) => {
-        const pathId = context.generateId();
-        const pathNode: PathNode = {
-          id: pathId,
-          name: 'Polygon (Path)',
-          type: 'path',
-          parent: null,
-          children: [],
-          transform: createDefaultTransform(),
-          visible: true,
-          locked: false,
-          opacity: 1,
-          blendMode: 'normal',
-          points: [createPoint(0, 50), createPoint(43, -25), createPoint(-43, -25)],
-          closed: true,
-          fills: [],
-          strokes: [],
-        };
-        context.sceneGraph.addNode(pathNode);
-        context.sceneGraph.removeNode(nodeId);
-        context.setSelectedIds([pathId]);
-        return pathId;
-      });
-
-      const poly = createTestPolygon(context, 50, 3);
-
-      tool.onPointerDown(createMockPointerEvent({ worldPosition: { x: 0, y: 0 }, button: 0 }));
-      tool.onPointerUp(createMockPointerEvent({ worldPosition: { x: 0, y: 0 } }));
-
-      expect(context.convertShapeToPath).toHaveBeenCalledWith(poly.id);
-    });
-
-    it('should convert ellipse to path on click', () => {
-      context.convertShapeToPath = vi.fn((nodeId: string) => {
-        const pathId = context.generateId();
-        const pathNode: PathNode = {
-          id: pathId,
-          name: 'Ellipse (Path)',
-          type: 'path',
-          parent: null,
-          children: [],
-          transform: createDefaultTransform(),
-          visible: true,
-          locked: false,
-          opacity: 1,
-          blendMode: 'normal',
-          points: [
-            createPoint(30, 0),
-            createPoint(0, 20),
-            createPoint(-30, 0),
-            createPoint(0, -20),
-          ],
-          closed: true,
-          fills: [],
-          strokes: [],
-        };
-        context.sceneGraph.addNode(pathNode);
-        context.sceneGraph.removeNode(nodeId);
-        context.setSelectedIds([pathId]);
-        return pathId;
-      });
-
-      const ellipse = createTestEllipse(context, 30, 20);
-
-      tool.onPointerDown(createMockPointerEvent({ worldPosition: { x: 0, y: 0 }, button: 0 }));
-      tool.onPointerUp(createMockPointerEvent({ worldPosition: { x: 0, y: 0 } }));
-
-      expect(context.convertShapeToPath).toHaveBeenCalledWith(ellipse.id);
     });
 
     it('should not convert path nodes (already a path)', () => {
@@ -2264,46 +2158,6 @@ describe('DirectSelectionTool', () => {
 
       // Path nodes should go through normal point selection, not conversion
       expect(context.convertShapeToPath).not.toHaveBeenCalled();
-    });
-
-    it('should select all points after converting shape to path', () => {
-      context.convertShapeToPath = vi.fn((nodeId: string) => {
-        const pathId = context.generateId();
-        const pathNode: PathNode = {
-          id: pathId,
-          name: 'Rect (Path)',
-          type: 'path',
-          parent: null,
-          children: [],
-          transform: createDefaultTransform(),
-          visible: true,
-          locked: false,
-          opacity: 1,
-          blendMode: 'normal',
-          points: [
-            createPoint(-25, -15),
-            createPoint(25, -15),
-            createPoint(25, 15),
-            createPoint(-25, 15),
-          ],
-          closed: true,
-          fills: [],
-          strokes: [],
-        };
-        context.sceneGraph.addNode(pathNode);
-        context.sceneGraph.removeNode(nodeId);
-        context.setSelectedIds([pathId]);
-        return pathId;
-      });
-
-      const rect = createTestRectangle(context, 50, 30);
-
-      tool.onPointerDown(createMockPointerEvent({ worldPosition: { x: 0, y: 0 }, button: 0 }));
-      tool.onPointerUp(createMockPointerEvent({ worldPosition: { x: 0, y: 0 } }));
-
-      // After conversion, all 4 points should be selected
-      const selected = tool.getSelectedPoints();
-      expect(selected.length).toBe(4);
     });
   });
 
@@ -2852,7 +2706,7 @@ describe('DirectSelectionTool', () => {
       expect(tool.getSelectedPoints()).toEqual([{ nodeId: 'img', pointIndex: 0 }]);
     });
 
-    it('turns a rectangle on the artboard into a path to edit', () => {
+    it('picks a rectangle on the artboard, leaving it a rectangle until its points are edited', () => {
       const artboard = addArtboard();
       const rect: RectangleNode = {
         id: 'rect',
@@ -2877,7 +2731,8 @@ describe('DirectSelectionTool', () => {
 
       click({ x: 210, y: 210 });
 
-      expect(convertShapeToPath).toHaveBeenCalledWith('rect');
+      expect(convertShapeToPath).not.toHaveBeenCalled();
+      expect(context.getSelectedIds().has('rect')).toBe(true);
     });
 
     it('selects a group on the artboard, then enters it to edit its paths', () => {

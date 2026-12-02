@@ -18,7 +18,7 @@ import type { Matrix3, Node, PathPoint, Vector2 } from '@quar/types';
 import type { SceneGraph } from '../SceneGraph';
 import { mat3 } from '../math';
 import { nearestPathSegment, pointFrameLookup, type PathSkinPose } from './pathEditing';
-import { editablePoints } from './vertexSource';
+import { editablePoints, outlinePath } from './vertexSource';
 
 /** Something to take hold of, where it is on the page and how far it reaches. */
 export interface Reachable<T> {
@@ -102,7 +102,7 @@ export class PathHitTester {
 
   /** A path's or picture's skinning now, when its bones bend it. */
   pose(node: Node): PathSkinPose | null {
-    if ((node.type !== 'path' && node.type !== 'image') || !node.skinData) return null;
+    if (!editablePoints(node) || !('skinData' in node) || !node.skinData) return null;
     if (!this.poses.has(node.id)) this.poses.set(node.id, this.skinPoseOf(node));
     return this.poses.get(node.id) ?? null;
   }
@@ -112,10 +112,8 @@ export class PathHitTester {
     let frames = this.frameMaps.get(node.id);
     if (!frames) {
       const world = this.world(node);
-      frames =
-        node.type === 'path' || node.type === 'image'
-          ? pointFrameLookup(editablePoints(node) ?? [], world, this.pose(node))
-          : () => world;
+      const points = editablePoints(node);
+      frames = points ? pointFrameLookup(points, world, this.pose(node)) : () => world;
       this.frameMaps.set(node.id, frames);
     }
     return frames;
@@ -129,7 +127,8 @@ export class PathHitTester {
 
   /** A path point's handle ends where they're drawn on the page (null for none). */
   handlesOnPage(node: Node, index: number): { in: Vector2 | null; out: Vector2 | null } {
-    const point = node.type === 'path' ? editablePoints(node)?.[index] : undefined;
+    // (A picture's corners have none)
+    const point = node.type === 'image' ? undefined : editablePoints(node)?.[index];
     if (!point) return { in: null, out: null };
     const frame = this.frames(node)(index);
     const end = (handle: Vector2 | null) =>
@@ -164,7 +163,7 @@ export class PathHitTester {
   ): Generator<Reachable<HandleTarget>> {
     for (const { nodeId, pointIndex } of picked) {
       const node = this.sceneGraph.getNode(nodeId);
-      if (node?.type !== 'path') continue;
+      if (!node) continue;
       const ends = this.handlesOnPage(node, pointIndex);
       if (ends.in) yield { target: { type: 'handle-in', nodeId, pointIndex }, at: ends.in, reach };
       if (ends.out) {
@@ -199,8 +198,10 @@ export class PathHitTester {
   segmentAt(at: Vector2, layers: Iterable<Node>, reach: number): SegmentTarget | null {
     let best: (SegmentTarget & { distance: number }) | null = null;
     for (const node of layers) {
-      if (node.type !== 'path') continue;
-      const nearest = nearestPathSegment(node, this.world(node), at, reach, this.pose(node));
+      // A shape's, as the path it would become
+      const path = outlinePath(node);
+      if (!path) continue;
+      const nearest = nearestPathSegment(path, this.world(node), at, reach, this.pose(node));
       if (nearest && (!best || nearest.distance < best.distance)) {
         best = { type: 'segment', nodeId: node.id, ...nearest };
       }

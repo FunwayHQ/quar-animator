@@ -51,7 +51,8 @@ export abstract class PointsEdit implements DirectGesture {
 
   constructor(
     protected readonly context: ToolContext,
-    private readonly beginChange: () => void
+    /** Begins the undo step, the layers edited known (shapes among them become paths). */
+    private readonly beginChange: (edited: Set<string>) => void
   ) {}
 
   abstract update(world: Vector2, free: boolean): void;
@@ -78,7 +79,7 @@ export abstract class PointsEdit implements DirectGesture {
   protected start(): void {
     if (this.changed) return;
     this.changed = true;
-    this.beginChange();
+    this.beginChange(this.edited);
   }
 
   /** One write of a layer's points. */

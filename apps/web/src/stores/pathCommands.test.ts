@@ -269,6 +269,37 @@ describe('path commands (store)', () => {
       expect(useEditorStore.getState().directSelectionPoints).toEqual([]);
     });
 
+    it('cuts a rectangle at its picked corner: a path then, in the cut’s one undo step (T6.20)', () => {
+      sceneGraph.addNode({
+        id: 'box',
+        name: 'box',
+        type: 'rectangle',
+        parent: null,
+        children: [],
+        transform: createDefaultTransform(),
+        visible: true,
+        locked: false,
+        opacity: 1,
+        blendMode: 'normal',
+        width: 100,
+        height: 60,
+        cornerRadius: [0, 0, 0, 0],
+        fills: [],
+        strokes: [],
+      } as never);
+      useEditorStore.setState({ directSelectionPoints: [{ nodeId: 'box', pointIndex: 1 }] });
+      const steps = useEditorStore.getState().undoStack.length;
+      useEditorStore.getState().cutPathsAtSelectedPoints(sceneGraph);
+      const box = sceneGraph.getNode('box') as PathNode;
+      expect(box.type).toBe('path');
+      expect(box.closed).toBe(false);
+      expect(box.points).toHaveLength(5);
+      expect('width' in box).toBe(false);
+      expect(useEditorStore.getState().undoStack.length).toBe(steps + 1);
+      useEditorStore.getState().undo(sceneGraph);
+      expect(sceneGraph.getNode('box')?.type).toBe('rectangle');
+    });
+
     it('opens a closed path at the point', () => {
       sceneGraph.updateNode('p', { closed: true });
       useEditorStore.setState({ directSelectionPoints: [{ nodeId: 'p', pointIndex: 1 }] });

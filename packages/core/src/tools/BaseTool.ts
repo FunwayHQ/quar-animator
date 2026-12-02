@@ -23,6 +23,7 @@ import { SelectionManager } from '../selection';
 import { mat3, screenTolerance } from '../math';
 import { PathHitTester, type PickedPoint } from '../path/PathHitTester';
 import type { PathSkinPose } from '../path/pathEditing';
+import { editablePoints } from '../path/vertexSource';
 
 // ============================================================================
 // Types
@@ -367,7 +368,7 @@ export abstract class BaseTool {
 
   /** A bound path's or picture's skinning now, as the renderer has it (null when it isn't bound). */
   protected skinPoseOf(node: Node): PathSkinPose | null {
-    if ((node.type !== 'path' && node.type !== 'image') || !node.skinData) return null;
+    if (!editablePoints(node) || !('skinData' in node) || !node.skinData) return null;
     const vertices = this.context.getTessellatedVertices?.(node.id);
     const deformed = this.context.getDeformedVertices?.(node.id);
     const linear = this.context.getVertexSkinMatrices?.(node.id);

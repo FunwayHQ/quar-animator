@@ -15,6 +15,7 @@ import {
   PointMagnetTool,
   BrushTool,
   EraserTool,
+  outlinePath,
 } from '@quar/core';
 import { compactMorphOffsets } from '@quar/rigging';
 import type { MorphVertexOffset } from '@quar/types';
@@ -299,7 +300,9 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
       for (const id of useEditorStore.getState().selectedNodeIds) {
         const node = graph.getNode(id);
         if (!node || !isShown(graph, node)) continue;
-        if (node.type === 'path') paths.push(node);
+        // A shape's points show as the path it would become (T6.20)
+        const path = outlinePath(node);
+        if (path) paths.push(path);
         else if (node.type === 'image') images.push(node);
       }
       const shown = overlay.get();

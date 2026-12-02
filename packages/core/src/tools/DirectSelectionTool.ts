@@ -3,15 +3,7 @@
  * Allows editing individual path points and bezier handles
  */
 
-import type {
-  CanvasPointerEvent,
-  PathNode,
-  Vector2,
-  Node,
-  Rect,
-  Matrix3,
-  ImageNode,
-} from '@quar/types';
+import type { CanvasPointerEvent, Vector2, Node, Rect, Matrix3, ImageNode } from '@quar/types';
 import { BaseTool, artboardLabelAt, type ToolContext } from './BaseTool';
 import { vec2, mat3, rect } from '../math';
 import { convertPointType as convertPointTypeUtil } from '../path/pointUtils';
@@ -40,7 +32,7 @@ import {
 import { PointDragGesture } from './direct/PointDragGesture';
 import { HandleDragGesture } from './direct/HandleDragGesture';
 import { BendGesture } from './direct/BendGesture';
-import { editablePoints, getImagePoints, withPoints } from '../path/vertexSource';
+import { editablePoints, isOutlineShape, outlinePath, withPoints } from '../path/vertexSource';
 
 /** The layers Direct Selection picks from the canvas: those with points to edit, or to be. */
 const DIRECT_HIT_TYPES = new Set<Node['type']>([
@@ -204,12 +196,13 @@ export class DirectSelectionTool extends BaseTool {
     // On a segment: a drag bends it (a click still picks the layer, on release)
     const segmentHit = this.hitTestSegment(worldPos);
     const segmentNode = segmentHit && this.context.sceneGraph.getNode(segmentHit.nodeId);
-    if (segmentHit && segmentNode?.type === 'path') {
+    const segmentPath = outlinePath(segmentNode ?? undefined);
+    if (segmentHit && segmentNode && segmentPath) {
       this.beginGesture(
         new BendGesture(
           this.context,
           this.changeStarter,
-          segmentNode,
+          segmentPath,
           segmentHit.segmentIndex,
           segmentHit.t,
           this.pointFrames(segmentNode)(segmentHit.segmentIndex),
@@ -237,8 +230,28 @@ export class DirectSelectionTool extends BaseTool {
     this.state.isDragging = true;
   }
 
-  /** What a gesture calls at its first change: the undo step begins (T2.2). */
-  private readonly changeStarter = (): void => this.beginChange();
+  /**
+   * What a gesture calls at its first change: the undo step begins (T2.2),
+   * and the shapes it edits become paths inside it (T6.20).
+   */
+  private readonly changeStarter = (edited: Set<string>): void => {
+    this.beginChange();
+    for (const id of edited) this.editedAsPath(id);
+  };
+
+  /**
+   * A layer about to have its points edited, once its undo step has begun:
+   * a rectangle, ellipse or polygon becomes a path first (in place, its id
+   * and animation kept, Q5), so the edit lands on points it really has.
+   */
+  private editedAsPath(nodeId: string): Node | undefined {
+    const node = this.context.sceneGraph.getNode(nodeId);
+    if (isOutlineShape(node) && this.context.convertShapeToPath?.(nodeId)) {
+      this.hits = null; // it measured the shape
+      return this.context.sceneGraph.getNode(nodeId);
+    }
+    return node;
+  }
 
   /** A click off any point or handle: select, enter or convert the layer there. */
   private handleNodeClick(worldPos: Vector2, additive: boolean): void {
@@ -273,26 +286,8 @@ export class DirectSelectionTool extends BaseTool {
       return;
     }
 
-    // Click on a convertible shape → convert to path for point editing
-    if (
-      hitNode &&
-      (hitNode.type === 'rectangle' || hitNode.type === 'ellipse' || hitNode.type === 'polygon') &&
-      this.context.convertShapeToPath
-    ) {
-      const newId = this.context.convertShapeToPath(hitNode.id);
-      if (newId) {
-        this.clearPointSelection();
-        // Select all points of the new path node for immediate editing
-        const newNode = this.context.sceneGraph.getNode(newId);
-        if (newNode && newNode.type === 'path') {
-          const allPts = getAllPoints(newNode);
-          this.selectedPoints = allPts.map((_, pointIndex) => ({ nodeId: newId, pointIndex }));
-        }
-        return;
-      }
-    }
-
-    // Click on a non-path node → select it
+    // Click on a non-path node → select it (a shape too: its points show,
+    // and it stays a shape until they're edited, T6.20)
     if (hitNode && hitNode.type !== 'path') {
       this.clearPointSelection();
       if (additive) {
@@ -393,7 +388,7 @@ export class DirectSelectionTool extends BaseTool {
    */
   private snapDragDelta(delta: Vector2, grabbed: Vector2): Vector2 {
     const others: Vector2[] = [];
-    for (const node of [...this.getPathNodes(), ...this.getImageNodes()]) {
+    for (const node of this.editableLayers()) {
       const points = editablePoints(node) ?? [];
       const frames = this.pointFrames(node);
       points.forEach((point, pointIndex) => {
@@ -483,7 +478,7 @@ export class DirectSelectionTool extends BaseTool {
       byNode.set(sel.nodeId, [...(byNode.get(sel.nodeId) ?? []), sel.pointIndex]);
     }
     for (const [nodeId, indices] of byNode) {
-      const node = this.context.sceneGraph.getNode(nodeId);
+      const node = this.editedAsPath(nodeId);
       const current = editablePoints(node);
       if (!node || !current) continue;
       const frames = this.pointFrames(node);
@@ -521,7 +516,7 @@ export class DirectSelectionTool extends BaseTool {
 
   /** The segment nearest the pointer, within reach, measured along its curve. */
   private hitTestSegment(worldPos: Vector2): SegmentHit | null {
-    return this.tester.segmentAt(worldPos, this.getPathNodes(), this.screenPx(8));
+    return this.tester.segmentAt(worldPos, this.getOutlinedLayers(), this.screenPx(8));
   }
 
   // --------------------------------------------------------------------------
@@ -565,7 +560,7 @@ export class DirectSelectionTool extends BaseTool {
   private selectPointsInRect(area: Rect, additive: boolean): void {
     const picked: SelectedPoint[] = additive ? [...this.selectedPoints] : [];
     // In the order they're drawn (bottom up), paths before pictures, as picked before
-    const layers = [...this.getPathNodes().reverse(), ...this.getImageNodes().reverse()];
+    const layers = [...this.getOutlinedLayers().reverse(), ...this.getImageNodes().reverse()];
     for (const node of layers) {
       const points = editablePoints(node) ?? [];
       const frames = this.pointFrames(node);
@@ -593,9 +588,9 @@ export class DirectSelectionTool extends BaseTool {
   private selectAllPointsInSelectedPaths(): void {
     const picked: SelectedPoint[] = [];
     for (const nodeId of this.context.getSelectedIds()) {
-      const node = this.context.sceneGraph.getNode(nodeId);
-      if (node?.type === 'path') {
-        getAllPoints(node).forEach((_, pointIndex) => picked.push({ nodeId, pointIndex }));
+      const path = outlinePath(this.context.sceneGraph.getNode(nodeId));
+      if (path && !this.isLockedInScene(path)) {
+        getAllPoints(path).forEach((_, pointIndex) => picked.push({ nodeId, pointIndex }));
       }
     }
     this.selectedPoints = picked;
@@ -621,7 +616,7 @@ export class DirectSelectionTool extends BaseTool {
 
     // Delete points from each node, respecting contour boundaries
     for (const [nodeId, indices] of pointsByNode) {
-      const node = this.context.sceneGraph.getNode(nodeId) as PathNode;
+      const node = this.editedAsPath(nodeId);
       if (!node || node.type !== 'path') continue;
       const before = structuredClone(node);
 
@@ -639,9 +634,10 @@ export class DirectSelectionTool extends BaseTool {
   }
 
   private addPointToSegment(hit: SegmentHit): void {
-    const node = this.context.sceneGraph.getNode(hit.nodeId) as PathNode;
-    if (!node || node.type !== 'path') return;
+    if (!outlinePath(this.context.sceneGraph.getNode(hit.nodeId))) return;
     this.context.onTransformStart?.();
+    const node = this.editedAsPath(hit.nodeId);
+    if (!node || node.type !== 'path') return;
     const before = structuredClone(node);
 
     // Split the curve where it was hit (t is the same in local space), so
@@ -663,7 +659,9 @@ export class DirectSelectionTool extends BaseTool {
    * - If corner: convert to smooth (add default handles based on neighbors)
    */
   private convertPointType(nodeId: string, pointIndex: number): void {
-    const node = this.context.sceneGraph.getNode(nodeId) as PathNode;
+    if (!editablePoints(this.context.sceneGraph.getNode(nodeId))?.[pointIndex]) return;
+    this.context.onTransformStart?.();
+    const node = this.editedAsPath(nodeId);
     if (!node || node.type !== 'path') return;
 
     const allPts = getAllPoints(node);
@@ -682,7 +680,6 @@ export class DirectSelectionTool extends BaseTool {
     const prevPoint = prevIdx >= 0 ? allPts[prevIdx] : null;
     const nextPoint = nextIdx >= 0 && nextIdx !== pointIndex ? allPts[nextIdx] : null;
 
-    this.context.onTransformStart?.();
     const newAll = [...allPts];
     newAll[pointIndex] = convertPointTypeUtil(
       point,
@@ -710,19 +707,23 @@ export class DirectSelectionTool extends BaseTool {
    * else at the top level), unlocked, topmost first: the layers whose
    * points can be picked.
    */
-  private editableLayers(): (PathNode | ImageNode)[] {
-    const layers: (PathNode | ImageNode)[] = [];
+  private editableLayers(): Node[] {
+    // Shapes too, when the app can make them paths as they're edited (T6.20)
+    const shapes = !!this.context.convertShapeToPath;
+    const layers: Node[] = [];
     this.context.sceneGraph.traverseVisible((node: Node) => {
-      if ((node.type === 'path' || node.type === 'image') && !this.isLockedInScene(node)) {
+      const editable =
+        node.type === 'path' || node.type === 'image' || (shapes && isOutlineShape(node));
+      if (editable && !this.isLockedInScene(node)) {
         if (this.resolveHitToScope(node)?.id === node.id) layers.push(node);
       }
     });
     return layers.reverse();
   }
 
-  /** The paths in scope, topmost first. */
-  private getPathNodes(): PathNode[] {
-    return this.editableLayers().filter((node): node is PathNode => node.type === 'path');
+  /** The paths in scope, and the shapes shown as the paths they'd become, topmost first. */
+  private getOutlinedLayers(): Node[] {
+    return this.editableLayers().filter((node) => node.type !== 'image');
   }
 
   /** The pictures in scope (their corners can be pulled), topmost first. */
@@ -881,13 +882,7 @@ export class DirectSelectionTool extends BaseTool {
     const countOf = (nodeId: string): number => {
       let count = counts.get(nodeId);
       if (count === undefined) {
-        const node = sg.getNode(nodeId);
-        count =
-          node?.type === 'path'
-            ? getAllPoints(node).length
-            : node?.type === 'image'
-              ? getImagePoints(node).length
-              : 0;
+        count = editablePoints(sg.getNode(nodeId))?.length ?? 0;
         counts.set(nodeId, count);
       }
       return count;
