@@ -588,3 +588,26 @@ describe('the Pen keeps the path it finishes (T6.17, P11)', () => {
     expect(paths(h)[0]!.points).toHaveLength(3);
   });
 });
+
+describe('Space moves the Pen’s point being placed (T6.18, P12)', () => {
+  it('goes to the Pen mid-drag, not to playback', () => {
+    useEditorStore.setState({ isPlaying: false });
+    const h = renderCanvasHarness({ tool: 'pen' });
+    h.click({ x: 0, y: 0 });
+    h.press({ x: 100, y: 0 });
+    h.move({ x: 130, y: 0 });
+    h.keyDown(' ', { code: 'Space' });
+    h.move({ x: 130, y: 50 });
+    h.keyUp(' ', { code: 'Space' });
+    h.release({ x: 130, y: 50 });
+    h.keyDown('Enter');
+    expect(useEditorStore.getState().isPlaying).toBe(false);
+    const path = h.sceneGraph.getRootNodes().find((node) => node.type === 'path') as Node & {
+      points: { position: Vector2 }[];
+    };
+    const m = h.sceneGraph.getWorldTransform(path.id);
+    const placed = path.points[1]!.position;
+    expect(placed.x + m.tx).toBeCloseTo(100, 6);
+    expect(placed.y + m.ty).toBeCloseTo(50, 6);
+  });
+});

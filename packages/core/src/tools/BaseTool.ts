@@ -328,6 +328,43 @@ export abstract class BaseTool {
     return screenTolerance(px, this.context.camera.zoom);
   }
 
+  /**
+   * A point placed or dragged to `target` (world), snapped: onto the nearest
+   * of `points` within 6 px on screen (always), else onto guides and the grid
+   * when those snap settings are on, a guide winning on its axis within 5 px.
+   * Direct Selection's point drags and the Pen's points (P12) snap alike.
+   */
+  protected snapPoint(target: Vector2, points: Iterable<Vector2>): Vector2 {
+    let nearest: Vector2 | null = null;
+    let nearestDistance = this.screenPx(6);
+    for (const point of points) {
+      const distance = Math.hypot(point.x - target.x, point.y - target.y);
+      if (distance < nearestDistance) {
+        nearest = point;
+        nearestDistance = distance;
+      }
+    }
+    if (nearest) return { ...nearest };
+
+    const grid = this.context.getSnapToGrid?.() ? (this.context.getGridSize?.() ?? 20) : null;
+    const guides = this.context.getSnapToGuides?.() ? (this.context.getGuides?.() ?? []) : [];
+    const snapAxis = (value: number, axis: 'x' | 'y'): number => {
+      let best: number | null = null;
+      let bestDistance = this.screenPx(5);
+      for (const guide of guides) {
+        if (guide.axis !== axis) continue;
+        const distance = Math.abs(guide.position - value);
+        if (distance < bestDistance) {
+          best = guide.position;
+          bestDistance = distance;
+        }
+      }
+      if (best !== null) return best;
+      return grid ? Math.round(value / grid) * grid : value;
+    };
+    return { x: snapAxis(target.x, 'x'), y: snapAxis(target.y, 'y') };
+  }
+
   /** A bound path's or picture's skinning now, as the renderer has it (null when it isn't bound). */
   protected skinPoseOf(node: Node): PathSkinPose | null {
     if ((node.type !== 'path' && node.type !== 'image') || !node.skinData) return null;

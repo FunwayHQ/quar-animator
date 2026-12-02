@@ -372,7 +372,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
 
 - [x] **T6.17 — Finishing a path keeps it** [P11] · S · Q2
   - Escape and Enter finish it; so do double-click and clicking away with Ctrl/Cmd.
-- [ ] **T6.18 — The Pen snaps; Space moves the point being placed** [P12] · S
+- [x] **T6.18 — The Pen snaps; Space moves the point being placed** [P12] · S
 - [ ] **T6.19 — The Pen joins onto another open path's end** [P16] · M
 
 **Direct Selection**
@@ -1055,3 +1055,13 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - Shortcuts list and shortcuts.md: Enter or Esc finishes and keeps; double-click; Mod+click away; the symbol row says finishing. Guide: paths.md, which now says how to throw a path away: finish it, then Delete or undo.
   - Tutorial 3's Pen text no longer says Escape throws the path away (version 5).
   - Browser (new project, never saved): a path finished with Esc and one finished with a double-click were both kept, open, each with its points, and Selection took over; 0 console errors.
+- 2026-12-02: T6.18. The Pen snaps; Space moves the point being placed (P12):
+  - **Snapping.** Each point the Pen places snaps as Direct Selection's point drags do. It goes onto a point of another path within 6 px on screen (any seen, unlocked path but the one being carried on), else onto guides and the grid when Snap to Guides / Snap to Grid are on, a guide winning on its axis within 5 px. With Shift the 45° line wins instead.
+  - The dashed line to the pointer ends where a click would place the point, and a placed point dragged to move it snaps too.
+  - The snapping moved from Direct Selection into one `BaseTool.snapPoint(target, points)` shared by both tools; Direct Selection's 119 tests are unchanged. The Pen keeps the other paths' points while drawing (they don't change meanwhile).
+  - **Space.** Held while a new point's handles are dragged out, Space moves the point itself (handles with it). Let go, and the drag pulls the handles again from the point's new place, as in Illustrator. It reuses `isSpaceKey` and T6.9's route for Space to a busy tool (`canvasToolBusy`), so playback doesn't start.
+  - Tests:
+    - `PenTool.test.ts`, 5: onto another path's point within reach; onto the grid and a guide, the guide first; not with Shift; the line to the pointer ends at the snapped place; Space moves the point and then the handle again. All but the Shift guard fail on the old code.
+    - `Canvas.gestures.test.tsx`, 1: through the app, Space mid-drag moves the point and doesn't start playback.
+  - Shortcuts list and shortcuts.md: Space with the Pen. Guide: paths.md.
+  - Browser (new project, never saved), Snap to Grid on: points landed on grid lines. Space held mid-drag moved the third point, its handle pulled from there afterwards, and playback didn't start; 0 console errors.

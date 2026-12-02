@@ -109,6 +109,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       key('Shift', 'Hold: a rectangle, ellipse or artboard square, or round'),
       key('Alt', 'Hold: a shape or artboard drawn out from the middle'),
       key('Space', 'Hold, drawing a shape or artboard: move it'),
+      key('Space', 'Hold, dragging out a Pen point’s handles: move the point'),
       pair(['Up', 'Down'], 'Drawing a polygon or star: a side or point more, or fewer'),
       key('Esc', 'Give up on the shape, brush or eraser stroke, or the drag'),
       key('Shift', 'Hold, moving layers: only across, or only up and down'),

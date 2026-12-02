@@ -18,7 +18,11 @@ reshape any path point by point, and cut, join and combine them.
    smoothly through it. A press that moves less than 3 pixels on screen is
    still a click, and places a corner, whatever the zoom.
 4. Go on, a click or a drag for each point. A dashed line runs from the last
-   point to the pointer, where the next part will go.
+   point to the pointer, where the next part will go. Points snap as they're
+   placed: onto a point of another path they come near, and onto the grid and
+   the guides when **Snap to Grid** and **Snap to Guides** are on in the View
+   menu. While you drag out a point's handles, hold [[Space]] to move the
+   point itself; let go to carry on pulling the handles.
 5. Finish the path:
    - To close it, click its first point, once it has two points or more. A
      closed path is filled.

@@ -5,6 +5,8 @@
 
 import type { CanvasPointerEvent, Node, PathNode, PathPoint, Vector2 } from '@quar/types';
 import { BaseTool, type ToolContext } from './BaseTool';
+import { isSpaceKey } from './DragCreateTool';
+import { editablePoints } from '../path/vertexSource';
 import { createDefaultTransform, isEffectivelyLocked } from '../SceneGraph';
 import { vec2, mat3 } from '../math';
 import {
@@ -85,6 +87,12 @@ export class PenTool extends BaseTool {
   private continuing: { node: PathNode; fromStart: boolean } | null = null;
   private isDraggingHandle: boolean = false;
   private previewNode: PathNode | null = null;
+  /** The pointer's last place, unsnapped: where Space starts moving the point from. */
+  private lastRaw: Vector2 | null = null;
+  /** Space held while a new point's handle is dragged out: the point follows from here (P12). */
+  private spaceFrom: Vector2 | null = null;
+  /** The other paths' points a new point snaps onto, while drawing (they don't change meanwhile). */
+  private snapTargetsCache: Vector2[] | null = null;
 
   // Handle manipulation state
   private handleDragState: HandleDragState = {
@@ -106,10 +114,7 @@ export class PenTool extends BaseTool {
     if (event.button !== 0) return;
 
     const last = this.isDrawing ? this.currentPath[this.currentPath.length - 1] : undefined;
-    const worldPos =
-      event.shiftKey && last
-        ? constrainTo45(last.position, event.worldPosition)
-        : { ...event.worldPosition };
+    this.lastRaw = { ...event.worldPosition };
 
     if (this.isDrawing && this.finishesAt(event)) {
       this.finalizePath(false);
@@ -134,6 +139,7 @@ export class PenTool extends BaseTool {
       this.currentPath = [];
       this.previewNode = this.createPathNode([]);
     }
+    const worldPos = this.placeAt(event, last);
 
     // On the path drawn so far (T3.4, P6): the Pen tests it itself, with
     // the keys held, the nearest point or handle end winning
@@ -201,12 +207,26 @@ export class PenTool extends BaseTool {
     this.drawnHover = this.isDraggingHandle ? null : this.drawnTargetAt(event.worldPosition);
 
     const last = this.currentPath[this.currentPath.length - 1];
-    // Shift holds the next segment (or, while dragging one out, the handle) to 45°
-    const worldPos =
-      event.shiftKey && last && !this.isDraggingHandle
-        ? constrainTo45(last.position, event.worldPosition)
-        : { ...event.worldPosition };
+    // Where a click would place the next point: held to 45° by Shift, else
+    // snapped, so the line to the pointer ends there (P12)
+    const worldPos = this.isDraggingHandle ? { ...event.worldPosition } : this.placeAt(event, last);
     this.pointer = worldPos;
+
+    // Space held while dragging out a new point's handle: the point moves (P12)
+    if (this.spaceFrom && this.isDraggingHandle && this.handleDragState.mode === 'none') {
+      const point = this.currentPath[this.currentPath.length - 1];
+      if (point) {
+        point.position = vec2.add(
+          point.position,
+          vec2.subtract(event.worldPosition, this.spaceFrom)
+        );
+      }
+      this.spaceFrom = { ...event.worldPosition };
+      this.lastRaw = { ...event.worldPosition };
+      this.updatePreviewNode();
+      return;
+    }
+    this.lastRaw = { ...event.worldPosition };
 
     // If mouse button was released (e.g. mouseUp on overlay element), stop dragging
     if (this.isDraggingHandle && event.buttons === 0) {
@@ -221,7 +241,8 @@ export class PenTool extends BaseTool {
       } else if (this.handleDragState.mode === 'move-point') {
         // Moving a placed point, its handles with it
         const { pointIndex, offset } = this.handleDragState;
-        this.movePoint(pointIndex, vec2.add(event.worldPosition, offset ?? { x: 0, y: 0 }));
+        const to = vec2.add(event.worldPosition, offset ?? { x: 0, y: 0 });
+        this.movePoint(pointIndex, this.snapPoint(to, this.snapTargets()));
       } else {
         // Creating a new point - update handle of the last point
         const lastPoint = this.currentPath[this.currentPath.length - 1]!;
@@ -264,7 +285,36 @@ export class PenTool extends BaseTool {
 
   onPointerUp(_event: CanvasPointerEvent): void {
     this.isDraggingHandle = false;
+    this.spaceFrom = null;
     this.handleDragState = { mode: 'none', pointIndex: -1, handleType: 'out' };
+  }
+
+  /**
+   * Where a press puts a point (P12): with Shift, on the line from the last
+   * point held to 45°; else snapped, onto another path's point within reach,
+   * else onto guides and the grid when those are on.
+   */
+  private placeAt(event: CanvasPointerEvent, last: PathPoint | undefined): Vector2 {
+    if (event.shiftKey && last) return constrainTo45(last.position, event.worldPosition);
+    return this.snapPoint(event.worldPosition, this.snapTargets());
+  }
+
+  /** The points, in world space, of the other paths that are seen and unlocked. */
+  private snapTargets(): Vector2[] {
+    if (this.snapTargetsCache) return this.snapTargetsCache;
+    const sceneGraph = this.context.sceneGraph;
+    const targets: Vector2[] = [];
+    sceneGraph.traverseVisible((node) => {
+      if (node.type !== 'path' || node.id === this.continuing?.node.id) return;
+      if (isEffectivelyLocked(sceneGraph, node) || this.context.isHiddenOnCanvas?.(node.id)) return;
+      const world = sceneGraph.getWorldTransform(node.id);
+      for (const point of editablePoints(node) ?? []) {
+        targets.push(mat3.transformPoint(world, point.position));
+      }
+    });
+    // Kept while drawing: the other paths don't change meanwhile
+    if (this.isDrawing) this.snapTargetsCache = targets;
+    return targets;
   }
 
   // --------------------------------------------------------------------------
@@ -273,6 +323,14 @@ export class PenTool extends BaseTool {
 
   onKeyDown(event: KeyboardEvent): void {
     if (!this.isDrawing) return;
+
+    // Space held while dragging out a new point's handle moves the point (P12)
+    if (isSpaceKey(event)) {
+      if (this.isDraggingHandle && this.handleDragState.mode === 'none' && this.lastRaw) {
+        this.spaceFrom ??= { ...this.lastRaw };
+      }
+      return;
+    }
 
     switch (event.key) {
       // Both finish the path, open, and keep it, as in Figma and Illustrator
@@ -297,6 +355,11 @@ export class PenTool extends BaseTool {
   private finishesAt(event: CanvasPointerEvent): boolean {
     if ((event.clickCount ?? 1) >= 2) return true;
     return (event.ctrlKey || event.metaKey) && !this.drawnTargetAt(event.worldPosition);
+  }
+
+  onKeyUp(event: KeyboardEvent): void {
+    // Let go of Space: the drag pulls the handle out again, from where the point is now
+    if (isSpaceKey(event)) this.spaceFrom = null;
   }
 
   /** While a point's handle is dragged out (the button held). */
@@ -693,6 +756,9 @@ export class PenTool extends BaseTool {
     this.isDraggingHandle = false;
     this.previewNode = null;
     this.pointer = null;
+    this.lastRaw = null;
+    this.spaceFrom = null;
+    this.snapTargetsCache = null;
     this.resetState();
   }
 

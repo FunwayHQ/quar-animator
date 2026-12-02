@@ -1151,3 +1151,111 @@ describe('finishing a path keeps it (P11, Q2)', () => {
     }
   );
 });
+
+describe('the Pen snaps; Space moves the point being placed (P12)', () => {
+  const pathAt = (h: ReturnType<typeof managerHarness>, points: Array<[number, number]>) => {
+    h.sceneGraph.addNode({
+      id: 'other',
+      name: 'Other',
+      type: 'path',
+      parent: null,
+      children: [],
+      transform: createDefaultTransform(),
+      visible: true,
+      locked: false,
+      opacity: 1,
+      blendMode: 'normal',
+      points: points.map(([x, y]) => ({
+        position: { x, y },
+        handleIn: null,
+        handleOut: null,
+        type: 'corner' as const,
+      })),
+      closed: false,
+      fills: [],
+      strokes: [],
+    } as PathNode);
+  };
+  const newPath = (h: ReturnType<typeof managerHarness>) => {
+    const path = h.sceneGraph
+      .getRootNodes()
+      .find((node): node is PathNode => node.type === 'path' && node.id !== 'other')!;
+    const m = h.sceneGraph.getWorldTransform(path.id);
+    return path.points.map((p) => ({
+      x: +(p.position.x + m.tx).toFixed(3),
+      y: +(p.position.y + m.ty).toFixed(3),
+      handleOut: p.handleOut,
+    }));
+  };
+  const at = (points: ReturnType<typeof newPath>) => points.map(({ x, y }) => ({ x, y }));
+
+  it('onto a point of another path within reach', () => {
+    const h = managerHarness();
+    // Its middle point: a press on an open end would carry that path on
+    pathAt(h, [
+      [0, 100],
+      [100, 100],
+      [300, 100],
+    ]);
+    h.manager.setActiveTool('pen');
+    h.click({ x: 103, y: 98 });
+    h.click({ x: 200, y: 0 });
+    h.key('Enter');
+    expect(at(newPath(h))).toEqual([
+      { x: 100, y: 100 },
+      { x: 200, y: 0 },
+    ]);
+  });
+
+  it('onto the grid and guides when those are on, a guide first', () => {
+    const h = managerHarness({
+      getSnapToGrid: () => true,
+      getGridSize: () => 20,
+      getSnapToGuides: () => true,
+      getGuides: () => [{ id: 'g', axis: 'x', position: 55 }],
+    });
+    h.manager.setActiveTool('pen');
+    h.click({ x: 47, y: 61 });
+    h.click({ x: 52, y: 133 });
+    h.key('Enter');
+    expect(at(newPath(h))).toEqual([
+      { x: 40, y: 60 },
+      { x: 55, y: 140 },
+    ]);
+  });
+
+  it('not with Shift, which keeps the line to 45° instead', () => {
+    const h = managerHarness({ getSnapToGrid: () => true, getGridSize: () => 20 });
+    h.manager.setActiveTool('pen');
+    h.click({ x: 0, y: 0 });
+    h.click({ x: 103, y: 4 }, { shiftKey: true });
+    h.key('Enter');
+    expect(at(newPath(h))[1]).toEqual({ x: 103, y: 0 });
+  });
+
+  it('the line to the pointer ends where a click would place the point', () => {
+    const h = managerHarness({ getSnapToGrid: () => true, getGridSize: () => 20 });
+    h.manager.setActiveTool('pen');
+    h.click({ x: 0, y: 0 });
+    h.move({ x: 47, y: 61 });
+    const pen = h.manager.getActiveTool() as PenTool;
+    expect(pen.getRubberBand()?.to).toEqual({ x: 40, y: 60 });
+  });
+
+  it('Space held while a handle is dragged out moves the point; let go, the handle again', () => {
+    const h = managerHarness();
+    h.manager.setActiveTool('pen');
+    h.click({ x: 0, y: 0 });
+    h.press({ x: 100, y: 0 });
+    h.move({ x: 130, y: 0 });
+    h.keyDown(' ', { code: 'Space' });
+    h.move({ x: 130, y: 50 });
+    h.keyUp(' ', { code: 'Space' });
+    h.move({ x: 160, y: 50 });
+    h.release({ x: 160, y: 50 });
+    h.key('Enter');
+    const [, placed] = newPath(h);
+    expect({ x: placed!.x, y: placed!.y }).toEqual({ x: 100, y: 50 });
+    expect(placed!.handleOut).toEqual({ x: 60, y: 0 });
+  });
+});

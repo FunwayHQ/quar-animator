@@ -392,42 +392,16 @@ export class DirectSelectionTool extends BaseTool {
    * when those snap settings are on (a guide wins on its axis when close).
    */
   private snapDragDelta(delta: Vector2, grabbed: Vector2): Vector2 {
-    const target = vec2.add(grabbed, delta);
-
-    let nearest: Vector2 | null = null;
-    let nearestDistance = this.screenPx(6);
+    const others: Vector2[] = [];
     for (const node of [...this.getPathNodes(), ...this.getImageNodes()]) {
       const points = editablePoints(node) ?? [];
       const frames = this.pointFrames(node);
       points.forEach((point, pointIndex) => {
         if (this.isPointSelected(node.id, pointIndex)) return; // they're moving too
-        const world = mat3.transformPoint(frames(pointIndex), point.position);
-        const distance = vec2.distance(world, target);
-        if (distance < nearestDistance) {
-          nearest = world;
-          nearestDistance = distance;
-        }
+        others.push(mat3.transformPoint(frames(pointIndex), point.position));
       });
     }
-    if (nearest) return vec2.subtract(nearest, grabbed);
-
-    const grid = this.context.getSnapToGrid?.() ? (this.context.getGridSize?.() ?? 20) : null;
-    const guides = this.context.getSnapToGuides?.() ? (this.context.getGuides?.() ?? []) : [];
-    const snapAxis = (value: number, axis: 'x' | 'y'): number => {
-      let best: number | null = null;
-      let bestDistance = this.screenPx(5);
-      for (const guide of guides) {
-        if (guide.axis !== axis) continue;
-        const distance = Math.abs(guide.position - value);
-        if (distance < bestDistance) {
-          best = guide.position;
-          bestDistance = distance;
-        }
-      }
-      if (best !== null) return best;
-      return grid ? Math.round(value / grid) * grid : value;
-    };
-    return vec2.subtract({ x: snapAxis(target.x, 'x'), y: snapAxis(target.y, 'y') }, grabbed);
+    return vec2.subtract(this.snapPoint(vec2.add(grabbed, delta), others), grabbed);
   }
 
   // --------------------------------------------------------------------------
