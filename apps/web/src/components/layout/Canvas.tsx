@@ -20,6 +20,8 @@ import { ArtboardOverlay } from '../canvas/ArtboardOverlay';
 import { SequenceBadgesOverlay } from '../canvas/SequenceBadgesOverlay';
 import { GuideOverlay } from '../canvas/GuideOverlay';
 import { ToolMarquee, ToolPenPath, ToolPoints, ToolSmartGuides } from '../canvas/ToolOverlays';
+import { HoverOutline } from '../canvas/HoverOutline';
+import { useHoveredLayer } from '../../stores/hoveredLayer';
 import { WeightPaintOverlay } from '../canvas/WeightPaintOverlay';
 import { PointMagnetOverlay } from '../canvas/PointMagnetOverlay';
 import { EraserCursorOverlay } from '../canvas/EraserCursorOverlay';
@@ -617,10 +619,17 @@ export function Canvas({
         aria-label="Drawing canvas"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
+        // Off the canvas, or onto a handle over it: nothing a click here would select
+        onPointerLeave={() => useHoveredLayer.getState().set(null)}
         onMouseDown={navigation.onMouseDown}
         onKeyDown={handleKeyDown}
         onKeyUp={handleKeyUp}
         onContextMenu={handleContextMenu}
+      />
+      <HoverOutline
+        sceneGraph={sceneGraph}
+        camera={cameraRef.current}
+        posed={(id) => deformedBoundsRef.current.get(id) ?? null}
       />
       {!editingTextNodeId && !pointsShown && (
         <SelectionOverlay

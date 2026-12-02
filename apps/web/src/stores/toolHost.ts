@@ -34,6 +34,7 @@ import type {
   Vector2,
 } from '@quar/types';
 import { useEditorStore } from './editorStore';
+import { useHoveredLayer } from './hoveredLayer';
 import type { EditorStore, KeyframeEntry } from './editorStore';
 import { remapVertexTracks } from './vertexTracks';
 import { tracksAfterErase } from './eraseTracks';
@@ -260,6 +261,7 @@ export function createToolHost(host: ToolHostOptions): ToolHost {
     // Layers a tool took away whole go with their animation and rigging
     removeLayers: (ids: string[]) => store().removeToolLayers(scene(), ids),
     duplicateLayers: (ids: string[]) => store().duplicateLayers(scene(), ids),
+    setHoveredLayer: (id: string | null) => useHoveredLayer.getState().set(id),
     // A layer kept in place as its artboard's middle moved: its keyframes follow
     reexpressPlacement: (nodeId: string, m: Matrix3) =>
       store().reexpressPlacement(scene(), nodeId, m),

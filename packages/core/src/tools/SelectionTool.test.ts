@@ -3109,3 +3109,59 @@ describe('Alt-drag moves a copy (S18)', () => {
     expect(sg.getNode('r-copy')!.transform.position).toEqual({ x: 60, y: 0 });
   });
 });
+
+describe('the layer a click would select is the one hovered (S19)', () => {
+  const setup = () => {
+    const h = toolHarness((context) => new SelectionTool(context));
+    const sg = h.context.sceneGraph;
+    sg.addNode(createTestRectangle('r', 0, 0, 100, 100));
+    sg.addNode(createTestGroup('g', 300, 0));
+    sg.addNode(createTestRectangle('inner', 0, 0, 50, 50), 'g');
+    let hovered: string | null = null;
+    const heard = vi.fn((id: string | null) => {
+      hovered = id;
+    });
+    h.context.setHoveredLayer = heard;
+    return { h, heard, hovered: () => hovered };
+  };
+
+  it('names the layer under the pointer, and none over empty canvas', () => {
+    const { h, hovered } = setup();
+    h.move({ x: 10, y: 10 });
+    expect(hovered()).toBe('r');
+    h.move({ x: 200, y: 200 });
+    expect(hovered()).toBeNull();
+  });
+
+  it('names what a click picks: the group, or inside the group entered', () => {
+    const { h, hovered } = setup();
+    h.move({ x: 300, y: 0 });
+    expect(hovered()).toBe('g');
+    h.context.setEnteredGroupId?.('g');
+    h.move({ x: 301, y: 0 });
+    expect(hovered()).toBe('inner');
+  });
+
+  it('names none over a handle of the selection, which a press would take hold of', () => {
+    const { h, hovered } = setup();
+    h.context.setSelectedIds(['r']);
+    h.move({ x: 10, y: 10 });
+    expect(hovered()).toBe('r');
+    h.move({ x: 50, y: -50 });
+    expect(hovered()).toBeNull();
+  });
+
+  it('names none from a press until the pointer moves free again, nor once the tool goes', () => {
+    const { h, hovered } = setup();
+    h.move({ x: 10, y: 10 });
+    h.press({ x: 10, y: 10 });
+    expect(hovered()).toBeNull();
+    h.move({ x: 40, y: 10 });
+    expect(hovered()).toBeNull();
+    h.release();
+    h.move({ x: 41, y: 10 });
+    expect(hovered()).toBe('r');
+    h.tool.onDeactivate();
+    expect(hovered()).toBeNull();
+  });
+});

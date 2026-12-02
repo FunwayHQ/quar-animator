@@ -12,7 +12,8 @@ with moving around the canvas.
 ## Select layers {#select}
 
 Press [[V]] for the Selection tool (the arrow at the start of the toolbar).
-Then:
+As you point at a layer, a thin blue outline shows what a click there would
+select, and that layer's row lights up in the Layers panel. Then:
 
 - **Click a layer** on the canvas to select it. A click picks the layer in
   front. A click on a layer in a group selects the whole group (see
@@ -33,7 +34,8 @@ Then:
 
 You can also select in the Layers panel: click a layer's row, [[Mod]]+click to
 add or remove one, and [[Shift]]+click to select every row from the last one you
-clicked to this one.
+clicked to this one. Pointing at a row outlines its layer on the canvas, so you
+can see which one it is before you click.
 
 Hidden and locked layers can't be picked on the canvas, but you can still
 select them in the Layers panel (see [The Layers panel](#layers)).

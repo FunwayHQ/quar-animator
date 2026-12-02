@@ -24,6 +24,7 @@ import {
 import type { Node, GroupNode, MaskMode } from '@quar/types';
 import { useSceneGraph } from '../../contexts/SceneGraphContext';
 import { useEditorStore, getMaskSelection } from '../../stores/editorStore';
+import { useHoveredLayer } from '../../stores/hoveredLayer';
 import { followScene } from '../../stores/sceneFollow';
 import { ContextMenu } from '../common/ContextMenu';
 import type { ContextMenuEntry } from '../common/ContextMenu';
@@ -265,6 +266,8 @@ const LayerRow = memo(function LayerRow({
   const [expanded, setExpanded] = useState(true);
   const hasChildren = node.children && node.children.length > 0;
   const isRenaming = renamingNodeId === node.id;
+  // Under the pointer, here or on the canvas: lit, and outlined there (T6.3)
+  const hovered = useHoveredLayer((state) => state.id === node.id);
 
   const dropClass =
     dropTarget && dropTarget.nodeId === node.id
@@ -279,7 +282,7 @@ const LayerRow = memo(function LayerRow({
     <>
       {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events -- layer rows use click for selection, keyboard handled at panel level */}
       <div
-        className={`${styles.layerRow} ${selected ? styles.selected : ''} ${isDragging ? styles.dragging : ''} ${isEnteredGroup ? styles.enteredGroup : ''} ${dropClass}`}
+        className={`${styles.layerRow} ${selected ? styles.selected : ''} ${hovered ? styles.hovered : ''} ${isDragging ? styles.dragging : ''} ${isEnteredGroup ? styles.enteredGroup : ''} ${dropClass}`}
         style={{ paddingLeft: `${12 + depth * 16}px` }}
         role="button"
         tabIndex={0}
@@ -289,8 +292,13 @@ const LayerRow = memo(function LayerRow({
         onDoubleClick={() => onDoubleClick(node.id)}
         onContextMenu={(e) => onContextMenu(node.id, e)}
         onPointerDown={(e) => onPointerDown(node.id, e)}
+        onPointerEnter={() => useHoveredLayer.getState().set(node.id)}
+        onPointerLeave={() => {
+          if (useHoveredLayer.getState().id === node.id) useHoveredLayer.getState().set(null);
+        }}
         data-testid={`layer-row-${node.id}`}
         data-layer-id={node.id}
+        data-hovered={hovered || undefined}
       >
         {hasChildren ? (
           <button

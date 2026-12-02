@@ -100,6 +100,8 @@ export class SelectionTool extends BaseTool {
   // --------------------------------------------------------------------------
 
   onPointerDown(event: CanvasPointerEvent): void {
+    // No outline while a button is down
+    this.context.setHoveredLayer?.(null);
     // Only handle left mouse button
     if (event.button !== 0) return;
     // A new gesture: its change, if any, makes a step of its own
@@ -239,9 +241,12 @@ export class SelectionTool extends BaseTool {
   }
 
   onPointerMove(event: CanvasPointerEvent): void {
-    // Update cursor based on handle hover when not dragging
     if (!this.state.isDragging) {
-      this.updateCursorForHover(event.screenPosition);
+      // The cursor for a handle under the pointer; else the layer a click
+      // would select is outlined (S19)
+      const onHandle = this.updateCursorForHover(event.screenPosition);
+      const layer = onHandle ? null : this.layerAt(event.worldPosition, event.screenPosition);
+      this.context.setHoveredLayer?.(layer?.id ?? null);
     }
 
     if (!this.state.isDragging || !this.startPoint) return;
@@ -861,21 +866,19 @@ export class SelectionTool extends BaseTool {
     }
   }
 
-  /**
-   * Update cursor based on handle hover
-   */
-  private updateCursorForHover(screenPos: Vector2): void {
+  /** The cursor for what's under the pointer: a handle's, else the default. Whether it's over a handle. */
+  private updateCursorForHover(screenPos: Vector2): boolean {
     const selectedIds = this.context.getSelectedIds();
     if (selectedIds.size === 0) {
       this.currentCursor = 'default';
-      return;
+      return false;
     }
 
     const displayResult = this.frameOf(selectedIds);
 
     if (!displayResult) {
       this.currentCursor = 'default';
-      return;
+      return false;
     }
 
     const { bounds, rotation } = displayResult;
@@ -891,6 +894,7 @@ export class SelectionTool extends BaseTool {
     } else {
       this.currentCursor = 'default';
     }
+    return hitHandle !== null;
   }
 
   /**
@@ -965,6 +969,7 @@ export class SelectionTool extends BaseTool {
     this.cancel();
     this.forgetGesture();
     this.currentCursor = 'default';
+    this.context.setHoveredLayer?.(null);
     // Exit group when switching away from selection tool
     this.context.setEnteredGroupId?.(null);
   }

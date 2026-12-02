@@ -338,7 +338,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
 - [x] **T6.1 — Shift locks the axis while moving** [S17] · S
 - [x] **T6.2 — Alt-drag duplicates** [S18] · S-M
   - The copy keeps its animation, as Duplicate does; one undo step.
-- [ ] **T6.3 — Hover outline** [S19] · M
+- [x] **T6.3 — Hover outline** [S19] · M
   - On the canvas, for the layer a click would select; and in the Layers panel, both ways.
 - [ ] **T6.4 — Snapping while resizing** [S20] · M
   - Grid, guides and smart guides, on the moving edges.
@@ -929,3 +929,13 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - Shift held at the press still adds to or takes from the selection, so Shift+Alt starts as a selection change. Hold Alt, start the drag, then add Shift to lock the axis.
   - Guide: "Move, resize and rotate" and "Copy, paste and duplicate" in selecting-and-arranging.md; a row in shortcuts.md, and the same in Help › Keyboard Shortcuts.
   - Browser (new project, never saved): an Alt-dragged rectangle leaves the original in place and the copy, selected, on top in the Layers panel; one Cmd+Z takes the copy away; 0 console errors.
+- 2026-12-02: T6.3. A hover outline (S19). With the Selection tool, the layer a click would select is outlined in blue as the pointer passes over it (its box, turned with it, as the selection frame is), and its Layers row lights up. Pointing at a Layers row outlines its layer on the canvas, whatever the tool.
+  - The Selection tool reports the layer through a new `ToolContext.setHoveredLayer`, using the same rules a click uses (`layerAt`: the group entered, locks, artboard labels). It reports none over a selection handle, from a press until the pointer moves free again, and once the tool goes.
+  - The hover lives in a store of its own, `stores/hoveredLayer` (`useHoveredLayer`), outside the editor's. A hover changes nothing the scene draws, so it redraws neither the WebGL canvas (which redraws on any editor-store change) nor the panels that read the editor's state. Each Layers row reads only whether it is the one hovered.
+  - `components/canvas/HoverOutline` draws it, not for a selected layer, a hidden one, nor while a drag, playback or a text edit is on. The canvas clears the hover when the pointer leaves it (or goes onto a handle over it).
+  - Tests:
+    - `SelectionTool.test.ts` (4): the layer under the pointer, none over empty canvas; the group, or inside the group entered; none over a handle; none from a press until the pointer moves free, nor after the tool goes. All four fail on the old code.
+    - `Canvas.hover.test.tsx` (6): the outline at the layer's box and gone off it; the row lit; a hovered row outlines its layer under the Rectangle tool; a selected layer not outlined; gone on leaving the canvas, or on a press; not while playing. Four fail on the old code; the selected and playing tests pass there too, as guards.
+    - `Canvas.overlayRenders.test.tsx` (+1): hovering from layer to layer and off draws the Canvas component 0 times.
+  - Guide: "Select layers" in selecting-and-arranging.md. The chapter's pictures don't show a hover, so none were retaken.
+  - Browser (new project, never saved): an unselected ellipse is outlined, its row lit, while a selected rectangle keeps its dashed frame; empty canvas clears it; pointing at the Ellipse row outlines the ellipse; 0 console errors.

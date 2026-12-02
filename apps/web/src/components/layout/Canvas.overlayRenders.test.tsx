@@ -119,6 +119,51 @@ describe('what a tool shows redraws only itself (T5.3)', () => {
     renderNode.mockRestore();
   });
 
+  it('the hover outline goes from layer to layer without the canvas drawn again (T6.3)', () => {
+    const h = renderCanvasHarness({ tool: 'selection' });
+    const square = (id: string, x: number) =>
+      ({
+        id,
+        name: id,
+        type: 'rectangle',
+        parent: null,
+        children: [],
+        transform: {
+          position: { x, y: 0 },
+          rotation: 0,
+          scale: { x: 1, y: 1 },
+          anchor: { x: 0.5, y: 0.5 },
+          skew: { x: 0, y: 0 },
+        },
+        visible: true,
+        locked: false,
+        opacity: 1,
+        blendMode: 'normal',
+        width: 40,
+        height: 40,
+        cornerRadius: [0, 0, 0, 0],
+        fills: [],
+        strokes: [],
+      }) as never;
+    act(() => {
+      h.sceneGraph.addNode(square('a', 0));
+      h.sceneGraph.addNode(square('b', 100));
+    });
+    h.move({ x: 300, y: 300 });
+    const outlined = () => screen.queryByTestId('hover-outline')?.querySelector('rect');
+    expect(
+      draws(() => {
+        h.move({ x: 0, y: 0 });
+        expect(outlined()).toBeTruthy();
+        const first = outlined()?.getAttribute('x');
+        h.move({ x: 100, y: 0 });
+        expect(outlined()?.getAttribute('x')).not.toBe(first);
+        h.move({ x: 300, y: 300 });
+        expect(outlined()).toBeFalsy();
+      })
+    ).toBe(0);
+  });
+
   it('a cursor that changes over a handle is set on the canvas, which isn’t drawn again', () => {
     const h = renderCanvasHarness({ tool: 'selection' });
     h.sceneGraph.addNode({

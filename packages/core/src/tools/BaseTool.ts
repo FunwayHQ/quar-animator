@@ -114,6 +114,12 @@ export interface ToolContext {
    * the order of `ids`. Without it, an Alt-drag moves the layers themselves.
    */
   duplicateLayers?: (ids: string[]) => string[];
+  /**
+   * The layer a click would select now, as the pointer hovers (S19): the
+   * app outlines it, and its Layers row. Null when there's none, or the
+   * pointer is over a handle, or a button is down.
+   */
+  setHoveredLayer?: (id: string | null) => void;
   getSnapToGrid?: () => boolean;
   getGridSize?: () => number;
   getEnteredGroupId?: () => string | null;

@@ -56,3 +56,11 @@
 .unseen .pivot {
   opacity: 0.55;
 }
+
+/* The layer under the pointer, which a click would select (T6.3) */
+.hoverOutline {
+  fill: none;
+  stroke: #3b82f6;
+  stroke-width: 1.5;
+  pointer-events: none;
+}

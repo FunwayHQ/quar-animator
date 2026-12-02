@@ -105,11 +105,13 @@
   transition: background var(--duration-fast);
 }
 
-.layerRow:hover {
+.layerRow:hover,
+.layerRow.hovered {
   background: var(--color-bg-hover);
 }
 
-.layerRow:hover::before {
+.layerRow:hover::before,
+.layerRow.hovered::before {
   background: var(--color-border-default);
 }
 
@@ -196,7 +198,8 @@
   color: var(--color-text-tertiary);
 }
 
-.layerRow:hover .layerName {
+.layerRow:hover .layerName,
+.layerRow.hovered .layerName {
   color: var(--color-text-primary);
 }
 

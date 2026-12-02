@@ -63,6 +63,8 @@ export interface ToolManagerOptions {
   removeLayers?: (ids: string[]) => void;
   /** See `ToolContext.duplicateLayers`. */
   duplicateLayers?: (ids: string[]) => string[];
+  /** See `ToolContext.setHoveredLayer`. */
+  setHoveredLayer?: (id: string | null) => void;
   strokeAt?: (point: Vector2) => Stroke;
   getSnapToGrid?: () => boolean;
   getGridSize?: () => number;
@@ -322,6 +324,7 @@ export class ToolManager {
       reexpressPlacement: options.reexpressPlacement,
       removeLayers: options.removeLayers,
       duplicateLayers: options.duplicateLayers,
+      setHoveredLayer: options.setHoveredLayer,
       strokeAt: options.strokeAt,
       getSnapToGrid: options.getSnapToGrid,
       getGridSize: options.getGridSize,
