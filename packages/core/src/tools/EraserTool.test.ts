@@ -349,8 +349,8 @@ describe('EraserTool', () => {
       expect(resultNode.name).toBe('My Special Rectangle');
     });
 
-    it('should skip open paths', () => {
-      // Open path — should not be affected
+    it('cuts open paths as lines (D19)', () => {
+      // An open line the trail crosses: cut in two (tools/EraserTool.curves.test.ts)
       const path = createTestPath(
         0,
         0,
@@ -365,9 +365,8 @@ describe('EraserTool', () => {
 
       performStrokeErase({ x: 0, y: -50 }, { x: 0, y: 50 });
 
-      // Open path should remain unchanged
-      expect(context.sceneGraph.getNodeCount()).toBe(1);
-      expect(context.sceneGraph.getNode(path.id)).toBeDefined();
+      expect(context.sceneGraph.getNodeCount()).toBe(2);
+      expect((context.sceneGraph.getNode(path.id) as PathNode).closed).toBe(false);
     });
 
     it('should subtract from closed paths', () => {
@@ -1512,8 +1511,10 @@ describe('EraserTool', () => {
       tool.setMode('stroke');
       tool.setSize(20);
       performClickErase({ x: 450, y: 0 });
+      // A new hole in its band; the outline it didn't touch kept as it was (D19)
       const after = context.sceneGraph.getNode(ring.id) as PathNode;
-      expect(after.points).not.toEqual(ring.points);
+      expect(after.subpaths).toHaveLength(2);
+      expect(after.points).toEqual(ring.points);
     });
   });
 });

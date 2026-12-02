@@ -1,8 +1,11 @@
 /**
  * Eraser Tool for Quar Animator
  *
- * Stroke mode: accumulates a freehand stroke, then boolean-subtracts
- * that outline from every overlapping visible/unlocked shape.
+ * Stroke mode: accumulates a freehand stroke, then takes it out of every
+ * visible, unlocked shape it reaches. A filled shape loses the area under
+ * it, keeping its own curves elsewhere (the cut edge refitted as curves); a
+ * line (an open path, or a shape drawn by its stroke alone) is cut where the
+ * trail crosses it, its pieces open and on the curve it was (T7.3, D19).
  * Point mode: deletes individual path points that the eraser touches.
  * Supports undo via onTransformStart.
  */
@@ -20,9 +23,20 @@ import type {
 } from '@quar/types';
 import { BaseTool, type ErasedLayer, type ToolContext } from './BaseTool';
 import { vec2, mat3 } from '../math';
-import { tessellatePathToVertices, createPolygonPath } from '../path/pathUtils';
+import { applyCornerRadius, createEllipsePath, getPathLength } from '../path/pathUtils';
 import { generateBrushOutline, cornerPoint } from '../path/brushOutline';
 import { strokeForOpening, transformContour } from '../path/pathEditing';
+import { getShapeOutlinePoints } from '../path/shapeToPath';
+import {
+  closedRing,
+  curvedContours,
+  rangesOutside,
+  subContour,
+  trackContour,
+  type CutSource,
+  type TrackedContour,
+} from '../path/curveCut';
+import { paintOf } from '../selection/shapeHit';
 import { getNodeLocalBounds, transformBoundsToWorld } from '../selection/localBounds';
 import {
   fillRuleOf,
@@ -219,11 +233,10 @@ export class EraserTool extends BaseTool {
     const eraserRadius = this.screenPx(this.options.size);
 
     if (this.strokePoints.length < 2) {
-      // Single-click: create a circle
+      // Single-click: a circle, so its notch is round (D19)
       const center = this.strokePoints[0];
       if (!center) return null;
-      const circlePoints = createPolygonPath(center.x, center.y, eraserRadius, 24);
-      return circlePoints;
+      return createEllipsePath(center.x, center.y, eraserRadius, eraserRadius);
     }
 
     // Convert Vector2[] → corner PathPoint[] (spine)
@@ -237,62 +250,19 @@ export class EraserTool extends BaseTool {
   }
 
   /**
-   * Build a polygon-clipping MultiPolygon from the eraser outline.
-   */
-  private buildEraserMultiPolygon(outline: PathPoint[]): MultiPolygon | null {
-    const flat = tessellatePathToVertices(outline, true, this.cutTolerance());
-    if (flat.length < 6) return null; // Need at least 3 vertices
-
-    const ring: [number, number][] = [];
-    for (let i = 0; i < flat.length; i += 2) {
-      ring.push([flat[i]!, flat[i + 1]!]);
-    }
-
-    // Ensure closure for polygon-clipping
-    if (ring.length >= 3) {
-      const first = ring[0]!;
-      const last = ring[ring.length - 1]!;
-      if (Math.abs(first[0] - last[0]) > 1e-10 || Math.abs(first[1] - last[1]) > 1e-10) {
-        ring.push([first[0], first[1]]);
-      }
-    }
-
-    return [[ring as Ring]];
-  }
-
-  /**
-   * Compute AABB from the eraser outline for quick rejection.
-   */
-  private computeOutlineAABB(outline: PathPoint[]): {
-    minX: number;
-    minY: number;
-    maxX: number;
-    maxY: number;
-  } {
-    let minX = Infinity,
-      maxX = -Infinity,
-      minY = Infinity,
-      maxY = -Infinity;
-    for (const pt of outline) {
-      if (pt.position.x < minX) minX = pt.position.x;
-      if (pt.position.x > maxX) maxX = pt.position.x;
-      if (pt.position.y < minY) minY = pt.position.y;
-      if (pt.position.y > maxY) maxY = pt.position.y;
-    }
-    return { minX, minY, maxX, maxY };
-  }
-
-  /**
-   * Finalize the stroke-mode erase: generate outline, boolean-subtract from all overlapping shapes.
+   * Finalize the stroke-mode erase: the trail's outline, taken out of every
+   * shape it reaches.
    */
   private finalizeStrokeErase(): void {
     const outline = this.generateEraserOutline();
     if (!outline || outline.length < 3) return;
 
-    const eraserPoly = this.buildEraserMultiPolygon(outline);
-    if (!eraserPoly) return;
-
-    const eraserAABB = this.computeOutlineAABB(outline);
+    // The trail on the page, each vertex where on its outline it is
+    const tolerance = this.cutTolerance();
+    const trailContour = trackContour(outline, true, mat3.identity(), tolerance);
+    if (trailContour.ring.length < 3) return;
+    const trail: MultiPolygon = [[closedRing(trailContour)]];
+    const trailBox = ringBox(trailContour.ring);
 
     // Collect candidate nodes (don't modify during traversal)
     const candidates: Array<{
@@ -314,9 +284,6 @@ export class EraserTool extends BaseTool {
       // Skip locked nodes
       if (node.locked) return;
 
-      // Skip open paths (nodeToPolygon returns null for them anyway)
-      if (node.type === 'path' && !node.closed) return;
-
       candidates.push({ node, parentId: node.parent });
     });
 
@@ -325,69 +292,15 @@ export class EraserTool extends BaseTool {
     const removedIds = new Set<string>();
 
     for (const { node, parentId } of candidates) {
-      const worldMatrix = this.context.sceneGraph.getWorldTransform(node.id);
-
-      // Quick rejection by its box, then by the trail touching its outline:
-      // a trail in its hole or past a curve inside its box leaves it alone,
-      // without the cost of a cut (both kept while the shape stays the same)
-      const outline = outlineOf(node, worldMatrix);
-      if (outline.box && !boxesMeet(outline.box, eraserAABB)) continue;
-      const rings = ringsOf(node, outline, this.cutTolerance() / matrixScale(worldMatrix));
-      if (!rings) continue;
-      const fillRule = fillRuleOf(node);
-      if (!trailTouches(rings, fillRule, eraserPoly, eraserAABB)) continue;
-      const shapePoly = ringsToPolygon(rings, fillRule);
-
-      // Boolean subtract
-      let result: MultiPolygon;
-      try {
-        result = performBoolean(shapePoly, eraserPoly, 'subtract');
-      } catch {
-        continue; // polygon-clipping can throw on degenerate input
-      }
-
-      // Check if result is empty → remove node
-      if (!result || result.length === 0) {
-        this.ensureUndo();
-        removedIds.add(node.id);
-        continue;
-      }
-
-      // Convert result to contours
-      const contours = polygonToContours(result);
-      if (contours.length === 0) {
-        this.ensureUndo();
-        removedIds.add(node.id);
-        continue;
-      }
-
-      // The result the same as the shape (a trail that only grazed it): no
-      // change. One pass over both, point by point
-      const originalPoly = polygonToContours(shapePoly);
-      if (sameContours(originalPoly, contours)) continue;
-
-      // The result is in world space: back into the layer's own space, so it
-      // stays itself (its id, transform, look and animation), only its
-      // outline erased
-      const toLocal = mat3.invert(worldMatrix);
-      if (!toLocal) continue;
-      // A brush stroke keeps what was erased, to take it out again when
-      // its Width or Profile redraws it
-      const erased = eraserPoly.map((polygon) =>
-        polygon.map((ring) => ring.map(([x, y]) => mat3.transformPoint(toLocal, { x, y })))
-      );
-      // The largest piece stays this layer; each other one is a copy of it
-      const [first, ...rest] = erasedPieces(shapePoly, result)
-        .map((polygons) => polygonToContours(polygons).map((c) => transformContour(c, toLocal)))
-        .filter((piece) => piece.length > 0)
-        .map((piece) => erasedLayer(node, piece, erased));
-      if (!first) {
-        this.ensureUndo();
-        removedIds.add(node.id);
-        continue;
-      }
-
+      const left = this.eraseFrom(node, trail, trailContour, trailBox);
+      if (left === null) continue;
       this.ensureUndo();
+      // The largest piece stays this layer; each other one is a copy of it
+      const [first, ...rest] = left;
+      if (!first) {
+        removedIds.add(node.id);
+        continue;
+      }
 
       // Where the node sits among its siblings now: shapes this stroke already
       // erased or replaced have shifted it since the candidates were collected
@@ -425,6 +338,140 @@ export class EraserTool extends BaseTool {
         newSelection.length !== selectedIds.size || newSelection.some((id) => !selectedIds.has(id));
       if (changed) this.context.setSelectedIds(newSelection);
     }
+  }
+
+  /**
+   * What's left of a layer once the trail is taken out of it: the layers it
+   * becomes, largest first (none: erased whole), or null when the trail
+   * doesn't change it.
+   */
+  private eraseFrom(
+    node: ErasableNode,
+    trail: MultiPolygon,
+    trailContour: TrackedContour,
+    trailBox: Box
+  ): PathNode[] | null {
+    const worldMatrix = this.context.sceneGraph.getWorldTransform(node.id);
+    // Quick rejection by its box
+    const outline = outlineOf(node, worldMatrix);
+    if (outline.box && !boxesMeet(outline.box, trailBox)) return null;
+    const toLocal = mat3.invert(worldMatrix);
+    if (!toLocal) return null;
+    return isLine(node)
+      ? this.cutLine(node, worldMatrix, trail)
+      : this.cutFill(node, worldMatrix, toLocal, outline, trail, trailContour, trailBox);
+  }
+
+  /**
+   * A filled shape: the area under the trail taken out. What's left keeps
+   * the shape's own curves where it runs along them, and the trail's edge
+   * as a few smooth curves (D19).
+   */
+  private cutFill(
+    node: ErasableNode,
+    worldMatrix: Matrix3,
+    toLocal: Matrix3,
+    outline: ShapeOutline,
+    trail: MultiPolygon,
+    trailContour: TrackedContour,
+    trailBox: Box
+  ): PathNode[] | null {
+    const tolerance = this.cutTolerance();
+    // Then by the trail touching its outline: a trail in its hole or past a
+    // curve inside its box leaves it alone, without the cost of a cut (both
+    // kept while the shape stays the same)
+    const rings = ringsOf(node, outline, tolerance / matrixScale(worldMatrix));
+    if (!rings) return null;
+    const fillRule = fillRuleOf(node);
+    if (!trailTouches(rings, fillRule, trail, trailBox)) return null;
+    const shape = contoursOf(node);
+    if (!shape || !shape.closed) return null;
+
+    // Its contours on the page, each vertex where on its curves it is
+    const tracked = shape.contours.map(({ points }) =>
+      trackContour(points, true, worldMatrix, tolerance)
+    );
+    const shapePoly = ringsToPolygon(tracked.map(closedRing), fillRule);
+
+    let result: MultiPolygon;
+    try {
+      result = performBoolean(shapePoly, trail, 'subtract');
+    } catch {
+      return null; // polygon-clipping can throw on degenerate input
+    }
+    if (!result || result.length === 0 || polygonToContours(result).length === 0) return [];
+    // The result the same as the shape (a trail that only grazed it): no
+    // change. One pass over both, point by point
+    if (sameContours(polygonToContours(shapePoly), polygonToContours(result))) return null;
+
+    // A brush stroke keeps what was erased, in its own space, to take it out
+    // again when its Width or Profile redraws it
+    const erased = trail.map((polygon) =>
+      polygon.map((ring) => ring.map(([x, y]) => mat3.transformPoint(toLocal, { x, y })))
+    );
+    // Back into the layer's own space, so it stays itself (its id, transform,
+    // look and animation), only its outline erased
+    const sources: CutSource[] = [
+      ...tracked.map((contour) => ({ contour, toLayer: null })),
+      // A dragged trail's outline is a polyline: its edge is refitted as
+      // curves. A click's circle is curves already
+      {
+        contour: trailContour,
+        toLayer: toLocal,
+        refit: !trailContour.points.some((point) => point.handleIn || point.handleOut),
+      },
+    ];
+    return erasedPieces(shapePoly, result)
+      .map((polygons) => curvedContours(polygons, sources, toLocal, tolerance))
+      .filter((piece) => piece.length > 0)
+      .map((piece) => erasedLayer(node, piece, { erased }));
+  }
+
+  /**
+   * A line (an open path, or a shape drawn by its stroke alone): cut where
+   * the trail covers it, the stroke left on the pieces outside it, each the
+   * curve it was, open. Contours the trail misses stay as they are: closed
+   * ones together as one layer.
+   */
+  private cutLine(
+    node: ErasableNode,
+    worldMatrix: Matrix3,
+    trail: MultiPolygon
+  ): PathNode[] | null {
+    const shape = contoursOf(node);
+    if (!shape) return null;
+    const tolerance = this.cutTolerance();
+    const open: PathPoint[][] = [];
+    const untouchedClosed: PathPoint[][] = [];
+    let touched = false;
+    for (const { points, original } of shape.contours) {
+      const ranges = rangesOutside(
+        trackContour(points, shape.closed, worldMatrix, tolerance),
+        trail
+      );
+      if (ranges === null) {
+        (shape.closed ? untouchedClosed : open).push(original);
+        continue;
+      }
+      touched = true;
+      for (const [from, to] of ranges) {
+        const piece = subContour(points, from, to);
+        // A speck left between two cuts goes
+        if (getPathLength(transformContour(piece, worldMatrix), false) >= 2 * tolerance) {
+          open.push(piece);
+        }
+      }
+    }
+    if (!touched) return null;
+    const layers = [
+      ...open.map((contour) => ({ contours: [contour], closed: false })),
+      ...(untouchedClosed.length > 0 ? [{ contours: untouchedClosed, closed: true }] : []),
+    ];
+    const length = ({ contours, closed }: { contours: PathPoint[][]; closed: boolean }) =>
+      contours.reduce((sum, contour) => sum + getPathLength(contour, closed), 0);
+    return layers
+      .sort((a, b) => length(b) - length(a))
+      .map(({ contours, closed }) => erasedLayer(node, contours, { closed }));
   }
 
   // --------------------------------------------------------------------------
@@ -563,6 +610,49 @@ export class EraserTool extends BaseTool {
 type ErasableNode = PathNode | RectangleNode | EllipseNode | PolygonNode;
 
 /**
+ * Whether the Eraser cuts a layer as a line: an open path, or a shape drawn
+ * by its stroke alone (no fill drawn). A brush stroke is a filled outline.
+ */
+function isLine(node: ErasableNode): boolean {
+  if (node.type === 'path' && node.brushData) return false;
+  if (node.type === 'path' && !node.closed) return true;
+  const { fills, reach } = paintOf(node);
+  return !fills && reach > 0;
+}
+
+/**
+ * A layer's contours in its own space, as it's drawn (rounded corners made
+ * curves), each with the contour as the layer holds it; and whether they're
+ * closed. A shape's are the path Convert to Path makes of it.
+ */
+function contoursOf(
+  node: ErasableNode
+): { contours: Array<{ points: PathPoint[]; original: PathPoint[] }>; closed: boolean } | null {
+  const shape = node.type === 'path' ? node : getShapeOutlinePoints(node);
+  if (!shape || shape.points.length < 2) return null;
+  const { closed } = shape;
+  const contours = [shape.points, ...(shape.subpaths ?? [])]
+    .filter((contour) => contour.length >= 2)
+    .map((original) => ({ points: applyCornerRadius(original, closed), original }));
+  return contours.length > 0 ? { contours, closed } : null;
+}
+
+/** A ring's box. */
+function ringBox(ring: Ring): Box {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const [x, y] of ring) {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+/**
  * What's left of a shape, as the layers it makes: a shape of one part the
  * stroke cuts into several becomes one layer for each, largest first; any
  * other shape (one already of several parts, say a word in outlines) stays
@@ -597,23 +687,35 @@ function polygonArea([outline, ...holes]: Polygon): number {
  * place, transform, look, effects and binding — as a path of `contours`
  * (in its own space). A brush stroke also keeps its painted line, Width and
  * Profile, with what was `erased` noted to take out again when it's redrawn.
+ * A filled shape's (`cut.erased` given) are closed, apart and nested, so
+ * holes go by even-odd; a line's are open pieces, or the closed contours it
+ * kept, by their own rule.
  */
-function erasedLayer(node: ErasableNode, contours: PathPoint[][], erased: Vector2[][][]): PathNode {
+function erasedLayer(
+  node: ErasableNode,
+  contours: PathPoint[][],
+  cut: { erased: Vector2[][][] } | { closed: boolean }
+): PathNode {
   const [points, ...subpaths] = contours;
+  const filled = 'erased' in cut;
   const outline = {
     points: points ?? [],
     subpaths: subpaths.length > 0 ? subpaths : undefined,
-    closed: true,
+    closed: filled ? true : cut.closed,
   };
+  const evenOdd = filled && outline.subpaths !== undefined;
   if (node.type === 'path') {
     const path = structuredClone(node);
     return {
       ...path,
       ...outline,
-      fillRule: outline.subpaths ? 'evenodd' : path.fillRule,
-      ...(path.brushData
+      fillRule: evenOdd ? 'evenodd' : path.fillRule,
+      ...(path.brushData && filled
         ? {
-            brushData: { ...path.brushData, erased: [...(path.brushData.erased ?? []), ...erased] },
+            brushData: {
+              ...path.brushData,
+              erased: [...(path.brushData.erased ?? []), ...cut.erased],
+            },
           }
         : {}),
     };
@@ -633,7 +735,7 @@ function erasedLayer(node: ErasableNode, contours: PathPoint[][], erased: Vector
     ...(node.exports ? { exports: structuredClone(node.exports) } : {}),
     ...(node.skinData ? { skinData: structuredClone(node.skinData) } : {}),
     ...outline,
-    fillRule: outline.subpaths ? 'evenodd' : undefined,
+    fillRule: evenOdd ? 'evenodd' : undefined,
     fills: structuredClone(node.fills),
     strokes: structuredClone(node.strokes),
   };

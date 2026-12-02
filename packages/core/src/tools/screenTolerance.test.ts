@@ -4,7 +4,9 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import type { EllipseNode, Node, PathNode, Vector2 } from '@quar/types';
+import type { EllipseNode, Node, PathNode, PathPoint, Vector2 } from '@quar/types';
+import { bezier } from '../path/bezier';
+import { getAbsoluteControlPoints } from '../path/pathUtils';
 import { createDefaultTransform } from '../SceneGraph';
 import { screenTolerance } from '../math';
 import { managerHarness } from '../test/toolHarness';
@@ -109,15 +111,23 @@ describe('the Eraser cuts as finely as the screen shows (D27)', () => {
     } as EllipseNode;
   }
 
-  /** How far the cut outline's edges, between points on the circle, fall inside it. */
-  function sag(points: Vector2[], radius: number): number {
+  /**
+   * How far the cut outline strays from the circle between its points on
+   * it: along each segment as it's drawn (a curve since T7.3 keeps them, a
+   * chord before).
+   */
+  function sag(points: PathPoint[], radius: number): number {
     let most = 0;
+    const onCircle = (p: Vector2) => Math.abs(Math.hypot(p.x, p.y) - radius) < 1e-3;
     for (let i = 0; i < points.length; i++) {
       const a = points[i]!;
       const b = points[(i + 1) % points.length]!;
-      const onCircle = (p: Vector2) => Math.abs(Math.hypot(p.x, p.y) - radius) < 1e-3;
-      if (!onCircle(a) || !onCircle(b)) continue;
-      most = Math.max(most, radius - Math.hypot((a.x + b.x) / 2, (a.y + b.y) / 2));
+      if (!onCircle(a.position) || !onCircle(b.position)) continue;
+      const { cp1, cp2 } = getAbsoluteControlPoints(a, b);
+      for (let k = 1; k < 16; k++) {
+        const p = bezier.cubicPoint(a.position, cp1, cp2, b.position, k / 16);
+        most = Math.max(most, Math.abs(radius - Math.hypot(p.x, p.y)));
+      }
     }
     return most;
   }
@@ -139,9 +149,8 @@ describe('the Eraser cuts as finely as the screen shows (D27)', () => {
 
     const cut = h.sceneGraph.getNode('disc');
     expect(cut?.type).toBe('path');
-    const points = (cut as PathNode).points.map((p) => p.position);
     // Its outline in its own units, measured on the page
-    return sag(points, radius) * scale;
+    return sag((cut as PathNode).points, radius) * scale;
   }
 
   it('keeps a small disc round when zoomed in to 800%', () => {

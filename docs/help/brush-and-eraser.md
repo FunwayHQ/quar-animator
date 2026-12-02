@@ -112,9 +112,15 @@ makes it **Uniform**.
   already gone come back, with their keyframes.
 - The Eraser stays chosen, so you can go on rubbing out. Undo ([[Mod+Z]])
   brings back what one drag took away.
-- It cuts rectangles, ellipses, polygons, stars, closed paths and brush
-  strokes. It leaves text, pictures, open paths, and hidden or locked layers
-  alone.
+- It cuts rectangles, ellipses, polygons, stars, paths and brush strokes. It
+  leaves text, pictures, and hidden or locked layers alone.
+- A filled shape loses the area under the trail. What's left keeps the
+  shape's own curves, and the edge the trail leaves is smooth, so a circle
+  cut in two is two half circles, not many short straight sides.
+- A line is cut where the trail crosses it, into pieces that follow the line
+  as it was. That's an open path, or a shape drawn by its stroke alone (no
+  fill, or its fill hidden). The stroke stays on the pieces; the gap isn't
+  outlined. A closed shape cut once opens there and stays one layer.
 - A shape it cuts becomes a path, in the same place in the Layers panel and
   with the same name, fill and stroke, even when it's cut in pieces, as the
   circle above is. A shape rubbed out entirely is deleted.

@@ -400,7 +400,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
   - Fill test through the tessellation the renderer already has; stroke reach for lines and open paths; the box only as a fast reject. Marquee "touch" by shape.
 - [x] **T7.2 — Touch and stylus** [C17, D20] · L
   - On T2.3's Pointer Events: `touch-action: none`, two-finger pan and pinch, Pencil drawing with pressure and coalesced events. Opening the editor to tablets (today the DesktopOnlyGate stops touch-only screens under 1024 px) is the owner's call when this lands.
-- [ ] **T7.3 — The Eraser keeps curves and cuts lines** [D19] · L
+- [x] **T7.3 — The Eraser keeps curves and cuts lines** [D19] · L
   - Cuts open paths and stroke-only shapes as lines (cut the stroke, not its outline); results keep the original curve segments where they aren't cut, instead of becoming polylines.
 - [ ] **T7.4 — Pivot editing on the canvas** [S23] · L
   - A draggable transform point (Animate's) that rotation and scale use, kept per layer.
@@ -1182,3 +1182,21 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
     - One finger alone then moved it 30 px, 15 units at 200% (X −65).
     - No app errors in the console.
   - Owner's call, as planned: the DesktopOnlyGate still stops touch-only screens up to 1024 px wide (iPads in landscape, 1133 px and up, already get in).
+- 2026-12-02: T7.3. The Eraser keeps curves and cuts lines (D19):
+  - `path/curveCut.ts`, new:
+    - `trackContour` flattens a contour on the page, keeping each vertex's curve parameter (segment + t; a straight segment's share of its length).
+    - `subContour` gives the curve itself between two parameters, split exactly (de Casteljau), round a closed contour's start too.
+    - `rangesOutside` gives where a line stays outside the trail (nonzero winding, so a trail crossing itself covers where it crosses): null for a miss, empty for a cover.
+    - `curvedContours` maps the clipper's rings back onto their sources. Each run along one source becomes its own curves. Exact vertex lookup comes first, then a search along edges for crossings and snapped vertices. Skipped vertices are allowed where they lie on the edge, since polygon-clipping drops collinear ones. Anything else stays a straight edge, and a ring that fails to rebuild falls back to the polyline.
+  - The Eraser:
+    - Lines (open paths, and shapes with a visible stroke and no fill drawn; brush strokes stay fills) are cut by `cutLine`. The pieces are open and on the curve they were. Untouched contours stay as they were, closed ones together as one layer. The longest piece keeps the layer, specks under a pixel go, and the stroke isn't outlined round the gap.
+    - Filled shapes (`cutFill`) are subtracted as before. What's left keeps the shape's own curves, the shape's untouched contours come back exactly, and a dragged trail's polyline edge is refitted with `simplifyContour` at half a screen pixel.
+    - A click's eraser is a true circle (`createEllipsePath`), not a 24-gon, so its notch is its arcs.
+    - `erasedLayer` takes the route explicitly: a fill passes what it erased (holes by even-odd, a brush stroke's `erased` record); a line passes whether its contours are closed and keeps its own fill rule.
+  - Tests:
+    - `tools/EraserTool.curves.test.ts` (8): an open line in two at the trail's edges; an open arch, each piece one cubic on the original curve; a stroke-only rectangle cut along its border, open; a stroked circle with a hidden fill opened by a click, one layer of 5 points on the circle; a miss leaves an open path alone, a cover removes it; a filled circle's halves of at most 6 points on the circle or the cut; the same at 10× zoom within 0.01; a click's round notch. All 8 fail on the old code.
+    - `path/curveCut.test.ts` (8): tracking within tolerance and through a matrix, exact sub-curves, wrap, straight share, ranges for miss, cover and wrap, rings back to their curves and stray rings straight.
+    - Updated: 'should skip open paths' now cuts them. D26's 'still cuts when the trail does touch it' now checks the new hole and the untouched outline kept as it was; the old check that its points changed was a proxy that no longer holds. D27's sag is measured along each drawn segment (a curve now, a chord before), so it still catches coarse cuts.
+  - Guide: brush-and-eraser.md, on what it cuts (open paths too), kept curves, and lines.
+  - Browser, a fresh project: an Ellipse erased down its middle became Ellipse and Ellipse 2. In Direct Selection, one half had 3 points: the cut ends and the left anchor, joined by arcs. An open Pen line erased across became Path and Path 2 with a gap. No app errors.
+  - Left as follow-ups: the guide's `brush-erased.png` shows the older cut (the same look, slightly coarser) until the next shots run; bound (skinned) shapes are still cut by their rest outline.
