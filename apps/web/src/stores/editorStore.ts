@@ -42,11 +42,18 @@ import type {
   VideoNode,
   TextNode,
 } from '@quar/types';
-import type { AnimationSequence, KeyframeClipboard, GraphViewTransform } from '@quar/animation';
+import type {
+  AnimationSequence,
+  KeyframeClipboard,
+  GraphViewTransform,
+  PropertyTrack,
+} from '@quar/animation';
 import {
+  addKeyframe,
   clipEndFrame,
   createAnimationSequence,
   createTimeline,
+  createTrack,
   KeyframeManager,
   openingScope,
   scopeDuration,
@@ -652,6 +659,15 @@ export type EraserMode = 'stroke' | 'point';
 // Guide Type
 // ============================================================================
 
+/** One property to key (addKeyframesAtFrame). */
+export interface KeyframeEntry {
+  nodeId: string;
+  property: string;
+  value: unknown;
+  /** For a new keyframe (linear); one already there keeps its own. */
+  easing?: EasingFunction;
+}
+
 export interface Guide {
   id: string;
   axis: 'x' | 'y'; // 'x' = vertical line at x, 'y' = horizontal line at y
@@ -1176,6 +1192,12 @@ export interface EditorStore
     value: unknown,
     easing?: EasingFunction
   ) => void;
+  /**
+   * Key many properties at one frame in one write (T4.2): as addKeyframeAtFrame
+   * does each — a keyframe already there keeps its easing, a sequence's is left
+   * alone — but the timeline is written (and its followers told) once.
+   */
+  addKeyframesAtFrame: (frame: number, entries: readonly KeyframeEntry[]) => void;
   /** Delete the selected keyframes (not a sequence's); undoable. */
   removeSelectedKeyframes: (
     keyframeMap: Map<string, { nodeId: string; property: string }>,
@@ -3483,6 +3505,34 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     }
     // Trigger re-render by creating a new timeline reference
     set({ timeline: { ...timeline }, isDirty: true });
+  },
+  addKeyframesAtFrame: (frame, entries) => {
+    if (entries.length === 0) return;
+    const { timeline } = get();
+    // One index of the tracks for the batch, not a search of them for each property
+    const tracks = new Map<string, PropertyTrack>();
+    const keyOf = (nodeId: string, property: string) => `${nodeId}\u0000${property}`;
+    for (const track of timeline.tracks) {
+      const key = keyOf(track.nodeId, track.property);
+      if (!tracks.has(key)) tracks.set(key, track);
+    }
+    let keyed = false;
+    for (const { nodeId, property, value, easing = 'linear' } of entries) {
+      const key = keyOf(nodeId, property);
+      let track = tracks.get(key);
+      const existing = track?.keyframes.find((kf) => kf.time === frame);
+      // A sequence step's keyframe: the sequence keeps it (isManagedAt)
+      if (existing?.sequenceStepId !== undefined) continue;
+      if (!track) {
+        track = createTrack(nodeId, property);
+        timeline.tracks.push(track);
+        tracks.set(key, track);
+      }
+      // A keyframe already there keeps its easing (setKeyframeAtFrame)
+      addKeyframe(track, frame, value, existing ? existing.easing : easing);
+      keyed = true;
+    }
+    if (keyed) set({ timeline: { ...timeline }, isDirty: true });
   },
   removeSelectedKeyframes: (keyframeMap, sceneGraph) => {
     const { timeline, selectedKeyframeIds } = get();

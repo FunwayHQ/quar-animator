@@ -294,7 +294,7 @@ _Every drag gets one owner from press to release: it ends cleanly however the po
   - **Test:** 10 moves dragging one of 50 layers → Layers renders once, Canvas renders for the overlay only. Check playback isn't affected.
   - **Files:** `LayerPanel.tsx`, `Canvas.tsx`, overlay components
 
-- [ ] **T4.2 — Auto-keyframes in one write** [C6] · S · risk low
+- [x] **T4.2 — Auto-keyframes in one write** [C6] · S · risk low
   - **Approach:** a store `addKeyframesAtFrame(entries)` that writes once; point drags key through it.
   - **Test:** a 300-point drag with auto-key → one `set()`, under 30 ms.
   - **Files:** `editorStore.ts`, `useCanvasTools.ts`
@@ -693,3 +693,12 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - the rigging tutorial plays.
   - Playback A/B on the 118-layer savanna scene (production builds: live T3 vs this): 60 fps both. Dragging a layer there held about 60 fps on both too (the scene isn't heavy enough to drop frames here), so the gain shows in the counts above.
 - Guide: no change (the panels show the same; the Layers panel catches up as the drag ends).
+- 2026-12-02: T4.2. The store's new `addKeyframesAtFrame(frame, entries)` keys many properties in one write (C6).
+  - It does as `addKeyframeAtFrame` does for each entry: a sequence step's keyframe is left alone; a keyframe already at the frame takes the new value and keeps its easing; a missing track is made. But it writes the timeline (and tells its followers) once.
+  - It finds tracks through one index made for the batch, not a search of every track for each property.
+  - `onTransformComplete` (`useCanvasTools`) collects what a move, resize, rotate or point edit keys and writes it at the end. The `addKeyframeAtFrame` ref it used is gone; it reads the store when called.
+- Tests:
+  - `stores/keyframeBatch.test.ts`, all five failing before (no such action): one write for three properties; easing kept; a sequence's keyframe left; nothing written for no entries; 1800 properties keyed onto 1800 existing tracks in under 30 ms.
+  - `useCanvasTools.test.ts`: a drag of 300 picked smooth points with auto-key writes the timeline once (1800 times before) and keys all 1800 position and handle properties where the drag left them.
+- Browser: a triangle's three points dragged with auto-key at frames 0 and 20 keyed both frames, and frame 10 shows them halfway.
+- Guide: no change.

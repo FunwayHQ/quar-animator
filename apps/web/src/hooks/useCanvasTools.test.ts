@@ -1110,6 +1110,87 @@ describe('useCanvasTools', () => {
       expect(useEditorStore.getState().directSelectionPoints).toEqual([]);
     });
   });
+  describe('auto-key after a point drag (T4.2)', () => {
+    it('keys 300 dragged points in one write of the timeline', () => {
+      const smooth = (i: number) => ({
+        position: { x: i * 10, y: (i % 2) * 40 },
+        handleIn: { x: -3, y: 0 },
+        handleOut: { x: 3, y: 0 },
+        type: 'smooth' as const,
+      });
+      sceneGraph.addNode({
+        id: 'long',
+        name: 'long',
+        type: 'path',
+        parent: null,
+        children: [],
+        transform: {
+          position: { x: 0, y: 0 },
+          rotation: 0,
+          scale: { x: 1, y: 1 },
+          anchor: { x: 0, y: 0 },
+          skew: { x: 0, y: 0 },
+        },
+        visible: true,
+        locked: false,
+        opacity: 1,
+        blendMode: 'normal',
+        points: Array.from({ length: 300 }, (_, i) => smooth(i)),
+        closed: false,
+        fills: [],
+        strokes: [],
+      } as never);
+      const { result } = renderHook(() => useCanvasTools({ camera, sceneGraph }));
+      act(() => {
+        useEditorStore.setState({ autoKeyframe: true, currentFrame: 12 });
+        useEditorStore.getState().setActiveTool('direct-selection');
+        useEditorStore.getState().setSelection(['long']);
+      });
+      // Once the tool is on (switching to it lets go of points): all 300 picked
+      act(() =>
+        useEditorStore
+          .getState()
+          .setDirectSelectionPoints(
+            Array.from({ length: 300 }, (_, i) => ({ nodeId: 'long', pointIndex: i }))
+          )
+      );
+
+      const from = { x: 0, y: 0 };
+      const to = { x: 5, y: 7 };
+      act(() => {
+        result.current.handlePointerDown(
+          camera.worldToScreen(from),
+          from,
+          createMockPointerEvent()
+        );
+        result.current.handlePointerMove(camera.worldToScreen(to), to, createMockPointerEvent());
+      });
+      let writes = 0;
+      const off = useEditorStore.subscribe((state, prev) => {
+        if (state.timeline !== prev.timeline) writes++;
+      });
+      act(() =>
+        result.current.handlePointerUp(
+          camera.worldToScreen(to),
+          to,
+          createMockPointerEvent({ buttons: 0 })
+        )
+      );
+      off();
+
+      expect(writes).toBe(1);
+      const tracks = useEditorStore.getState().timeline.tracks.filter((t) => t.nodeId === 'long');
+      // Each point's position and both handles, x and y
+      expect(tracks).toHaveLength(1800);
+      const x299 = tracks.find((t) => t.property === 'points.299.position.x');
+      // Keyed where the drag left it
+      const moved = (sceneGraph.getNode('long') as { points: Array<{ position: { x: number } }> })
+        .points[299]!.position.x;
+      expect(moved).not.toBe(2990);
+      expect(x299?.keyframes.map((k) => [k.time, k.value])).toEqual([[12, moved]]);
+    });
+  });
+
   describe('layers a tool removes whole (T1.7)', () => {
     const transform = (x: number) => ({
       position: { x, y: 0 },

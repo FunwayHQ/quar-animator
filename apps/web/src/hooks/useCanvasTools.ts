@@ -37,7 +37,7 @@ import type {
   Vector2,
 } from '@quar/types';
 import { useEditorStore } from '../stores/editorStore';
-import type { EditorStore } from '../stores/editorStore';
+import type { EditorStore, KeyframeEntry } from '../stores/editorStore';
 import { remapVertexTracks } from '../stores/vertexTracks';
 import { setCanvasTool } from '../services/canvasTool';
 import { tracksAfterErase } from '../stores/eraseTracks';
@@ -255,7 +255,6 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
 
   // Auto-keyframe store actions
   const autoKeyframeRef = useRef(useEditorStore.getState().autoKeyframe);
-  const addKeyframeAtFrameRef = useRef(useEditorStore.getState().addKeyframeAtFrame);
   const currentFrameRef = useRef(useEditorStore.getState().currentFrame);
 
   // Snap-to-grid refs
@@ -275,7 +274,6 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
   useEffect(() => {
     return useEditorStore.subscribe((state) => {
       autoKeyframeRef.current = state.autoKeyframe;
-      addKeyframeAtFrameRef.current = state.addKeyframeAtFrame;
       currentFrameRef.current = state.currentFrame;
       snapToGridRef.current = state.snapToGrid;
       gridSizeRef.current = state.gridSize;
@@ -335,8 +333,12 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
     const autoKf = autoKeyframeRef.current;
     const frame = currentFrameRef.current;
     const sg = sceneGraphRef.current;
-    const addKf = addKeyframeAtFrameRef.current;
     const { timeline } = useEditorStore.getState();
+    // Every property the edit keys, written in one go at the end (T4.2): a
+    // drag of 300 points keys 1800, which one write at a time made 1800 updates
+    const entries: KeyframeEntry[] = [];
+    const key = (nodeId: string, property: string, value: unknown) =>
+      entries.push({ nodeId, property, value });
 
     /** Returns true if auto-keyframe is on OR the property already has keyframes */
     const shouldKf = (nodeId: string, property: string): boolean => {
@@ -353,19 +355,18 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
 
       if (type === 'move') {
         if (shouldKf(nodeId, 'transform.position.x'))
-          addKf(nodeId, 'transform.position.x', frame, node.transform.position.x);
+          key(nodeId, 'transform.position.x', node.transform.position.x);
         if (shouldKf(nodeId, 'transform.position.y'))
-          addKf(nodeId, 'transform.position.y', frame, node.transform.position.y);
+          key(nodeId, 'transform.position.y', node.transform.position.y);
       } else if (type === 'resize') {
         // What the resize changed (its position too: a top-left handle moves
         // it), from the tool's own table of how each kind resizes (S25)
         for (const property of resizeKeyedProperties(node)) {
-          if (shouldKf(nodeId, property))
-            addKf(nodeId, property, frame, getProperty(node, property));
+          if (shouldKf(nodeId, property)) key(nodeId, property, getProperty(node, property));
         }
       } else if (type === 'rotate') {
         if (shouldKf(nodeId, 'transform.rotation'))
-          addKf(nodeId, 'transform.rotation', frame, node.transform.rotation);
+          key(nodeId, 'transform.rotation', node.transform.rotation);
       } else if (type === 'vertex-move') {
         // A path whose Shape is keyed: the edit keys its whole shape here
         const shapeKeyed =
@@ -374,7 +375,7 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
           timeline.tracks.some(
             (t) => t.nodeId === nodeId && t.property === 'points' && t.keyframes.length > 0
           );
-        if (shapeKeyed) addKf(nodeId, 'points', frame, pathShapeOf(node));
+        if (shapeKeyed) key(nodeId, 'points', pathShapeOf(node));
 
         // Keyframe ALL vertex positions/handles/cornerRadius for the affected path node
         // to prevent un-keyframed vertices from snapping to base state during interpolation.
@@ -403,18 +404,18 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
             // Primary contour
             for (let i = 0; i < pathNode.points.length; i++) {
               const pt = pathNode.points[i]!;
-              addKf(nodeId, `points.${i}.position.x`, frame, pt.position.x);
-              addKf(nodeId, `points.${i}.position.y`, frame, pt.position.y);
+              key(nodeId, `points.${i}.position.x`, pt.position.x);
+              key(nodeId, `points.${i}.position.y`, pt.position.y);
               if (pt.cornerRadius !== undefined) {
-                addKf(nodeId, `points.${i}.cornerRadius`, frame, pt.cornerRadius);
+                key(nodeId, `points.${i}.cornerRadius`, pt.cornerRadius);
               }
               if (pt.handleIn) {
-                addKf(nodeId, `points.${i}.handleIn.x`, frame, pt.handleIn.x);
-                addKf(nodeId, `points.${i}.handleIn.y`, frame, pt.handleIn.y);
+                key(nodeId, `points.${i}.handleIn.x`, pt.handleIn.x);
+                key(nodeId, `points.${i}.handleIn.y`, pt.handleIn.y);
               }
               if (pt.handleOut) {
-                addKf(nodeId, `points.${i}.handleOut.x`, frame, pt.handleOut.x);
-                addKf(nodeId, `points.${i}.handleOut.y`, frame, pt.handleOut.y);
+                key(nodeId, `points.${i}.handleOut.x`, pt.handleOut.x);
+                key(nodeId, `points.${i}.handleOut.y`, pt.handleOut.y);
               }
             }
             // Subpaths
@@ -423,18 +424,18 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
               const sp = subpaths[s]!;
               for (let i = 0; i < sp.length; i++) {
                 const pt = sp[i]!;
-                addKf(nodeId, `subpaths.${s}.${i}.position.x`, frame, pt.position.x);
-                addKf(nodeId, `subpaths.${s}.${i}.position.y`, frame, pt.position.y);
+                key(nodeId, `subpaths.${s}.${i}.position.x`, pt.position.x);
+                key(nodeId, `subpaths.${s}.${i}.position.y`, pt.position.y);
                 if (pt.cornerRadius !== undefined) {
-                  addKf(nodeId, `subpaths.${s}.${i}.cornerRadius`, frame, pt.cornerRadius);
+                  key(nodeId, `subpaths.${s}.${i}.cornerRadius`, pt.cornerRadius);
                 }
                 if (pt.handleIn) {
-                  addKf(nodeId, `subpaths.${s}.${i}.handleIn.x`, frame, pt.handleIn.x);
-                  addKf(nodeId, `subpaths.${s}.${i}.handleIn.y`, frame, pt.handleIn.y);
+                  key(nodeId, `subpaths.${s}.${i}.handleIn.x`, pt.handleIn.x);
+                  key(nodeId, `subpaths.${s}.${i}.handleIn.y`, pt.handleIn.y);
                 }
                 if (pt.handleOut) {
-                  addKf(nodeId, `subpaths.${s}.${i}.handleOut.x`, frame, pt.handleOut.x);
-                  addKf(nodeId, `subpaths.${s}.${i}.handleOut.y`, frame, pt.handleOut.y);
+                  key(nodeId, `subpaths.${s}.${i}.handleOut.x`, pt.handleOut.x);
+                  key(nodeId, `subpaths.${s}.${i}.handleOut.y`, pt.handleOut.y);
                 }
               }
             }
@@ -442,18 +443,18 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
             // Simple path — no subpaths
             for (let i = 0; i < allPts.length; i++) {
               const pt = allPts[i]!;
-              addKf(nodeId, `points.${i}.position.x`, frame, pt.position.x);
-              addKf(nodeId, `points.${i}.position.y`, frame, pt.position.y);
+              key(nodeId, `points.${i}.position.x`, pt.position.x);
+              key(nodeId, `points.${i}.position.y`, pt.position.y);
               if (pt.cornerRadius !== undefined) {
-                addKf(nodeId, `points.${i}.cornerRadius`, frame, pt.cornerRadius);
+                key(nodeId, `points.${i}.cornerRadius`, pt.cornerRadius);
               }
               if (pt.handleIn) {
-                addKf(nodeId, `points.${i}.handleIn.x`, frame, pt.handleIn.x);
-                addKf(nodeId, `points.${i}.handleIn.y`, frame, pt.handleIn.y);
+                key(nodeId, `points.${i}.handleIn.x`, pt.handleIn.x);
+                key(nodeId, `points.${i}.handleIn.y`, pt.handleIn.y);
               }
               if (pt.handleOut) {
-                addKf(nodeId, `points.${i}.handleOut.x`, frame, pt.handleOut.x);
-                addKf(nodeId, `points.${i}.handleOut.y`, frame, pt.handleOut.y);
+                key(nodeId, `points.${i}.handleOut.x`, pt.handleOut.x);
+                key(nodeId, `points.${i}.handleOut.y`, pt.handleOut.y);
               }
             }
           }
@@ -463,13 +464,14 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
           const vo = imgNode.vertexOffsets;
           if (vo) {
             for (let i = 0; i < 4; i++) {
-              addKf(nodeId, `vertexOffsets.${i}.x`, frame, vo[i]!.x);
-              addKf(nodeId, `vertexOffsets.${i}.y`, frame, vo[i]!.y);
+              key(nodeId, `vertexOffsets.${i}.x`, vo[i]!.x);
+              key(nodeId, `vertexOffsets.${i}.y`, vo[i]!.y);
             }
           }
         }
       }
     }
+    useEditorStore.getState().addKeyframesAtFrame(frame, entries);
   }, []);
 
   // Initialize ToolManager when camera is available
