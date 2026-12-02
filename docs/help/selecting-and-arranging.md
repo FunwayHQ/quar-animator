@@ -46,7 +46,10 @@ Double-click a path with the Selection tool to reshape its points (see
 
 To move layers, drag them. Dragging a layer that isn't selected selects it
 and moves it in one go. Hold [[Shift]] as you drag to move them only across
-or only up and down, whichever way you've dragged further.
+or only up and down, whichever way you've dragged further. Hold [[Alt]] as
+you start to drag to move a copy instead: the copy goes just above the
+original, with its animation, and the original stays where it was. One
+[[Mod+Z]] takes the copy away again.
 
 A selection has eight square handles around it:
 
@@ -225,6 +228,8 @@ them (**Delete 3 Layers**, **Group 3 Layers**…) and also makes masks: see
   right of and below the original, selected, in the same group or artboard if
   it's still there.
 - **Duplicate:** [[Mod+D]], or **Edit › Duplicate**: copy and paste in one.
+- **Drag a copy:** hold [[Alt]] and drag the layers (see
+  [Move, resize and rotate](#transform)). The clipboard keeps what it held.
 
 Copies keep their animation and their rigging, and the
 [symbols](symbols.md) they use come with them.

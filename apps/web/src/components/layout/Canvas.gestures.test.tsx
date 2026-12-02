@@ -406,3 +406,41 @@ describe('a resize keys what it changed (T2.5)', () => {
     }
   });
 });
+
+describe('Alt-drag moves a copy (T6.2)', () => {
+  const ids = (h: { sceneGraph: { getRootNodes(): Node[] } }) =>
+    h.sceneGraph.getRootNodes().map((node) => node.id);
+
+  it('the copy lands where it’s dropped, the layer stays, and one undo takes the copy away', () => {
+    const h = renderCanvasHarness();
+    h.sceneGraph.addNode(rectangle('r'));
+    h.drag({ x: 0, y: 0 }, { x: 150, y: 0 }, { altKey: true });
+
+    const [original, copy] = ids(h);
+    expect(original).toBe('r');
+    expect(copy).toBeDefined();
+    expect(h.sceneGraph.getNode('r')!.transform.position).toEqual({ x: 0, y: 0 });
+    expect(h.sceneGraph.getNode(copy!)!.transform.position).toEqual({ x: 150, y: 0 });
+    expect([...useEditorStore.getState().selectedNodeIds]).toEqual([copy]);
+    expect(useEditorStore.getState().undoStack).toHaveLength(1);
+    expect(useEditorStore.getState().clipboard).toBeNull();
+
+    useEditorStore.getState().undo(h.sceneGraph);
+    expect(ids(h)).toEqual(['r']);
+    expect(h.sceneGraph.getNode('r')!.transform.position).toEqual({ x: 0, y: 0 });
+  });
+
+  it('Escape mid-drag takes the copy away, with no undo step left', () => {
+    const h = renderCanvasHarness();
+    h.sceneGraph.addNode(rectangle('r'));
+    h.press({ x: 0, y: 0 }, { altKey: true });
+    h.move({ x: 80, y: 0 }, { altKey: true });
+    expect(ids(h)).toHaveLength(2);
+
+    h.key('Escape');
+    h.release();
+    expect(ids(h)).toEqual(['r']);
+    expect(h.sceneGraph.getNode('r')!.transform.position).toEqual({ x: 0, y: 0 });
+    expect(useEditorStore.getState().undoStack).toHaveLength(0);
+  });
+});

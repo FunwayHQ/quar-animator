@@ -106,6 +106,14 @@ export interface ToolContext {
    * the undo step. Without it, they're only taken off the scene graph.
    */
   removeLayers?: (ids: string[]) => void;
+  /**
+   * Copies of these layers where they are, each just above the one it
+   * copies, keeping their animation and rigging as Duplicate does: an
+   * Alt-drag moves them (S18). No undo step of its own (the drag's holds
+   * it), and the clipboard is left as it was. Returns the copies' ids, in
+   * the order of `ids`. Without it, an Alt-drag moves the layers themselves.
+   */
+  duplicateLayers?: (ids: string[]) => string[];
   getSnapToGrid?: () => boolean;
   getGridSize?: () => number;
   getEnteredGroupId?: () => string | null;

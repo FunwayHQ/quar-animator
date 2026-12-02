@@ -41,6 +41,7 @@ import type {
   SoundClip,
   VideoNode,
   TextNode,
+  Vector2,
 } from '@quar/types';
 import type {
   AnimationSequence,
@@ -394,6 +395,232 @@ function makeHistorySnapshot(
     dynamicChains: structuredClone(state.dynamicChains),
     vitruvianControllers: structuredClone(state.vitruvianControllers),
   };
+}
+
+/**
+ * A copy of these layers (and all inside them) as the clipboard holds one:
+ * the nodes, and what goes with them (keyframes, rigging, where each sat).
+ */
+function copyOfLayers(
+  sceneGraph: SceneGraphLike,
+  ids: Iterable<string>,
+  state: EditorStore
+): { nodes: Node[]; extras: ClipboardExtras } | null {
+  const clones: Node[] = [];
+  const clonedIds = new Set<string>();
+  for (const id of ids) {
+    const node = sceneGraph.getNode(id);
+    if (node) {
+      clones.push(structuredClone(node));
+      clonedIds.add(id);
+      // Also clone descendants so paste can reconstruct hierarchy
+      for (const desc of sceneGraph.getDescendants(id)) {
+        if (!clonedIds.has(desc.id)) {
+          clones.push(structuredClone(desc));
+          clonedIds.add(desc.id);
+        }
+      }
+    }
+  }
+  if (clones.length === 0) return null;
+  return { nodes: clones, extras: captureClipboardExtras(sceneGraph, clones, clonedIds, state) };
+}
+
+/** Where pasted layers land: down and to the right of what they copy. */
+const PASTE_OFFSET = { x: 20, y: -20 };
+
+/**
+ * Add copied layers (as `copyOfLayers` makes them) to the scene, each by
+ * `offset` from where it was, with new ids, their keyframes, rigging,
+ * artboard timelines and videos' sounds; the pasted layers selected. Those in
+ * `leftOut` stay out. Returns each pasted layer's new id by the id it was
+ * copied from. Records no undo step: the caller has.
+ */
+function pasteLayers(
+  get: () => EditorStore,
+  set: (change: Partial<EditorStore>) => void,
+  sceneGraph: SceneGraphLike,
+  clipboard: readonly Node[],
+  clipboardExtras: ClipboardExtras | null,
+  offset: Vector2,
+  leftOut: ReadonlySet<string>
+): Map<string, string> {
+  // Build old-id → cloned-node map for the entire clipboard
+  const oldIdToClone = new Map<string, Node>();
+  for (const original of clipboard) {
+    oldIdToClone.set(original.id, structuredClone(original));
+  }
+
+  // Generate new IDs for every cloned node
+  const oldToNewId = new Map<string, string>();
+  let idCounter = Date.now();
+  const nextId = (prefix: string) =>
+    `${prefix}_${idCounter++}_${Math.random().toString(36).slice(2, 8)}`;
+  for (const oldId of oldIdToClone.keys()) oldToNewId.set(oldId, nextId('node'));
+
+  // The copied rigging, for the pasted layers. An IK target copied without
+  // its chain's bones would drive nothing, so it isn't pasted.
+  const rig = clipboardExtras
+    ? pastedRigging(clipboardExtras, oldToNewId, nextId)
+    : { ikChains: [], dynamicChains: [], smartBoneActions: [], chainIdForTarget: new Map() };
+  const skipped = new Set<string>(leftOut);
+  for (const [oldId, clone] of oldIdToClone) {
+    if (clone.type === 'ik-target' && !rig.chainIdForTarget.has(oldId)) skipped.add(oldId);
+  }
+
+  // Remap IDs, parent refs, children refs and bindings
+  const newNodes: Node[] = [];
+  const pastedRoots = new Set<string>();
+  for (const [oldId, clone] of oldIdToClone) {
+    const newId = oldToNewId.get(oldId);
+    if (skipped.has(oldId) || !newId) continue;
+    clone.id = newId;
+    clone.children = clone.children.flatMap((childId: string) => {
+      const newChildId = skipped.has(childId) ? undefined : oldToNewId.get(childId);
+      return newChildId ? [newChildId] : [];
+    });
+    const newParentId = clone.parent ? oldToNewId.get(clone.parent) : undefined;
+    if (newParentId) {
+      clone.parent = newParentId;
+    } else {
+      // A copied root goes back under its parent if that's still there
+      // (keeping its parent-relative placement); otherwise to the top level,
+      // placed where it was
+      pastedRoots.add(clone.id);
+      const root = clipboardExtras?.roots[oldId];
+      const parentId = root?.parentId ?? null;
+      if (parentId && sceneGraph.getNode(parentId)) {
+        clone.parent = parentId;
+      } else {
+        clone.parent = null;
+        if (root) clone.transform = structuredClone(root.rootTransform);
+      }
+    }
+    if (clone.type === 'group' && clone.maskNodeId) {
+      clone.maskNodeId = oldToNewId.get(clone.maskNodeId);
+      if (!clone.maskNodeId) clone.maskMode = undefined;
+    }
+    if (clone.type === 'ik-target') {
+      // Targets without their chain were skipped above
+      clone.ikChainId = rig.chainIdForTarget.get(oldId) ?? clone.ikChainId;
+    }
+    const skin = (clone as { skinData?: SkinData }).skinData;
+    if (skin) (clone as { skinData?: SkinData }).skinData = remapSkinData(skin, oldToNewId);
+    newNodes.push(clone);
+  }
+
+  // Offset the pasted roots — except a bound mesh pasted with its bones,
+  // which they carry
+  const pastedIds = new Set(newNodes.map((node) => node.id));
+  const newToOldId = new Map([...oldToNewId].map(([oldId, newId]) => [newId, oldId]));
+  const rootMoves = new Map<string, RootMove>();
+  for (const node of newNodes) {
+    if (!pastedRoots.has(node.id)) continue;
+    const oldId = newToOldId.get(node.id);
+    const original = clipboard.find((copied) => copied.id === oldId);
+    if (oldId === undefined || !original) continue;
+    const root = clipboardExtras?.roots[oldId];
+    const skin = (node as { skinData?: SkinData }).skinData;
+    const carried = !!skin && Object.keys(skin.inverseBindMatrices).some((id) => pastedIds.has(id));
+    // Its keyframes go where the layer went: to the top level, and offset
+    rootMoves.set(oldId, {
+      base: placementOf(original.transform),
+      toTopLevel: node.parent === null ? root?.toTopLevel : null,
+      offset: carried ? undefined : offset,
+    });
+    if (carried) continue;
+    node.transform = {
+      ...node.transform,
+      position: {
+        x: node.transform.position.x + offset.x,
+        y: node.transform.position.y + offset.y,
+      },
+    };
+  }
+
+  // The copied animation, for the pasted layers (timed for this project's frame rate)
+  const newIds = new Map([...oldToNewId].filter(([oldId]) => !skipped.has(oldId)));
+  const frameScale = get().frameRate / (clipboardExtras?.frameRate ?? get().frameRate);
+  const tracks = clipboardExtras?.tracks?.length
+    ? pastedTracks(clipboardExtras.tracks, newIds, rootMoves, frameScale, nextId)
+    : [];
+
+  // Pasted artboards bring their own timelines, and the sounds on them
+  const library = get().sounds;
+  const known = new Set(library.map((sound) => sound.id));
+  const brought = (clipboardExtras?.sounds ?? []).filter((sound) => !known.has(sound.id));
+  const playable = new Set([...known, ...brought.map((sound) => sound.id)]);
+  const artboardTimelines = pastedArtboardTimelines(
+    clipboardExtras?.artboardTimelines,
+    newIds,
+    frameScale,
+    (soundId) => playable.has(soundId),
+    nextId,
+    leftOut
+  );
+  retimeVideoClips(newNodes, frameScale);
+
+  // Add nodes in parent-first order (roots first, then children)
+  const byId = new Map(newNodes.map((node) => [node.id, node]));
+  const added = new Set<string>();
+  const addRecursive = (node: Node) => {
+    if (added.has(node.id)) return;
+    sceneGraph.addNode({ ...node, children: [] }, node.parent ?? undefined);
+    added.add(node.id);
+    for (const childId of node.children) {
+      const child = byId.get(childId);
+      if (child) addRecursive(child);
+    }
+  };
+  for (const node of newNodes) {
+    if (pastedRoots.has(node.id)) addRecursive(node);
+  }
+
+  // The pasted videos' sounds, linked to them, on the timelines they landed on
+  const videoSounds = pastedVideoSounds(
+    clipboardExtras?.videoSounds,
+    newIds,
+    sceneGraph,
+    (soundId) => playable.has(soundId),
+    nextId
+  );
+  const played = new Set(
+    [
+      ...Object.values(artboardTimelines).flatMap((entry) => entry.sounds ?? []),
+      ...videoSounds.map((placed) => placed.clip),
+    ].map((c) => c.soundId)
+  );
+  const soundsAdded = brought.filter((sound) => played.has(sound.id));
+
+  const timeline = get().timeline;
+  set({
+    selectedNodeIds: new Set(pastedRoots),
+    ikChains: [...get().ikChains, ...rig.ikChains],
+    dynamicChains: [...get().dynamicChains, ...rig.dynamicChains],
+    smartBoneActions: [...get().smartBoneActions, ...rig.smartBoneActions],
+    ...(tracks.length > 0 || Object.keys(artboardTimelines).length > 0
+      ? {
+          timeline: {
+            ...timeline,
+            tracks: [...timeline.tracks, ...tracks],
+            ...(Object.keys(artboardTimelines).length > 0
+              ? { artboards: { ...timeline.artboards, ...artboardTimelines } }
+              : {}),
+          },
+        }
+      : {}),
+    ...(soundsAdded.length > 0 ? { sounds: [...library, ...soundsAdded] } : {}),
+    isDirty: true,
+  });
+  if (videoSounds.length > 0) set({ timeline: withPlacedSounds(get().timeline, videoSounds) });
+  // A longer animation than this timeline holds: the timeline grows to fit it
+  const lastFrame = Math.max(0, ...tracks.flatMap((t) => t.keyframes.map((k) => k.time)));
+  if (lastFrame >= get().timelineDuration) get().setTimelineDuration(lastFrame + 1);
+  // And to play the videos pasted on it to their ends
+  const { timelineScope, frameRate } = get();
+  const videosEnd = videoClipsEnd(sceneGraph, pastedIds, timelineScope, frameRate);
+  if (videosEnd > get().timelineDuration) get().setTimelineDuration(videosEnd);
+  return newIds;
 }
 
 /**
@@ -1084,6 +1311,14 @@ export interface EditorStore
    */
   pastePayload: (sceneGraph: SceneGraphLike, payload: ClipboardPayload) => void;
   duplicateSelection: (sceneGraph: SceneGraphLike) => void;
+  /**
+   * Copies of these layers where they are, each just above the one it copies,
+   * with their animation and rigging as Duplicate makes them; the copies
+   * selected. For an Alt-drag (T6.2): it records no undo step (the drag's
+   * holds it) and leaves the clipboard alone. Returns the copies' ids in the
+   * order of `ids` (a video left out of a symbol has none).
+   */
+  duplicateLayers: (sceneGraph: SceneGraphLike, ids: string[]) => string[];
   /**
    * Delete the selected layers. With video layers whose sounds are on the
    * Sound lane it first asks whether those go too (else they stay,
@@ -2527,30 +2762,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   clipboard: null,
   clipboardExtras: null,
   copySelection: (sceneGraph: SceneGraphLike) => {
-    const { selectedNodeIds } = get();
-    if (selectedNodeIds.size === 0) return;
-    const clones: Node[] = [];
-    const clonedIds = new Set<string>();
-    for (const id of selectedNodeIds) {
-      const node = sceneGraph.getNode(id);
-      if (node) {
-        clones.push(structuredClone(node));
-        clonedIds.add(id);
-        // Also clone descendants so paste can reconstruct hierarchy
-        for (const desc of sceneGraph.getDescendants(id)) {
-          if (!clonedIds.has(desc.id)) {
-            clones.push(structuredClone(desc));
-            clonedIds.add(desc.id);
-          }
-        }
-      }
-    }
-    if (clones.length > 0) {
-      set({
-        clipboard: clones,
-        clipboardExtras: captureClipboardExtras(sceneGraph, clones, clonedIds, get()),
-      });
-    }
+    const copy = copyOfLayers(sceneGraph, get().selectedNodeIds, get());
+    if (copy) set({ clipboard: copy.nodes, clipboardExtras: copy.extras });
   },
   pasteClipboard: (sceneGraph: SceneGraphLike) => {
     const { clipboard, clipboardExtras } = get();
@@ -2560,184 +2773,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     if (videosOut.reason) toast.info(videosOut.reason);
     if (clipboard.every((node) => videosOut.ids.has(node.id))) return;
     get().pushUndo(sceneGraph);
-
-    // Build old-id → cloned-node map for the entire clipboard
-    const oldIdToClone = new Map<string, Node>();
-    for (const original of clipboard) {
-      oldIdToClone.set(original.id, structuredClone(original));
-    }
-
-    // Generate new IDs for every cloned node
-    const oldToNewId = new Map<string, string>();
-    let idCounter = Date.now();
-    const nextId = (prefix: string) =>
-      `${prefix}_${idCounter++}_${Math.random().toString(36).slice(2, 8)}`;
-    for (const oldId of oldIdToClone.keys()) oldToNewId.set(oldId, nextId('node'));
-
-    // The copied rigging, for the pasted layers. An IK target copied without
-    // its chain's bones would drive nothing, so it isn't pasted.
-    const rig = clipboardExtras
-      ? pastedRigging(clipboardExtras, oldToNewId, nextId)
-      : { ikChains: [], dynamicChains: [], smartBoneActions: [], chainIdForTarget: new Map() };
-    const skipped = new Set<string>(videosOut.ids);
-    for (const [oldId, clone] of oldIdToClone) {
-      if (clone.type === 'ik-target' && !rig.chainIdForTarget.has(oldId)) skipped.add(oldId);
-    }
-
-    // Remap IDs, parent refs, children refs and bindings
-    const newNodes: Node[] = [];
-    const pastedRoots = new Set<string>();
-    for (const [oldId, clone] of oldIdToClone) {
-      const newId = oldToNewId.get(oldId);
-      if (skipped.has(oldId) || !newId) continue;
-      clone.id = newId;
-      clone.children = clone.children.flatMap((childId: string) => {
-        const newChildId = skipped.has(childId) ? undefined : oldToNewId.get(childId);
-        return newChildId ? [newChildId] : [];
-      });
-      const newParentId = clone.parent ? oldToNewId.get(clone.parent) : undefined;
-      if (newParentId) {
-        clone.parent = newParentId;
-      } else {
-        // A copied root goes back under its parent if that's still there
-        // (keeping its parent-relative placement); otherwise to the top level,
-        // placed where it was
-        pastedRoots.add(clone.id);
-        const root = clipboardExtras?.roots[oldId];
-        const parentId = root?.parentId ?? null;
-        if (parentId && sceneGraph.getNode(parentId)) {
-          clone.parent = parentId;
-        } else {
-          clone.parent = null;
-          if (root) clone.transform = structuredClone(root.rootTransform);
-        }
-      }
-      if (clone.type === 'group' && clone.maskNodeId) {
-        clone.maskNodeId = oldToNewId.get(clone.maskNodeId);
-        if (!clone.maskNodeId) clone.maskMode = undefined;
-      }
-      if (clone.type === 'ik-target') {
-        // Targets without their chain were skipped above
-        clone.ikChainId = rig.chainIdForTarget.get(oldId) ?? clone.ikChainId;
-      }
-      const skin = (clone as { skinData?: SkinData }).skinData;
-      if (skin) (clone as { skinData?: SkinData }).skinData = remapSkinData(skin, oldToNewId);
-      newNodes.push(clone);
-    }
-
-    // Offset the pasted roots — except a bound mesh pasted with its bones,
-    // which they carry
-    const PASTE_OFFSET = { x: 20, y: -20 };
-    const pastedIds = new Set(newNodes.map((node) => node.id));
-    const newToOldId = new Map([...oldToNewId].map(([oldId, newId]) => [newId, oldId]));
-    const rootMoves = new Map<string, RootMove>();
-    for (const node of newNodes) {
-      if (!pastedRoots.has(node.id)) continue;
-      const oldId = newToOldId.get(node.id);
-      const original = clipboard.find((copied) => copied.id === oldId);
-      if (oldId === undefined || !original) continue;
-      const root = clipboardExtras?.roots[oldId];
-      const skin = (node as { skinData?: SkinData }).skinData;
-      const carried =
-        !!skin && Object.keys(skin.inverseBindMatrices).some((id) => pastedIds.has(id));
-      // Its keyframes go where the layer went: to the top level, and offset
-      rootMoves.set(oldId, {
-        base: placementOf(original.transform),
-        toTopLevel: node.parent === null ? root?.toTopLevel : null,
-        offset: carried ? undefined : PASTE_OFFSET,
-      });
-      if (carried) continue;
-      node.transform = {
-        ...node.transform,
-        position: {
-          x: node.transform.position.x + PASTE_OFFSET.x,
-          y: node.transform.position.y + PASTE_OFFSET.y,
-        },
-      };
-    }
-
-    // The copied animation, for the pasted layers (timed for this project's frame rate)
-    const newIds = new Map([...oldToNewId].filter(([oldId]) => !skipped.has(oldId)));
-    const frameScale = get().frameRate / (clipboardExtras?.frameRate ?? get().frameRate);
-    const tracks = clipboardExtras?.tracks?.length
-      ? pastedTracks(clipboardExtras.tracks, newIds, rootMoves, frameScale, nextId)
-      : [];
-
-    // Pasted artboards bring their own timelines, and the sounds on them
-    const library = get().sounds;
-    const known = new Set(library.map((sound) => sound.id));
-    const brought = (clipboardExtras?.sounds ?? []).filter((sound) => !known.has(sound.id));
-    const playable = new Set([...known, ...brought.map((sound) => sound.id)]);
-    const artboardTimelines = pastedArtboardTimelines(
-      clipboardExtras?.artboardTimelines,
-      newIds,
-      frameScale,
-      (soundId) => playable.has(soundId),
-      nextId,
-      videosOut.ids
-    );
-    retimeVideoClips(newNodes, frameScale);
-
-    // Add nodes in parent-first order (roots first, then children)
-    const byId = new Map(newNodes.map((node) => [node.id, node]));
-    const added = new Set<string>();
-    const addRecursive = (node: Node) => {
-      if (added.has(node.id)) return;
-      sceneGraph.addNode({ ...node, children: [] }, node.parent ?? undefined);
-      added.add(node.id);
-      for (const childId of node.children) {
-        const child = byId.get(childId);
-        if (child) addRecursive(child);
-      }
-    };
-    for (const node of newNodes) {
-      if (pastedRoots.has(node.id)) addRecursive(node);
-    }
-
-    // The pasted videos' sounds, linked to them, on the timelines they landed on
-    const videoSounds = pastedVideoSounds(
-      clipboardExtras?.videoSounds,
-      newIds,
-      sceneGraph,
-      (soundId) => playable.has(soundId),
-      nextId
-    );
-    const played = new Set(
-      [
-        ...Object.values(artboardTimelines).flatMap((entry) => entry.sounds ?? []),
-        ...videoSounds.map((placed) => placed.clip),
-      ].map((c) => c.soundId)
-    );
-    const soundsAdded = brought.filter((sound) => played.has(sound.id));
-
-    const timeline = get().timeline;
-    set({
-      selectedNodeIds: new Set(pastedRoots),
-      ikChains: [...get().ikChains, ...rig.ikChains],
-      dynamicChains: [...get().dynamicChains, ...rig.dynamicChains],
-      smartBoneActions: [...get().smartBoneActions, ...rig.smartBoneActions],
-      ...(tracks.length > 0 || Object.keys(artboardTimelines).length > 0
-        ? {
-            timeline: {
-              ...timeline,
-              tracks: [...timeline.tracks, ...tracks],
-              ...(Object.keys(artboardTimelines).length > 0
-                ? { artboards: { ...timeline.artboards, ...artboardTimelines } }
-                : {}),
-            },
-          }
-        : {}),
-      ...(soundsAdded.length > 0 ? { sounds: [...library, ...soundsAdded] } : {}),
-      isDirty: true,
-    });
-    if (videoSounds.length > 0) set({ timeline: withPlacedSounds(get().timeline, videoSounds) });
-    // A longer animation than this timeline holds: the timeline grows to fit it
-    const lastFrame = Math.max(0, ...tracks.flatMap((t) => t.keyframes.map((k) => k.time)));
-    if (lastFrame >= get().timelineDuration) get().setTimelineDuration(lastFrame + 1);
-    // And to play the videos pasted on it to their ends
-    const { timelineScope, frameRate } = get();
-    const videosEnd = videoClipsEnd(sceneGraph, pastedIds, timelineScope, frameRate);
-    if (videosEnd > get().timelineDuration) get().setTimelineDuration(videosEnd);
+    pasteLayers(get, set, sceneGraph, clipboard, clipboardExtras, PASTE_OFFSET, videosOut.ids);
   },
   clipboardPayload: () => {
     const { clipboard, clipboardExtras, symbols } = get();
@@ -2765,6 +2801,34 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       if (step)
         set({ undoStack: [...undoStack, { ...step, symbolsAdded: structuredClone(missing) }] });
     }
+  },
+  duplicateLayers: (sceneGraph: SceneGraphLike, ids: string[]) => {
+    const copy = copyOfLayers(sceneGraph, ids, get());
+    if (!copy) return [];
+    const videosOut = videosLeftOut(copy.nodes, get().videos, get().editingSymbolId !== null);
+    if (videosOut.reason) toast.info(videosOut.reason);
+    const newIds = pasteLayers(
+      get,
+      set,
+      sceneGraph,
+      copy.nodes,
+      copy.extras,
+      { x: 0, y: 0 },
+      videosOut.ids
+    );
+    const copies: string[] = [];
+    for (const id of ids) {
+      const copyId = newIds.get(id);
+      const original = sceneGraph.getNode(id);
+      if (!copyId || !original) continue;
+      copies.push(copyId);
+      // Just above the layer it copies (the last child is on top)
+      const siblings = original.parent
+        ? (sceneGraph.getNode(original.parent)?.children ?? [])
+        : sceneGraph.getRootNodes().map((node) => node.id);
+      sceneGraph.moveNode(copyId, original.parent, siblings.indexOf(id) + 1);
+    }
+    return copies;
   },
   duplicateSelection: (sceneGraph: SceneGraphLike) => {
     const { copySelection } = get();

@@ -22,6 +22,7 @@ import type { SelectionGesture } from './selection/SelectionGesture';
 import { MoveGesture, translateRect, worldDeltaToLocal } from './selection/MoveGesture';
 import { ResizeGesture } from './selection/ResizeGesture';
 import { RotateGesture } from './selection/RotateGesture';
+import { MIN_DRAG_PX } from './DragCreateTool';
 
 export { textResizeAfterHandle } from './selection/resizeAdapters';
 
@@ -71,6 +72,8 @@ export class SelectionTool extends BaseTool {
   private marqueeRect: Rect | null = null;
   /** The move, resize or turn held now (T2.5). */
   private gesture: SelectionGesture | null = null;
+  /** An Alt-press on layers: once it's a drag, copies of them move instead (S18). */
+  private copyOnDrag = false;
   private activeSmartGuides: SmartGuide[] = [];
 
   // Resize/rotation infrastructure
@@ -213,22 +216,10 @@ export class SelectionTool extends BaseTool {
       // A move (its undo step comes with the first move) of the movable
       // selected layers: not locked ones, nor those inside other selected ones
       const movingIds = this.movableSelectionIds(selectedIds);
-      const box =
-        this.selectionManager.getSelectionBounds(new Set(movingIds), this.context.sceneGraph)
-          ?.rect ?? null;
-      const targets = this.smartGuideTargets(movingIds);
       this.publishSmartGuides([]);
-      this.beginGesture(
-        'moving',
-        new MoveGesture(
-          this.context,
-          movingIds,
-          worldPos,
-          box,
-          (moved) => this.snapMovedBox(moved, targets),
-          (guides) => this.publishSmartGuides(guides)
-        )
-      );
+      this.beginGesture('moving', this.moveOf(movingIds, worldPos));
+      // With Alt, a drag moves copies of them (S18)
+      this.copyOnDrag = event.altKey && movingIds.length > 0 && !!this.context.duplicateLayers;
     } else {
       // Clicked on empty space
       if (!this.addsToSelection(event)) {
@@ -258,6 +249,11 @@ export class SelectionTool extends BaseTool {
     const worldPos = { ...event.worldPosition };
 
     if (this.gesture) {
+      if (this.copyOnDrag) {
+        // An Alt-drag: nothing moves until it's a drag, then copies do
+        if (!this.draggedFrom(this.startPoint, event.screenPosition)) return;
+        this.moveCopies(this.startPoint);
+      }
       // Its undo step comes with its first move (T2.2)
       this.beginChange();
       this.gesture.update(worldPos, event.shiftKey, event.altKey);
@@ -299,6 +295,45 @@ export class SelectionTool extends BaseTool {
     this.endChange();
     this.forgetGesture();
     this.currentCursor = 'default';
+  }
+
+  /** A move of these layers from a press at `from`, snapping as their box lands. */
+  private moveOf(ids: string[], from: Vector2): MoveGesture {
+    const box =
+      this.selectionManager.getSelectionBounds(new Set(ids), this.context.sceneGraph)?.rect ?? null;
+    const targets = this.smartGuideTargets(ids);
+    return new MoveGesture(
+      this.context,
+      ids,
+      from,
+      box,
+      (moved) => this.snapMovedBox(moved, targets),
+      (guides) => this.publishSmartGuides(guides)
+    );
+  }
+
+  /** Whether the pointer has gone far enough from the press to be a drag. */
+  private draggedFrom(start: Vector2, screenPos: Vector2): boolean {
+    const from = this.context.camera.worldToScreen(start);
+    return (
+      Math.abs(from.x - screenPos.x) >= MIN_DRAG_PX || Math.abs(from.y - screenPos.y) >= MIN_DRAG_PX
+    );
+  }
+
+  /**
+   * An Alt-drag becomes a move of copies (S18): the undo step first, so
+   * undo or Escape takes the copies away too; then the app copies the
+   * layers where they are, with their animation, and the copies are the
+   * selection and move. The layers themselves stay put.
+   */
+  private moveCopies(from: Vector2): void {
+    this.copyOnDrag = false;
+    if (!(this.gesture instanceof MoveGesture)) return;
+    this.beginChange();
+    const copies = this.context.duplicateLayers?.([...this.gesture.ids]) ?? [];
+    if (copies.length === 0) return;
+    this.context.setSelectedIds(copies);
+    this.gesture = this.moveOf(copies, from);
   }
 
   /** A move, resize or turn starts: the tool is busy until its release or Escape. */
@@ -946,6 +981,7 @@ export class SelectionTool extends BaseTool {
     this.startPoint = null;
     this.marqueeRect = null;
     this.gesture = null;
+    this.copyOnDrag = false;
     this.publishSmartGuides([]);
   }
 }

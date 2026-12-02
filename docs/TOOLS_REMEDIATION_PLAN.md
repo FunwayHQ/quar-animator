@@ -336,7 +336,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
 **Selection**
 
 - [x] **T6.1 — Shift locks the axis while moving** [S17] · S
-- [ ] **T6.2 — Alt-drag duplicates** [S18] · S-M
+- [x] **T6.2 — Alt-drag duplicates** [S18] · S-M
   - The copy keeps its animation, as Duplicate does; one undo step.
 - [ ] **T6.3 — Hover outline** [S19] · M
   - On the canvas, for the layer a click would select; and in the Layers panel, both ways.
@@ -919,3 +919,13 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - Tests (`SelectionTool.test.ts`, 4): Shift moves across (40, 10 → 40, 0), then up and down once that's further; letting go of Shift follows the pointer again; a locked move's left edge snaps to the grid and its top stays put; a smart guide that pulls a free move down by 3 is neither used nor drawn once Shift locks the move across. Three of them fail on the old code; the Shift-released one passes there too and stays as a guard.
   - Guide: "Move, resize and rotate" in selecting-and-arranging.md; a row in shortcuts.md's "While you draw", and the same in Help › Keyboard Shortcuts (`components/common/shortcuts.ts`).
   - Browser (new project, never saved): a rectangle Shift-dragged 100 across and 20 down moves 100 across and none down.
+- 2026-12-02: T6.2. An Alt-drag moves a copy (S18). The original stays where it was; the copy goes just above it, with its animation and rigging as Duplicate makes them, and is selected. The copy and its move are one undo step, and Escape mid-drag takes the copy away again.
+  - The Selection tool asks for the copies through a new `ToolContext.duplicateLayers` once the pointer has gone `MIN_DRAG_PX` (3 px) from an Alt-press. An Alt-click, or a wobble of a pixel or two, copies and moves nothing. The undo step begins first, so undo and Escape take the copies with them. Then the move carries on with the copies (`SelectionTool.moveCopies`, `moveOf`). Without the callback, an Alt-drag moves the layers themselves.
+  - Store: `duplicateLayers(sceneGraph, ids)` copies in place, with no undo step of its own and the clipboard left alone (Ctrl+D still goes through the clipboard). Paste's code is shared: `copyOfLayers` (copySelection's) and `pasteLayers` (pasteClipboard's, with an offset and the layers to leave out). A video left out of a symbol gets no copy. `toolHost` passes it to the tools.
+  - Tests:
+    - `SelectionTool.test.ts` (5): the copy moves and is selected, the layer stays, the step before the copy; a layer that wasn't selected is copied too; an Alt-click or a 2 px wobble copies nothing; Escape takes the step back; Shift added after the press keeps the copy on one axis. Four fail on the old code; the Escape test passes there too and stays as a guard.
+    - `duplicateLayers.test.ts` (3): in place, just above, keyframes as they were, selected; no undo step, clipboard kept; copies in the order asked, a group's layers inside its copy.
+    - `Canvas.gestures.test.tsx` (2): end to end, one undo takes the copy away and the clipboard stays empty; Escape mid-drag leaves one layer and no undo step. Both fail with the old Selection tool.
+  - Shift held at the press still adds to or takes from the selection, so Shift+Alt starts as a selection change. Hold Alt, start the drag, then add Shift to lock the axis.
+  - Guide: "Move, resize and rotate" and "Copy, paste and duplicate" in selecting-and-arranging.md; a row in shortcuts.md, and the same in Help › Keyboard Shortcuts.
+  - Browser (new project, never saved): an Alt-dragged rectangle leaves the original in place and the copy, selected, on top in the Layers panel; one Cmd+Z takes the copy away; 0 console errors.

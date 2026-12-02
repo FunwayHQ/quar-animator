@@ -61,6 +61,8 @@ export interface ToolManagerOptions {
   onErase?: (cuts: ErasedLayer[]) => void;
   reexpressPlacement?: (nodeId: string, m: Matrix3) => void;
   removeLayers?: (ids: string[]) => void;
+  /** See `ToolContext.duplicateLayers`. */
+  duplicateLayers?: (ids: string[]) => string[];
   strokeAt?: (point: Vector2) => Stroke;
   getSnapToGrid?: () => boolean;
   getGridSize?: () => number;
@@ -319,6 +321,7 @@ export class ToolManager {
       onErase: options.onErase,
       reexpressPlacement: options.reexpressPlacement,
       removeLayers: options.removeLayers,
+      duplicateLayers: options.duplicateLayers,
       strokeAt: options.strokeAt,
       getSnapToGrid: options.getSnapToGrid,
       getGridSize: options.getGridSize,

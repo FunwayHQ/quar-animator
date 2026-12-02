@@ -49,6 +49,7 @@ you're drawing, goes to the canvas: it works once you've clicked on it.
 | [[Alt]] (hold)                                                            | Rectangle, Ellipse, Polygon, Star, Artboard | draws it out from the middle                          |
 | [[Esc]]                                                                   | any shape, a brush or eraser stroke, a drag | gives up on what you're drawing, or puts it back      |
 | [[Shift]] (hold)                                                          | Selection, moving layers                    | moves them only across, or only up and down           |
+| [[Alt]] (hold), starting to drag                                          | Selection, moving layers                    | moves a copy and leaves the layers where they were    |
 | [[Shift]] (hold)                                                          | Pen                                         | keeps the line to steps of 45°                        |
 | [[Enter]]                                                                 | Pen                                         | finishes the path, open                               |
 | [[Backspace]] or [[Delete]]                                               | Pen                                         | takes away the last point                             |

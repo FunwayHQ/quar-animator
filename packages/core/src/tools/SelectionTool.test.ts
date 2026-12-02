@@ -3035,3 +3035,77 @@ describe('Shift locks a move to one axis (S17)', () => {
     h.release(undefined, shift);
   });
 });
+
+describe('Alt-drag moves a copy (S18)', () => {
+  const setup = () => {
+    const h = toolHarness((context) => new SelectionTool(context));
+    const sg = h.context.sceneGraph;
+    sg.addNode(createTestRectangle('r', 0, 0, 100, 100));
+    sg.addNode(createTestRectangle('other', 300, 0, 100, 100));
+    h.context.setSelectedIds(['r']);
+    const calls: string[] = [];
+    h.context.onTransformStart = () => calls.push('step');
+    // As the app copies: each layer in place, its copy's id in its place
+    h.context.duplicateLayers = (ids) => {
+      calls.push(`copy ${ids.join(' ')}`);
+      return ids.map((id) => {
+        const copy = { ...structuredClone(sg.getNode(id)!), id: `${id}-copy` };
+        sg.addNode(copy);
+        return copy.id;
+      });
+    };
+    const complete = vi.fn();
+    h.context.onTransformComplete = complete;
+    return { h, sg, calls, complete };
+  };
+  const alt = { altKey: true };
+
+  it('leaves the layer where it was and moves its copy, selected, in one undo step', () => {
+    const { h, sg, calls, complete } = setup();
+    h.drag({ x: 0, y: 0 }, { x: 60, y: -30 }, alt);
+    expect(sg.getNode('r')!.transform.position).toEqual({ x: 0, y: 0 });
+    expect(sg.getNode('r-copy')!.transform.position).toEqual({ x: 60, y: -30 });
+    expect([...h.context.getSelectedIds()]).toEqual(['r-copy']);
+    // The step first, so undoing it takes the copy away too
+    expect(calls).toEqual(['step', 'copy r']);
+    expect(complete).toHaveBeenCalledWith(new Set(['r-copy']), 'move');
+  });
+
+  it('copies a layer that wasn’t selected, as a drag selects and moves it', () => {
+    const { h, sg } = setup();
+    h.drag({ x: 300, y: 0 }, { x: 300, y: 80 }, alt);
+    expect(sg.getNode('other')!.transform.position).toEqual({ x: 300, y: 0 });
+    expect(sg.getNode('other-copy')!.transform.position).toEqual({ x: 300, y: 80 });
+    expect([...h.context.getSelectedIds()]).toEqual(['other-copy']);
+  });
+
+  it('copies nothing for an Alt-click, or a wobble of a pixel or two', () => {
+    const { h, sg, calls } = setup();
+    h.click({ x: 0, y: 0 }, alt);
+    h.drag({ x: 0, y: 0 }, { x: 2, y: 1 }, alt);
+    expect(calls).toEqual([]);
+    expect(sg.getNode('r-copy')).toBeUndefined();
+    expect(sg.getNode('r')!.transform.position).toEqual({ x: 0, y: 0 });
+  });
+
+  it('Escape takes the step back, the copy with it', () => {
+    const { h, sg } = setup();
+    const revertChange = vi.fn();
+    h.context.revertChange = revertChange;
+    h.press({ x: 0, y: 0 }, alt);
+    h.move({ x: 60, y: 0 }, alt);
+    h.key('Escape');
+    expect(revertChange).toHaveBeenCalledTimes(1);
+    expect(sg.getNode('r')!.transform.position).toEqual({ x: 0, y: 0 });
+    h.release();
+  });
+
+  it('keeps the copy on one axis once Shift is held too', () => {
+    const { h, sg } = setup();
+    // (Shift at the press would take the layer out of the selection)
+    h.press({ x: 0, y: 0 }, alt);
+    h.move({ x: 60, y: -10 }, { altKey: true, shiftKey: true });
+    h.release();
+    expect(sg.getNode('r-copy')!.transform.position).toEqual({ x: 60, y: 0 });
+  });
+});

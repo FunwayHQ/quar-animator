@@ -259,6 +259,7 @@ export function createToolHost(host: ToolHostOptions): ToolHost {
     },
     // Layers a tool took away whole go with their animation and rigging
     removeLayers: (ids: string[]) => store().removeToolLayers(scene(), ids),
+    duplicateLayers: (ids: string[]) => store().duplicateLayers(scene(), ids),
     // A layer kept in place as its artboard's middle moved: its keyframes follow
     reexpressPlacement: (nodeId: string, m: Matrix3) =>
       store().reexpressPlacement(scene(), nodeId, m),
