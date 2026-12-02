@@ -14,7 +14,7 @@ import {
   updateHandleWithSymmetry,
 } from '../path/pointUtils';
 import { centerPathNodeGeometry, getSubpathBoundaries, reversePath } from '../path/pathUtils';
-import { deletePathPoints, insertPathPoint } from '../path/pathEditing';
+import { deletePathPoints, insertPathPoint, transformContour } from '../path/pathEditing';
 import { nearestTarget, type Reachable } from '../path/PathHitTester';
 
 /** A crosshair with a small + or − beside it (the Pen over a selected path). */
@@ -181,6 +181,15 @@ export class PenTool extends BaseTool {
       return;
     }
 
+    // On another open path's end: the path drawn joins onto it (P16)
+    const other = event.altKey
+      ? null
+      : this.openPathEndAt(event.worldPosition, this.continuing?.node.id);
+    if (other && this.currentPath.length > 0) {
+      this.joinOnto(other.node, other.fromStart);
+      return;
+    }
+
     // Add new point
     const newPoint: PathPoint = {
       position: worldPos,
@@ -205,6 +214,13 @@ export class PenTool extends BaseTool {
 
     // Over the path drawn so far: what a press would take hold of
     this.drawnHover = this.isDraggingHandle ? null : this.drawnTargetAt(event.worldPosition);
+    // Over another open path's end: a press joins onto it (P16)
+    this.hoverEdit =
+      !this.isDraggingHandle &&
+      !this.drawnHover &&
+      this.openPathEndAt(event.worldPosition, this.continuing?.node.id)
+        ? 'continue'
+        : null;
 
     const last = this.currentPath[this.currentPath.length - 1];
     // Where a click would place the next point: held to 45° by Shift, else
@@ -576,11 +592,15 @@ export class PenTool extends BaseTool {
    * The end of an open path (one contour, unlocked) under the pointer, the
    * topmost such path winning.
    */
-  private openPathEndAt(worldPos: Vector2): { node: PathNode; fromStart: boolean } | null {
+  private openPathEndAt(
+    worldPos: Vector2,
+    exceptId?: string
+  ): { node: PathNode; fromStart: boolean } | null {
     const reach = this.screenPx(10);
     let found: { node: PathNode; fromStart: boolean } | null = null;
     this.context.sceneGraph.traverseVisible((node: Node) => {
       if (node.type !== 'path' || node.closed || (node.subpaths?.length ?? 0) > 0) return;
+      if (node.id === exceptId) return;
       if (node.points.length < 2 || this.isLockedInScene(node)) return;
       const toWorld = this.context.sceneGraph.getWorldTransform(node.id);
       const near = (point: PathPoint) =>
@@ -611,10 +631,40 @@ export class PenTool extends BaseTool {
   }
 
   /**
+   * A press on another open path's end while drawing (P16): the two become
+   * one path, the click's end their meeting point.
+   * - A new path: the other path takes the points drawn, as if carried on
+   *   from that end, so its layer, keyframes and settings stay.
+   * - Carrying a path on: the other path's points go on after the ones
+   *   drawn, and its layer goes, as Edit › Path › Join would have it.
+   */
+  private joinOnto(other: PathNode, atStart: boolean): void {
+    const otherWorld = transformContour(
+      other.points,
+      this.context.sceneGraph.getWorldTransform(other.id)
+    );
+    if (this.continuing) {
+      // From the end clicked on, the other path's points follow the ones drawn
+      this.currentPath = [...this.currentPath, ...(atStart ? otherWorld : reversePath(otherWorld))];
+      this.finishContinuing(false, other.id);
+      return;
+    }
+    // The other path, carried on from the end clicked on by the points drawn
+    // (their order turned, so they run on from that end)
+    this.currentPath = [
+      ...(atStart ? reversePath(otherWorld) : otherWorld),
+      ...reversePath(this.currentPath),
+    ];
+    this.continuing = { node: structuredClone(other), fromStart: atStart };
+    this.finishContinuing(false);
+  }
+
+  /**
    * Put the points drawn on back into the path continued (in its own space,
    * the right way round), closing it when asked; undoable, its keyframes kept.
+   * `absorbed`: a path joined onto it, whose layer goes.
    */
-  private finishContinuing(closed: boolean): void {
+  private finishContinuing(closed: boolean, absorbed?: string): void {
     if (!this.continuing) return;
     const { node, fromStart } = this.continuing;
     const added = this.currentPath.length - node.points.length;
@@ -649,6 +699,7 @@ export class PenTool extends BaseTool {
         ...(closed ? { closed: true } : {}),
       });
     }
+    if (absorbed) this.removeLayers([absorbed]);
     this.resetPenState();
     this.context.setSelectedIds([node.id]);
     this.context.setActiveTool('selection');

@@ -73,6 +73,16 @@ Point the Pen at either end of an open path: a small slash appears beside the
 pointer. Click there and carry on drawing from that end, then press [[Enter]]
 to finish, or click the path's other end to close it.
 
+### Join onto another path {#join-pen}
+
+While you draw, point at an end of another open path: the same slash appears.
+Click it and the two become one path, joined at that end, and the Pen
+finishes. If you started a new path, the other path takes its points and
+keeps its layer, settings and animation. If you were carrying a path on, the
+other path's points are added to it and its layer goes, as with
+**Edit › Path › Join**. Locked paths, closed ones and paths with holes aren't
+joined: the click places a point. Hold [[Alt]] to place a point there anyway.
+
 ### Add and take away points with the Pen {#pen-points}
 
 Select a path, then choose the Pen and point at the path:

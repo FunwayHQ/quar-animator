@@ -373,7 +373,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
 - [x] **T6.17 — Finishing a path keeps it** [P11] · S · Q2
   - Escape and Enter finish it; so do double-click and clicking away with Ctrl/Cmd.
 - [x] **T6.18 — The Pen snaps; Space moves the point being placed** [P12] · S
-- [ ] **T6.19 — The Pen joins onto another open path's end** [P16] · M
+- [x] **T6.19 — The Pen joins onto another open path's end** [P16] · M
 
 **Direct Selection**
 
@@ -1065,3 +1065,13 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
     - `Canvas.gestures.test.tsx`, 1: through the app, Space mid-drag moves the point and doesn't start playback.
   - Shortcuts list and shortcuts.md: Space with the Pen. Guide: paths.md.
   - Browser (new project, never saved), Snap to Grid on: points landed on grid lines. Space held mid-drag moved the third point, its handle pulled from there afterwards, and playback didn't start; 0 console errors.
+- 2026-12-02: T6.19. The Pen joins onto another open path's end (P16):
+  - While drawing, a press on an end of another open path makes them one path, joined at that end, and the Pen finishes (`joinOnto`). Which layer is kept depends on what was being drawn:
+    - A new path: the other path takes the points drawn, as if it had been carried on from that end. Its layer, keyframes (`extend` at 'start' or 'end') and settings stay, and it keeps its direction.
+    - Carrying a path on: the other path's points go on after the ones drawn, in the carried path's own space. The other layer goes through `removeLayers` (its tracks with it, one undo step), as Edit › Path › Join would have it.
+  - Only seen, unlocked, open, single-contour paths are joined (`openPathEndAt`, now with the carried path left out), and Alt places a point there instead.
+  - While drawing, hovering such an end shows the cursor that carries a path on.
+  - Left for later: carrying on or joining paths with holes (several contours), as before.
+  - Tests in `PenTool.test.ts`, 5: a new path joins onto a moved, scaled path's start, in its own space, as an `extend` at 'start', selected, and Selection takes over; onto its last point, keeping its direction; carrying one on and joining another leaves one layer; the cursor over the end while drawing; a locked path is passed by (a guard). All but the guard fail on the old code.
+  - Guide: paths.md, new "Join onto another path".
+  - Browser (new project, never saved): an open path, then a new path clicked onto its end, made one Path layer of four points, with the carry-on cursor over the end; 0 console errors.

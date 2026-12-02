@@ -1259,3 +1259,162 @@ describe('the Pen snaps; Space moves the point being placed (P12)', () => {
     expect(placed!.handleOut).toEqual({ x: 60, y: 0 });
   });
 });
+
+describe('the Pen joins onto another open path’s end (P16)', () => {
+  const addOpen = (
+    h: ReturnType<typeof managerHarness>,
+    id: string,
+    points: Array<[number, number]>,
+    change: Partial<PathNode> = {}
+  ) =>
+    h.sceneGraph.addNode({
+      id,
+      name: id,
+      type: 'path',
+      parent: null,
+      children: [],
+      transform: createDefaultTransform(),
+      visible: true,
+      locked: false,
+      opacity: 1,
+      blendMode: 'normal',
+      points: points.map(([x, y]) => ({
+        position: { x, y },
+        handleIn: null,
+        handleOut: null,
+        type: 'corner' as const,
+      })),
+      closed: false,
+      fills: [],
+      strokes: [],
+      ...change,
+    } as PathNode);
+  const worldPoints = (h: ReturnType<typeof managerHarness>, id: string) => {
+    const path = h.sceneGraph.getNode(id) as PathNode;
+    const m = h.sceneGraph.getWorldTransform(id);
+    return path.points.map((p) => [
+      Math.round(m.a * p.position.x + m.c * p.position.y + m.tx),
+      Math.round(m.b * p.position.x + m.d * p.position.y + m.ty),
+    ]);
+  };
+  const paths = (h: ReturnType<typeof managerHarness>) =>
+    h.sceneGraph.getRootNodes().filter((node) => node.type === 'path');
+
+  it('a new path clicked onto its start: that path takes the points drawn, in front', () => {
+    const changes: unknown[] = [];
+    const h = managerHarness({
+      onPathPointsChange: (_id, _before, change) => changes.push(change),
+    });
+    // Moved and scaled: the join works in its own space
+    addOpen(
+      h,
+      'b',
+      [
+        [0, 0],
+        [50, 0],
+      ],
+      {
+        transform: {
+          ...createDefaultTransform(),
+          position: { x: 200, y: 0 },
+          scale: { x: 2, y: 2 },
+        },
+      }
+    );
+    h.manager.setActiveTool('pen');
+    h.click({ x: 0, y: 0 });
+    h.click({ x: 100, y: 50 });
+    h.click({ x: 200, y: 0 });
+    expect(paths(h).map((node) => node.id)).toEqual(['b']);
+    expect(worldPoints(h, 'b')).toEqual([
+      [0, 0],
+      [100, 50],
+      [200, 0],
+      [300, 0],
+    ]);
+    expect(changes).toEqual([expect.objectContaining({ kind: 'extend', at: 'start' })]);
+    expect([...h.selected]).toEqual(['b']);
+    expect(h.manager.getActiveTool()?.type).toBe('selection');
+  });
+
+  it('clicked onto its last point: the points go on after it, the path keeping its direction', () => {
+    const h = managerHarness();
+    addOpen(h, 'b', [
+      [300, 0],
+      [200, 0],
+    ]);
+    h.manager.setActiveTool('pen');
+    h.click({ x: 0, y: 0 });
+    h.click({ x: 100, y: 0 });
+    h.click({ x: 200, y: 0 });
+    expect(worldPoints(h, 'b')).toEqual([
+      [300, 0],
+      [200, 0],
+      [100, 0],
+      [0, 0],
+    ]);
+  });
+
+  it('carrying a path on and clicking onto another’s end: one path, the other layer gone', () => {
+    const h = managerHarness();
+    addOpen(h, 'a', [
+      [-100, 0],
+      [0, 0],
+    ]);
+    addOpen(h, 'b', [
+      [200, 0],
+      [300, 0],
+    ]);
+    h.manager.setActiveTool('pen');
+    h.click({ x: 0, y: 0 }); // carries a on from its end
+    h.click({ x: 100, y: 0 });
+    h.click({ x: 200, y: 0 }); // onto b's start
+    expect(paths(h).map((node) => node.id)).toEqual(['a']);
+    expect(worldPoints(h, 'a')).toEqual([
+      [-100, 0],
+      [0, 0],
+      [100, 0],
+      [200, 0],
+      [300, 0],
+    ]);
+  });
+
+  it('shows over the end, while drawing, the cursor that carries a path on', () => {
+    const h = managerHarness();
+    addOpen(h, 'b', [
+      [200, 0],
+      [300, 0],
+    ]);
+    h.manager.setActiveTool('pen');
+    h.move({ x: 200, y: 0 });
+    const carryOn = h.manager.getCursor();
+    h.move({ x: 500, y: 500 });
+    const plain = h.manager.getCursor();
+    expect(carryOn).not.toBe(plain);
+    h.click({ x: 0, y: 0 });
+    h.move({ x: 200, y: 0 });
+    expect(h.manager.getCursor()).toBe(carryOn);
+    h.move({ x: 100, y: 100 });
+    expect(h.manager.getCursor()).toBe(plain);
+  });
+
+  it('leaves a locked path, or a path’s end far off, alone: the click places a point', () => {
+    const h = managerHarness();
+    addOpen(
+      h,
+      'b',
+      [
+        [200, 0],
+        [300, 0],
+      ],
+      { locked: true }
+    );
+    h.manager.setActiveTool('pen');
+    h.click({ x: 0, y: 0 });
+    h.click({ x: 100, y: 0 });
+    h.click({ x: 200, y: 0 });
+    h.key('Enter');
+    expect(paths(h)).toHaveLength(2);
+    expect(worldPoints(h, 'b')).toHaveLength(2);
+  });
+});
