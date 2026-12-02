@@ -1253,11 +1253,8 @@ describe('BrushTool', () => {
 
       expect(context.sceneGraph.getNodeCount()).toBe(1);
 
-      // Second stroke (should succeed with a fresh Kalman filter, no stale state)
-      // Re-create tool since setActiveTool is called after first stroke
-      tool = new BrushTool(context);
-      tool.setSmoothing(50);
-      tool.setOptions({ pressureEnabled: false });
+      // Second stroke with the same tool, which stays after a stroke (D11):
+      // it should succeed with a fresh Kalman filter, no stale state
 
       downEvent = createMockPointerEvent({
         worldPosition: { x: 200, y: 200 },
@@ -1425,22 +1422,28 @@ describe('BrushTool', () => {
       expect(context.sceneGraph.getNodeCount()).toBe(1);
     });
 
-    it('should switch to selection tool after stroke', () => {
+    it('stays on the Brush after a stroke, the stroke picked, ready for the next (D11, Q3)', () => {
       const setActiveTool = vi.fn();
       context.setActiveTool = setActiveTool;
       tool = new BrushTool(context);
 
-      const downEvent = createMockPointerEvent({
-        worldPosition: { x: 0, y: 0 },
-        button: 0,
-      });
-      tool.onPointerDown(downEvent);
+      const stroke = (from: number) => {
+        tool.onPointerDown(createMockPointerEvent({ worldPosition: { x: from, y: 0 }, button: 0 }));
+        tool.onPointerMove(createMockPointerEvent({ worldPosition: { x: from + 60, y: 30 } }));
+        tool.onPointerUp(
+          createMockPointerEvent({ worldPosition: { x: from + 60, y: 30 }, button: 0 })
+        );
+      };
+      stroke(0);
+      expect(setActiveTool).not.toHaveBeenCalled();
+      const [first] = context.sceneGraph.getRootNodes();
+      expect([...context.getSelectedIds()]).toEqual([first!.id]);
 
-      tool.onPointerMove(createMockPointerEvent({ worldPosition: { x: 60, y: 30 } }));
-
-      tool.onPointerUp(createMockPointerEvent({ worldPosition: { x: 60, y: 30 }, button: 0 }));
-
-      expect(setActiveTool).toHaveBeenCalledWith('selection');
+      stroke(200);
+      expect(setActiveTool).not.toHaveBeenCalled();
+      const roots = context.sceneGraph.getRootNodes();
+      expect(roots).toHaveLength(2);
+      expect([...context.getSelectedIds()]).toEqual([roots[1]!.id]);
     });
 
     it('should use default stroke color for fill', () => {

@@ -14,8 +14,9 @@ them, and how to change a brush stroke once it's painted.
 1. Press [[B]] for the Brush, or click it in the toolbar.
 2. Drag on the canvas. The stroke follows the pointer, smoothed as you go, so
    a shaky hand still draws a flowing line.
-3. Let go. The stroke is a new layer called Brush Stroke, selected, and the
-   editor is back on the Selection tool ([[V]]).
+3. Let go. The stroke is a new layer called Brush Stroke, selected. The Brush
+   stays on, so you can paint the next stroke straight away; press [[V]] for
+   the Selection tool when you're done.
 
 Press [[Esc]] before you let go to throw the stroke away.
 

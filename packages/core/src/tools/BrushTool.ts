@@ -310,11 +310,9 @@ export class BrushTool extends BaseTool {
     this.context.onTransformStart?.();
     this.addDrawnNode(node);
 
-    // Select the new node
+    // The new stroke is picked, so Properties shows its fill; the Brush stays
+    // for the next stroke, as painters expect (D11, Q3)
     this.context.setSelectedIds([node.id]);
-
-    // Switch to selection tool
-    this.context.setActiveTool('selection');
 
     this.resetBrushState();
   }

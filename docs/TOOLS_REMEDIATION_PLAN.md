@@ -364,7 +364,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
 
 **Brush**
 
-- [ ] **T6.15 — The Brush stays active after a stroke** [D11] · S · Q3
+- [x] **T6.15 — The Brush stays active after a stroke** [D11] · S · Q3
 - [ ] **T6.16 — Brush feel** [D20, known] · S×4
   - `[` `]` size keys; a size ring cursor; a mouse paints at the set size (full pressure); coalesced pointer events.
 
@@ -1028,3 +1028,8 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - Tests in `ArtboardTool.test.ts`, 2 new: drawn in turn they're numbered, and after renames the next is one past the highest; only artboards are counted, and "Artboard 2 copy" not at all. Both fail on the old code. The old name check now expects "Artboard 1".
   - Guide: artboards.md.
   - Browser (new project, never saved): three drawn artboards were labelled and listed Artboard 1, 2 and 3; 0 console errors.
+- 2026-12-02: T6.15. The Brush stays active after a stroke (D11, Q3 "yes"):
+  - `BrushTool` no longer switches to Selection when a stroke ends. The new stroke is still picked, so Properties shows its fill to recolor, and the next press paints another stroke. The shape tools still go back to Selection, as in Figma.
+  - Tests in `BrushTool.test.ts`: the old "switches to selection" test is replaced by one where the tool stays and two strokes in a row each make a layer and pick it (fails on the old code). The Kalman test's second stroke now uses the same tool instead of a new one, so it also checks the filter starts fresh on a kept tool.
+  - Guide: brush-and-eraser.md.
+  - Browser (new project, never saved): with B, two strokes in a row made two Brush Stroke layers, the Brush still on; 0 console errors.
