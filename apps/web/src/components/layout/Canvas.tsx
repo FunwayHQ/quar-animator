@@ -24,7 +24,6 @@ import type {
   Color,
   IKTargetNode,
   Node,
-  PathNode,
   Timeline,
   Vector2,
 } from '@quar/types';
@@ -68,16 +67,14 @@ import { poseScene } from '../../stores/scenePosing';
 import { fitViewToArtwork } from '../canvas/fitView';
 import { deleteKeyTarget } from '../canvas/deleteKeyTarget';
 import { createDrawScheduler } from '../canvas/drawOnDemand';
-import { flipSelected } from '../canvas/flipSelected';
 import {
   MENU_PASTE_EVENT,
-  copyLayers,
   isClipboardRefusal,
   pasteOwnClipboard,
   type SystemPaste,
 } from '../../hooks/useSystemClipboard';
 import { decodeClipboard } from '../../services/systemClipboard';
-import { bindLayersToBones, bindableLayers } from '../canvas/bindToBones';
+import { bindLayersToBones } from '../canvas/bindToBones';
 import { ArtboardOverlay } from '../canvas/ArtboardOverlay';
 import { SequenceBadgesOverlay } from '../canvas/SequenceBadgesOverlay';
 import { GuideOverlay } from '../canvas/GuideOverlay';
@@ -87,8 +84,8 @@ import { PointMagnetOverlay } from '../canvas/PointMagnetOverlay';
 import { EraserCursorOverlay } from '../canvas/EraserCursorOverlay';
 import { CanvasUnavailable, type CanvasProblem } from '../canvas/CanvasUnavailable';
 import { ContextMenu } from '../common/ContextMenu';
+import { buildCanvasMenu } from '../canvas/canvasMenu';
 import type { ContextMenuEntry } from '../common/ContextMenu';
-import { promptDialog } from '../common/PromptDialog';
 import { toast } from '../common/Toast';
 import styles from './Canvas.module.css';
 import { releaseVideoFrames } from '../../services/videoFrames';
@@ -284,9 +281,6 @@ export function Canvas({
   const booleanSubtract = useEditorStore((state) => state.booleanSubtract);
   const booleanIntersect = useEditorStore((state) => state.booleanIntersect);
   const booleanExclude = useEditorStore((state) => state.booleanExclude);
-  const flattenBooleanGroup = useEditorStore((state) => state.flattenBooleanGroup);
-  const releaseBooleanGroup = useEditorStore((state) => state.releaseBooleanGroup);
-  const changeBooleanOp = useEditorStore((state) => state.changeBooleanOp);
   const outlineStroke = useEditorStore((state) => state.outlineStroke);
   const editingGradient = useEditorStore((state) => state.editingGradient);
   const showRulers = useEditorStore((state) => state.showRulers);
@@ -297,9 +291,6 @@ export function Canvas({
   const updateGuidePosition = useEditorStore((state) => state.updateGuidePosition);
   const editingTextNodeId = useEditorStore((state) => state.editingTextNodeId);
   const activeTool = useEditorStore((state) => state.activeTool);
-  const createBrushProfileFromSelection = useEditorStore(
-    (state) => state.createBrushProfileFromSelection
-  );
   const bindMeshToBones = useEditorStore((state) => state.bindMeshToBones);
   const unbindMesh = useEditorStore((state) => state.unbindMesh);
   const createIKChain = useEditorStore((state) => state.createIKChain);
@@ -2009,456 +2000,31 @@ export function Canvas({
     [addGuide]
   );
 
-  const contextMenuItems = useMemo((): ContextMenuEntry[] => {
-    // Only for the menu open (not for each move of a drag: it walks the scene, T4.1)
-    if (!contextMenu) return [];
-    // Direct Selection Tool with selected points — show point-specific menu
-    if (isDirectSelectionActive && directSelectionPoints.length > 0) {
-      const pointCount = directSelectionPoints.length;
-      return [
-        {
-          id: 'cut-at-point',
-          label: pointCount === 1 ? 'Cut Path Here' : `Cut Path at ${pointCount} Points`,
-          onClick: () => useEditorStore.getState().cutPathsAtSelectedPoints(sceneGraph),
-        },
-        {
-          id: 'join-path',
-          label: 'Join',
-          shortcut: 'Ctrl+J',
-          onClick: () => useEditorStore.getState().joinSelectedPaths(sceneGraph),
-        },
-        { type: 'separator' },
-        {
-          id: 'delete-point',
-          label: pointCount === 1 ? 'Delete Point' : `Delete ${pointCount} Points`,
-          shortcut: 'Del',
-          danger: true,
-          onClick: () => deleteDirectSelectionPoints(),
-        },
-      ];
-    }
-
-    const hasSelection = selectedNodeIds.size > 0;
-
-    if (hasSelection) {
-      const hasGroup = Array.from(selectedNodeIds).some((id) => {
-        const n = sceneGraph.getNode(id);
-        return n && n.type === 'group';
-      });
-
-      const SHAPE_TYPES = new Set(['rectangle', 'ellipse', 'polygon', 'path']);
-      const isBooleanInput = (n: Node) =>
-        SHAPE_TYPES.has(n.type) || (n.type === 'group' && n.booleanOp !== undefined);
-      const shapeCount = Array.from(selectedNodeIds).filter((id) => {
-        const n = sceneGraph.getNode(id);
-        return n && isBooleanInput(n);
-      }).length;
-      const canBoolean = shapeCount >= 2;
-
-      // Check if any selected node is a boolean group
-      const hasBooleanGroup = Array.from(selectedNodeIds).some((id) => {
-        const n = sceneGraph.getNode(id);
-        return n && n.type === 'group' && n.booleanOp !== undefined;
-      });
-      const pathNodes = Array.from(selectedNodeIds)
-        .map((id) => sceneGraph.getNode(id))
-        .filter((n) => n?.type === 'path' && !n.locked) as PathNode[];
-      const pathsClosed = pathNodes.length > 0 && pathNodes.every((path) => path.closed);
-
-      return [
-        {
-          id: 'copy',
-          label: 'Copy',
-          shortcut: 'Ctrl+C',
-          onClick: () => copyLayers(sceneGraph, 'copy'),
-        },
-        {
-          id: 'duplicate',
-          label: 'Duplicate',
-          shortcut: 'Ctrl+D',
-          onClick: () => duplicateSelection(sceneGraph),
-        },
-        { type: 'separator' },
-        {
-          id: 'group',
-          label: 'Group',
-          shortcut: 'Ctrl+G',
-          disabled: selectedNodeIds.size < 2,
-          onClick: () => groupSelection(sceneGraph),
-        },
-        {
-          id: 'ungroup',
-          label: 'Ungroup',
-          shortcut: 'Ctrl+Shift+G',
-          disabled: !hasGroup,
-          onClick: () => ungroupSelection(sceneGraph),
-        },
-        { type: 'separator' },
-        {
-          id: 'bring-to-front',
-          label: 'Bring to Front',
-          shortcut: 'Ctrl+Shift+]',
-          onClick: () => bringToFront(sceneGraph),
-        },
-        {
-          id: 'bring-forward',
-          label: 'Bring Forward',
-          shortcut: 'Ctrl+]',
-          onClick: () => bringForward(sceneGraph),
-        },
-        {
-          id: 'send-backward',
-          label: 'Send Backward',
-          shortcut: 'Ctrl+[',
-          onClick: () => sendBackward(sceneGraph),
-        },
-        {
-          id: 'send-to-back',
-          label: 'Send to Back',
-          shortcut: 'Ctrl+Shift+[',
-          onClick: () => sendToBack(sceneGraph),
-        },
-        { type: 'separator' },
-        {
-          id: 'flip-horizontal',
-          label: 'Flip Horizontal',
-          shortcut: 'Shift+H',
-          onClick: () => flipSelected(sceneGraph, 'horizontal'),
-        },
-        {
-          id: 'flip-vertical',
-          label: 'Flip Vertical',
-          shortcut: 'Shift+V',
-          onClick: () => flipSelected(sceneGraph, 'vertical'),
-        },
-        { type: 'separator' },
-        {
-          id: 'boolean-union',
-          label: 'Union',
-          shortcut: 'Ctrl+Shift+U',
-          disabled: !canBoolean,
-          onClick: () => booleanUnion(sceneGraph),
-        },
-        {
-          id: 'boolean-subtract',
-          label: 'Subtract',
-          shortcut: 'Ctrl+Shift+D',
-          disabled: !canBoolean,
-          onClick: () => booleanSubtract(sceneGraph),
-        },
-        {
-          id: 'boolean-intersect',
-          label: 'Intersect',
-          shortcut: 'Ctrl+Shift+I',
-          disabled: !canBoolean,
-          onClick: () => booleanIntersect(sceneGraph),
-        },
-        {
-          id: 'boolean-exclude',
-          label: 'Exclude',
-          shortcut: 'Ctrl+Shift+X',
-          disabled: !canBoolean,
-          onClick: () => booleanExclude(sceneGraph),
-        },
-        ...(hasBooleanGroup
-          ? [
-              { type: 'separator' as const },
-              {
-                id: 'change-op-union',
-                label: 'Change to Union',
-                onClick: () => changeBooleanOp(sceneGraph, 'union' as const),
-              },
-              {
-                id: 'change-op-subtract',
-                label: 'Change to Subtract',
-                onClick: () => changeBooleanOp(sceneGraph, 'subtract' as const),
-              },
-              {
-                id: 'change-op-intersect',
-                label: 'Change to Intersect',
-                onClick: () => changeBooleanOp(sceneGraph, 'intersect' as const),
-              },
-              {
-                id: 'change-op-exclude',
-                label: 'Change to Exclude',
-                onClick: () => changeBooleanOp(sceneGraph, 'exclude' as const),
-              },
-              { type: 'separator' as const },
-              {
-                id: 'release-boolean',
-                label: 'Release Boolean',
-                onClick: () => releaseBooleanGroup(sceneGraph),
-              },
-              {
-                id: 'flatten-boolean',
-                label: 'Flatten Boolean',
-                onClick: () => flattenBooleanGroup(sceneGraph),
-              },
-            ]
-          : []),
-        ...(pathNodes.length > 0
-          ? [
-              { type: 'separator' as const },
-              {
-                id: 'reverse-path',
-                label: 'Reverse Path',
-                onClick: () => useEditorStore.getState().reverseSelectedPaths(sceneGraph),
-              },
-              {
-                id: 'simplify-path',
-                label: 'Simplify Path',
-                onClick: () => useEditorStore.getState().simplifySelectedPaths(sceneGraph),
-              },
-              {
-                id: 'close-path',
-                label: pathsClosed ? 'Open Path' : 'Close Path',
-                onClick: () =>
-                  useEditorStore.getState().setSelectedPathsClosed(sceneGraph, !pathsClosed),
-              },
-              ...(pathNodes.some((path) => !path.closed)
-                ? [
-                    {
-                      id: 'join-paths',
-                      label: 'Join',
-                      shortcut: 'Ctrl+J',
-                      onClick: () => useEditorStore.getState().joinSelectedPaths(sceneGraph),
-                    },
-                  ]
-                : []),
-            ]
-          : []),
-        { type: 'separator' },
-        {
-          id: 'convert-to-path',
-          label: 'Convert to Path',
-          shortcut: 'Ctrl+Shift+P',
-          disabled: !Array.from(selectedNodeIds).some((id) => {
-            const type = sceneGraph.getNode(id)?.type;
-            return (
-              type === 'text' || type === 'rectangle' || type === 'ellipse' || type === 'polygon'
-            );
-          }),
-          onClick: () => useEditorStore.getState().convertSelectionToPaths(sceneGraph),
-        },
-        {
-          id: 'outline-stroke',
-          label: 'Outline Stroke',
-          shortcut: 'Ctrl+Shift+O',
-          disabled: !Array.from(selectedNodeIds).some((id) => {
-            const n = sceneGraph.getNode(id);
-            if (!n) return false;
-            const strokes = (n as { strokes?: { visible: boolean }[] }).strokes;
-            return strokes && strokes.some((s) => s.visible);
-          }),
-          onClick: () => outlineStroke(sceneGraph),
-        },
-        ...((): ContextMenuEntry[] => {
-          const hasShape = Array.from(selectedNodeIds).some((id) => {
-            const n = sceneGraph.getNode(id);
-            return (
-              n &&
-              (n.type === 'path' ||
-                n.type === 'rectangle' ||
-                n.type === 'ellipse' ||
-                n.type === 'polygon')
-            );
-          });
-          if (!hasShape) return [];
-          return [
-            {
-              id: 'create-brush-profile',
-              label: 'Create Profile from Selection',
-              onClick: () => {
-                void promptDialog({
-                  title: 'New Brush Profile',
-                  placeholder: 'Profile name',
-                  confirmLabel: 'Create',
-                }).then((profileName) => {
-                  if (profileName) {
-                    createBrushProfileFromSelection(sceneGraph, profileName);
-                  }
-                });
-              },
-            },
-          ];
-        })(),
-        // Rigging context menu items
-        ...((): ContextMenuEntry[] => {
-          const selectedArr = Array.from(selectedNodeIds);
-          if (selectedArr.length !== 1) return [];
-          const selNode = sceneGraph.getNode(selectedArr[0]!);
-          if (!selNode) return [];
-
-          // IK chain items for bones
-          if (selNode.type === 'bone') {
-            const items: ContextMenuEntry[] = [];
-            const existingChain = ikChains.find(
-              (c) => c.rootBoneId === selNode.id || c.endEffectorBoneId === selNode.id
-            );
-            if (!existingChain) {
-              items.push({
-                id: 'create-ik-chain',
-                label: 'Create IK Chain',
-                onClick: () => createIKChain(sceneGraph, selNode.id),
-              });
-            } else {
-              items.push({
-                id: 'remove-ik-chain',
-                label: 'Remove IK Chain',
-                onClick: () => removeIKChain(sceneGraph, existingChain.id),
-              });
-            }
-            return items.length > 0 ? [{ type: 'separator' }, ...items] : [];
-          }
-
-          // IK target items
-          if (selNode.type === 'ik-target') {
-            const chainId = selNode.ikChainId;
-            return [
-              { type: 'separator' },
-              {
-                id: 'remove-ik-chain',
-                label: 'Remove IK Chain',
-                onClick: () => removeIKChain(sceneGraph, chainId),
-              },
-            ];
-          }
-
-          // What Bind to Bones binds, as the Rigging menu has it: a shape or
-          // picture, or a group's; a group with none of them offers nothing
-          const layers = bindableLayers(sceneGraph, selNode);
-          if (layers.length === 0) return [];
-          const isBound = (layer: Node) => 'skinData' in layer && layer.skinData != null;
-          const hasSkinData = layers.some(isBound);
-
-          // Find bone nodes in scene
-          const boneIds: string[] = [];
-          sceneGraph.traverse((n) => {
-            if (n.type === 'bone') boneIds.push(n.id);
-          });
-
-          const items: ContextMenuEntry[] = [];
-
-          if (!hasSkinData && boneIds.length > 0) {
-            items.push({
-              id: 'bind-to-bones',
-              label: 'Bind to Bones',
-              onClick: () =>
-                bindLayersToBones(
-                  sceneGraph,
-                  [selNode.id],
-                  (node) => shapeRendererRef.current?.getBindVertices(node),
-                  bindMeshToBones
-                ),
-            });
-          }
-
-          if (hasSkinData) {
-            items.push({
-              id: 'unbind-mesh',
-              label: 'Unbind Mesh',
-              onClick: () => {
-                // A group's bound shapes and pictures, every one
-                for (const layer of layers) {
-                  if (isBound(layer)) unbindMesh(sceneGraph, layer.id);
-                }
-              },
-            });
-            items.push({
-              id: 'weight-paint',
-              label: 'Weight Paint',
-              onClick: () => {
-                useEditorStore.getState().setActiveTool('weight-paint');
-              },
-            });
-          }
-
-          return items.length > 0 ? [{ type: 'separator' }, ...items] : [];
-        })(),
-        { type: 'separator' },
-        {
-          id: 'toggle-visibility',
-          label: 'Show/Hide',
-          onClick: () => {
-            // One undo step, as in the Layers panel
-            useEditorStore.getState().pushUndo(sceneGraph);
-            for (const id of selectedNodeIds) {
-              const node = sceneGraph.getNode(id);
-              if (node) sceneGraph.updateNode(id, { visible: !node.visible });
-            }
-          },
-        },
-        {
-          id: 'toggle-lock',
-          label: 'Lock/Unlock',
-          onClick: () => {
-            useEditorStore.getState().pushUndo(sceneGraph);
-            for (const id of selectedNodeIds) {
-              const node = sceneGraph.getNode(id);
-              if (node) sceneGraph.updateNode(id, { locked: !node.locked });
-            }
-          },
-        },
-        { type: 'separator' },
-        {
-          id: 'delete',
-          label: 'Delete',
-          shortcut: 'Del',
-          danger: true,
-          onClick: () => deleteSelection(sceneGraph),
-        },
-      ];
-    }
-
-    return [
-      {
-        id: 'paste',
-        label: 'Paste',
-        shortcut: 'Ctrl+V',
-        onClick: pasteFromMenus,
-      },
-      { type: 'separator' },
-      {
-        id: 'select-all',
-        label: 'Select All',
-        shortcut: 'Ctrl+A',
-        onClick: () => selectAll(sceneGraph),
-      },
-    ];
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- contextMenu and sceneGraphVersion rebuild it each time it opens, so it says what it would do now
-  }, [
-    contextMenu,
-    sceneGraphVersion,
-    selectedNodeIds,
-    sceneGraph,
-    duplicateSelection,
-    pasteFromMenus,
-    deleteSelection,
-    selectAll,
-    groupSelection,
-    ungroupSelection,
-    bringForward,
-    sendBackward,
-    bringToFront,
-    sendToBack,
-    booleanUnion,
-    booleanSubtract,
-    booleanIntersect,
-    booleanExclude,
-    flattenBooleanGroup,
-    releaseBooleanGroup,
-    changeBooleanOp,
-    outlineStroke,
-    createBrushProfileFromSelection,
-    bindMeshToBones,
-    unbindMesh,
-    createIKChain,
-    removeIKChain,
-    ikChains,
-    isDirectSelectionActive,
-    directSelectionPoints,
-    deleteDirectSelectionPoints,
-  ]);
+  // Built as the menu opens, and again while it's open if what it acts on
+  // changes (not for each move of a drag: it walks the scene, T4.1)
+  const contextMenuItems = useMemo(
+    (): ContextMenuEntry[] =>
+      contextMenu
+        ? buildCanvasMenu(useEditorStore.getState(), sceneGraph, {
+            directSelection: isDirectSelectionActive,
+            deletePickedPoints: deleteDirectSelectionPoints,
+            paste: pasteFromMenus,
+            bindVertices: (node) => shapeRendererRef.current?.getBindVertices(node),
+          })
+        : [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- what the menu reads of the editor's state, so it says what it would do now
+    [
+      contextMenu,
+      sceneGraphVersion,
+      selectedNodeIds,
+      ikChains,
+      directSelectionPoints,
+      sceneGraph,
+      isDirectSelectionActive,
+      deleteDirectSelectionPoints,
+      pasteFromMenus,
+    ]
+  );
 
   // --------------------------------------------------------------------------
   // Handle Overlay Interactions

@@ -776,3 +776,11 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - The old `getToolShortcut` tests went with it.
 - Browser: the toolbar's 13 tooltips read as before, and R, P, J, F, H and V pick their tools with a layer row focused.
 - Guide: no change.
+- 2026-12-02: T5.2a. The canvas's right-click menu is built by `components/canvas/canvasMenu.buildCanvasMenu(state, sceneGraph, host)` (C21), out of a 450-line `useMemo` in Canvas.tsx.
+  - It's built from the editor's state as the menu opens, and again while it's open if what it reads changes (the selection, IK chains, picked points, the scene).
+  - `host` is what it needs of the canvas: whether Direct Selection is the tool, deleting the picked points, paste, and the renderer's bind vertices.
+  - Its items call the editor's actions; the same items, labels, keys and conditions as before.
+  - Canvas.tsx drops 22 store selectors and imports the menu used alone: 2,897 → 2,463 lines.
+- Tests: `canvasMenu.test.ts` (9).
+  - Menus: nothing selected; picked points (counted); one shape (the full list, what's disabled); two shapes (group and booleans, Group acting on the scene); groups and boolean groups; open, closed and locked paths; a bone's IK chain; Bind/Unbind/Weight Paint; show, hide, lock and delete as undo steps.
+  - Canvas.tsx's menu tests (T1.5) pass unchanged.
