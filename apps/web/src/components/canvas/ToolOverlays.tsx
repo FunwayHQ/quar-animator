@@ -93,6 +93,7 @@ export function ToolPoints({
   const active = useToolOverlay(overlay, (state) => state.pointsTool);
   const pathNodes = useToolOverlay(overlay, (state) => state.pointPaths);
   const imageNodes = useToolOverlay(overlay, (state) => state.pointImages);
+  const hover = useToolOverlay(overlay, (state) => state.pointsHover);
   // The store's picked points (Direct Selection keeps them there, T3.5)
   const picked = useEditorStore((state) => state.directSelectionPoints);
   if (!active) return null;
@@ -101,6 +102,7 @@ export function ToolPoints({
       pathNodes={pathNodes}
       imageNodes={imageNodes}
       selectedPoints={picked}
+      hover={hover}
       camera={camera}
       sceneGraph={sceneGraph}
       getSkinPose={getSkinPose}

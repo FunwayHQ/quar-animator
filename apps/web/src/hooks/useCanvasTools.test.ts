@@ -1033,12 +1033,12 @@ describe('useCanvasTools', () => {
       });
 
       // a's first point is picked; a click on b's picks that instead, and
-      // only b stays selected
+      // both stay selected, their points shown to pick from (T6.22)
       act(() =>
         useEditorStore.getState().setDirectSelectionPoints([{ nodeId: 'a', pointIndex: 0 }])
       );
       clickAt(result, { x: 500, y: 0 });
-      expect(useEditorStore.getState().selectedNodeIds).toEqual(new Set(['b']));
+      expect(useEditorStore.getState().selectedNodeIds).toEqual(new Set(['a', 'b']));
       expect(useEditorStore.getState().directSelectionPoints).toEqual([
         { nodeId: 'b', pointIndex: 0 },
       ]);
@@ -1170,6 +1170,52 @@ describe('useCanvasTools', () => {
       expect(sceneGraph.getNode('box')?.type).toBe('path');
       expect(useEditorStore.getState().undoStack).toHaveLength(steps + 1);
       expect([...useEditorStore.getState().selectedNodeIds]).toEqual(['box']);
+    });
+  });
+
+  describe('Direct Selection lights what a press would take (T6.22)', () => {
+    it('puts the point under the pointer in the overlay, the same while it stays', () => {
+      sceneGraph.addNode({
+        id: 'tri',
+        name: 'tri',
+        type: 'path',
+        parent: null,
+        children: [],
+        transform: {
+          position: { x: 0, y: 0 },
+          rotation: 0,
+          scale: { x: 1, y: 1 },
+          anchor: { x: 0, y: 0 },
+          skew: { x: 0, y: 0 },
+        },
+        visible: true,
+        locked: false,
+        opacity: 1,
+        blendMode: 'normal',
+        points: [
+          { position: { x: 0, y: 0 }, handleIn: null, handleOut: null, type: 'corner' },
+          { position: { x: 100, y: 0 }, handleIn: null, handleOut: null, type: 'corner' },
+        ],
+        closed: false,
+        fills: [],
+        strokes: [],
+      } as never);
+      const { result } = renderHook(() => useCanvasTools({ camera, sceneGraph }));
+      act(() => {
+        useEditorStore.getState().setActiveTool('direct-selection');
+        useEditorStore.getState().setSelection(['tri']);
+      });
+      const move = (at: { x: number; y: number }) =>
+        act(() =>
+          result.current.handlePointerMove(camera.worldToScreen(at), at, createMockPointerEvent())
+        );
+      move({ x: 101, y: 1 });
+      const first = result.current.overlay.get().pointsHover;
+      expect(first).toEqual({ type: 'point', nodeId: 'tri', pointIndex: 1 });
+      move({ x: 100, y: 2 });
+      expect(result.current.overlay.get().pointsHover).toBe(first);
+      move({ x: 300, y: 300 });
+      expect(result.current.overlay.get().pointsHover).toBeNull();
     });
   });
 

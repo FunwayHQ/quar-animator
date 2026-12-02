@@ -306,13 +306,22 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
         else if (node.type === 'image') images.push(node);
       }
       const shown = overlay.get();
+      // What a press would take, lit: the same object while it's the same
+      // target, so a hover over it draws nothing again
+      const hover = tool instanceof DirectSelectionTool ? tool.getHoverTarget() : null;
+      const was = shown.pointsHover;
+      const sameHover =
+        was?.type === hover?.type &&
+        was?.nodeId === hover?.nodeId &&
+        was?.pointIndex === hover?.pointIndex;
       overlay.set({
         pointsTool: true,
         pointPaths: sameNodes(shown.pointPaths, paths) ? shown.pointPaths : paths,
         pointImages: sameNodes(shown.pointImages, images) ? shown.pointImages : images,
+        pointsHover: sameHover ? was : hover,
       });
     } else {
-      overlay.set({ pointsTool: false });
+      overlay.set({ pointsTool: false, pointsHover: null });
       const shown = overlay.get();
       if (shown.pointPaths.length > 0 || shown.pointImages.length > 0) {
         overlay.set({ pointPaths: [], pointImages: [] });

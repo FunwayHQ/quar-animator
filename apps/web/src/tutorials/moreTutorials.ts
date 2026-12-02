@@ -95,7 +95,7 @@ function pointsPage(ids: TutorialNodes): TutorialPage {
     '2 · Points',
     'Reshape point by point',
     'Press A for Direct Selection and click a shape to see its points. Drag a point to move it; Shift+click, a marquee or Ctrl/Cmd+A picks several. Drag a handle or a segment to bend the curve (Alt/Option+drag: one handle alone). Alt/Option+click switches corner and smooth; double-click a segment adds a point; Delete removes the picked ones.\n\n' +
-      'Shapes clicked with Direct Selection become paths, keeping their animation. Edit > Path reverses, simplifies, joins (Ctrl/Cmd+J) and cuts paths. Try it on the star.'
+      'A shape becomes a path, keeping its animation, once you change its points. Edit > Path reverses, simplifies, joins (Ctrl/Cmd+J) and cuts paths. Try it on the star.'
   );
   const wave = path(
     ids,
@@ -579,12 +579,13 @@ export const MORE_TUTORIALS: Tutorial[] = [
     // 3: a three-point drop to trace, which a click on its tip closes
     // 4: Ctrl/Cmd and Alt/Option, as on both keyboards
     // 5: Escape and a double-click finish the path and keep it
+    // 6: shapes stay shapes until their points change
     ...build('tutorial-paths-and-shapes', 'Tutorial 3 · Paths & shapes', 't3', (ids) => [
       penPage(ids),
       pointsPage(ids),
       combinePage(ids),
     ]),
-    version: 5,
+    version: 6,
   },
   {
     // 2: Figma-style text editing keys, Google Fonts asked for on first pick

@@ -380,7 +380,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
 - [x] **T6.20 — Shapes keep being shapes until a point is dragged** [P13] · M · Q5
   - Virtual points through T3.4's `VertexSource`; the shape becomes a path on the first drag.
 - [x] **T6.21 — Shift constrains point and handle drags; Alt-drag on a corner pulls out handles** [P14] · S
-- [ ] **T6.22 — Picking feels like Figma** [P15] · S
+- [x] **T6.22 — Picking feels like Figma** [P15] · S
   - A click on one of several picked points narrows the pick to it; only selected paths' points can be hit; hover highlight.
 
 **Canvas**
@@ -1099,3 +1099,13 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - The old Alt-click tests now release the press, since the switch comes on release.
   - Guide: paths.md and shortcuts.md, plus Help › Keyboard Shortcuts (`Alt+Drag` on a point, `Shift` while dragging).
   - Browser (a fresh New Project, checked empty first, never saved): an Alt-drag on a Pen path's middle point pulled out handles to the pointer and opposite. A Shift-drag kept the points level though the pointer drifted 12 px. 0 console errors.
+- 2026-12-02: T6.22. Picking feels like Figma (P15):
+  - Only the selected layers' points, handles and segments can be taken hold of, since only theirs are drawn (`pointLayers()`). A press elsewhere draws a box, which still picks any layer's points; a click selects the layer under it.
+  - A click on a point keeps the layer selection: other selected layers' points stay shown, to be picked. Before, it left only that point's layer selected.
+  - Entering a group (a click on the selected group) selects the layer clicked inside it, so its points show at once (as the Selection tool's double-click, Q8).
+  - A click on one of several picked points picks it alone. A drag of it still moves them all, and they stay picked.
+  - What a press would take lights up. A point under the pointer grows and its outline thickens; a handle grows and fills (`getHoverTarget()`, published as the overlay's `pointsHover`, the same object while it stays the same target). Off them, an unselected layer a click would select gets the hover outline (`setHoveredLayer`), cleared on a press and when the tool is put away.
+  - Tests in `tools/direct/picking.test.ts`, 6: narrowing on click; a drag of one of several (a guard); an unselected layer's points not dragged; a click there selecting it, its points then pickable; the hover target on selected layers only; the outline over an unselected layer, none over a selected one or on a press. 5 fail on the old code. Plus the overlay drawing the lit point and handle, and `useCanvasTools` publishing it, both failing on the old code.
+  - The older tests' helpers now select the paths they make. The T1.6 test expects both layers to stay selected, and the artboard-group test checks that the clicked path is selected on entering.
+  - Tutorial 3's Points page no longer says a click turns a shape into a path (version 6). Guide: paths.md (only the selected layers' points; what lights up; a click narrows the pick; the box takes in any layer; entering a group).
+  - Browser (a fresh New Project, checked empty first, never saved), two rectangles: the corner under the pointer was drawn larger, the unselected rectangle was outlined when pointed at, and the selected one and empty canvas weren't. 0 console errors. Found on the way, fixed next: Ctrl/Cmd+A on a shape shown in Direct Selection selected every layer, since the canvas sent it to the tool only for a `path`.

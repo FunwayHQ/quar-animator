@@ -45,3 +45,13 @@
   stroke-width: 1.5;
   pointer-events: none;
 }
+
+/* What a press would take hold of (T6.22) */
+.lit {
+  stroke-width: 2.5;
+}
+
+.handleLit {
+  fill: var(--color-accent-primary, #a855f7);
+  stroke: white;
+}

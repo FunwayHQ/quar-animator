@@ -77,6 +77,9 @@ export class DirectSelectionTool extends BaseTool {
   // The drag held now (T2.6), and where it was pressed
   private gesture: DirectGesture | null = null;
   private dragStartPoint: Vector2 | null = null;
+  // A press on one of several picked points: released as a click, the pick
+  // narrows to it (T6.22, P15)
+  private narrowTo: SelectedPoint | null = null;
 
   // Arrow-key nudges: one undo step per run of presses
   private nudgeUndoPushed = false;
@@ -105,6 +108,9 @@ export class DirectSelectionTool extends BaseTool {
     if (event.button !== 0) return;
     // A new gesture: its change, if any, makes a step of its own
     this.endChange();
+    // No outline while a button is down
+    this.context.setHoveredLayer?.(null);
+    this.narrowTo = null;
 
     const worldPos = { ...event.worldPosition };
     this.dragStartPoint = worldPos;
@@ -180,6 +186,9 @@ export class DirectSelectionTool extends BaseTool {
       } else if (!isAlreadySelected) {
         // Click on unselected point: select only this point
         this.selectPoint(pointHit.nodeId, pointHit.pointIndex, false);
+      } else if (this.selectedPoints.length > 1) {
+        // One of several picked: a drag moves them all, a click picks it alone
+        this.narrowTo = { nodeId: pointHit.nodeId, pointIndex: pointHit.pointIndex };
       }
 
       // A drag of the picked points (their undo step comes with the first
@@ -283,10 +292,13 @@ export class DirectSelectionTool extends BaseTool {
     if (hitNode && hitNode.type === 'group') {
       const selectedIds = this.context.getSelectedIds();
       if (selectedIds.has(hitNode.id)) {
-        // Already selected → enter the group
+        // Already selected → enter the group, the layer clicked selected in
+        // it so its points show (as Selection's double-click, Q8)
         this.context.setEnteredGroupId?.(hitNode.id);
         this.clearPointSelection();
-        this.context.clearSelection();
+        const inside = rawHit ? this.resolveHitToScope(rawHit) : null;
+        if (inside && inside.id !== hitNode.id) this.context.setSelectedIds([inside.id]);
+        else this.context.clearSelection();
       } else {
         // Not selected → select the group
         this.clearPointSelection();
@@ -346,8 +358,11 @@ export class DirectSelectionTool extends BaseTool {
     const worldPos = { ...event.worldPosition };
 
     if (!this.state.isDragging) {
-      // Update hover state for cursor feedback
+      // What a press would take hold of: lit, and shown by the cursor; off
+      // the selected layers' points, the layer a click would select is
+      // outlined (T6.22)
       this.currentHover = this.hitTestPointOrHandle(worldPos) || this.hitTestSegment(worldPos);
+      this.context.setHoveredLayer?.(this.currentHover ? null : this.layerToSelectAt(worldPos));
       return;
     }
 
@@ -371,6 +386,8 @@ export class DirectSelectionTool extends BaseTool {
         (gesture instanceof MarqueeGesture || (gesture instanceof BendGesture && !gesture.changed))
       ) {
         this.handleNodeClick(pressed, gesture.additive);
+      } else if (gesture instanceof PointDragGesture && !gesture.changed && this.narrowTo) {
+        this.selectedPoints = [this.narrowTo];
       } else if (gesture instanceof PullHandlesGesture && !gesture.changed) {
         // An Alt-click: the point switches between corner and smooth
         this.endDrag();
@@ -394,6 +411,7 @@ export class DirectSelectionTool extends BaseTool {
   /** Forget the drag in progress (on release, Escape or leaving the tool). */
   private endDrag(): void {
     this.endChange();
+    this.narrowTo = null;
     this.gesture = null;
     this.dragStartPoint = null;
     this.state.isDragging = false;
@@ -517,7 +535,7 @@ export class DirectSelectionTool extends BaseTool {
 
   /** The nearest point under the pointer, topmost layer first. */
   private hitTestPoint(worldPos: Vector2): PointHit | null {
-    return this.tester.pointAt(worldPos, this.editableLayers(), this.screenPx(8));
+    return this.tester.pointAt(worldPos, this.pointLayers(), this.screenPx(8));
   }
 
   /**
@@ -526,7 +544,7 @@ export class DirectSelectionTool extends BaseTool {
    * handle — so a point whose handles are short on screen still drags.
    */
   private hitTestPointOrHandle(worldPos: Vector2): PointHit | HandleHit | null {
-    return this.tester.pointOrHandleAt(worldPos, this.editableLayers(), this.selectedPoints, {
+    return this.tester.pointOrHandleAt(worldPos, this.pointLayers(), this.selectedPoints, {
       point: this.screenPx(8),
       handle: this.screenPx(6),
     });
@@ -534,7 +552,11 @@ export class DirectSelectionTool extends BaseTool {
 
   /** The segment nearest the pointer, within reach, measured along its curve. */
   private hitTestSegment(worldPos: Vector2): SegmentHit | null {
-    return this.tester.segmentAt(worldPos, this.getOutlinedLayers(), this.screenPx(8));
+    return this.tester.segmentAt(
+      worldPos,
+      this.pointLayers().filter((node) => node.type !== 'image'),
+      this.screenPx(8)
+    );
   }
 
   // --------------------------------------------------------------------------
@@ -546,11 +568,12 @@ export class DirectSelectionTool extends BaseTool {
     const already = kept.some((p) => p.nodeId === nodeId && p.pointIndex === pointIndex);
     this.selectedPoints = already ? [...kept] : [...kept, { nodeId, pointIndex }];
 
-    // Also select the node in the scene
-    if (!additive) {
-      this.context.setSelectedIds([nodeId]);
-    } else {
+    // Its layer is selected too: alone, unless it is already (the other
+    // selected layers' points stay shown, to be picked, T6.22)
+    if (additive) {
       this.context.addToSelection(nodeId);
+    } else if (!this.context.getSelectedIds().has(nodeId)) {
+      this.context.setSelectedIds([nodeId]);
     }
   }
 
@@ -739,6 +762,23 @@ export class DirectSelectionTool extends BaseTool {
     return layers.reverse();
   }
 
+  /**
+   * The editable layers that are selected, topmost first: those whose points
+   * are shown, and so the only ones a press takes hold of (T6.22, P15). A
+   * click on another selects it (and the marquee picks any layer's points).
+   */
+  private pointLayers(): Node[] {
+    const selected = this.context.getSelectedIds();
+    return this.editableLayers().filter((node) => selected.has(node.id));
+  }
+
+  /** The layer a click here would select, when it isn't selected already (for its outline). */
+  private layerToSelectAt(worldPos: Vector2): string | null {
+    const hit = this.hitTestNode(worldPos);
+    const layer = hit ? this.resolveHitToScope(hit) : null;
+    return layer && !this.context.getSelectedIds().has(layer.id) ? layer.id : null;
+  }
+
   /** The paths in scope, and the shapes shown as the paths they'd become, topmost first. */
   private getOutlinedLayers(): Node[] {
     return this.editableLayers().filter((node) => node.type !== 'image');
@@ -911,6 +951,12 @@ export class DirectSelectionTool extends BaseTool {
     if (kept.length !== this.selectedPoints.length) this.selectedPoints = kept;
   }
 
+  /** The point or handle a press would take hold of now: lit in the overlay (T6.22). */
+  getHoverTarget(): PointHit | HandleHit | null {
+    const hover = this.currentHover;
+    return hover && hover.type !== 'segment' ? hover : null;
+  }
+
   /**
    * Get current cursor based on hover state
    */
@@ -965,5 +1011,6 @@ export class DirectSelectionTool extends BaseTool {
     this.lastClickTime = 0;
     this.lastClickPosition = null;
     this.currentHover = null;
+    this.context.setHoveredLayer?.(null);
   }
 }

@@ -7,7 +7,9 @@
 import type { PathNode, PathPoint, Vector2, Matrix3, ImageNode } from '@quar/types';
 import {
   type Camera,
+  type HandleTarget,
   type PathSkinPose,
+  type PointTarget,
   type SceneGraph,
   PathHitTester,
   getAllPoints,
@@ -30,6 +32,18 @@ export interface DirectSelectionOverlayProps {
   sceneGraph: SceneGraph | null;
   /** A bound layer's skinning now, so its points show where its bones draw them */
   getSkinPose?: (nodeId: string) => PathSkinPose | null;
+  /** The point or handle a press would take hold of: lit (T6.22). */
+  hover?: PointTarget | HandleTarget | null;
+}
+
+/** Whether `hover` is this point (`point`) or one of its handles. */
+function isLit(
+  hover: PointTarget | HandleTarget | null | undefined,
+  nodeId: string,
+  pointIndex: number,
+  type: (PointTarget | HandleTarget)['type']
+): boolean {
+  return hover?.type === type && hover.nodeId === nodeId && hover.pointIndex === pointIndex;
 }
 
 /** Split a path's points into its contours. */
@@ -74,6 +88,35 @@ function handleScreenPos(
   );
 }
 
+/** A point: a diamond, filled when picked, its outline heavier when a press would take it. */
+function PointMark({ at, selected, lit }: { at: Vector2; selected: boolean; lit: boolean }) {
+  const size = lit ? 10 : 8;
+  return (
+    <rect
+      className={`${selected ? styles.pointSelected : styles.point}${lit ? ` ${styles.lit}` : ''}`}
+      data-hover={lit || undefined}
+      x={at.x - size / 2}
+      y={at.y - size / 2}
+      width={size}
+      height={size}
+      transform={`rotate(45 ${at.x} ${at.y})`}
+    />
+  );
+}
+
+/** A handle's end, larger and filled when a press would take it. */
+function HandleEnd({ x, y, lit }: { x: number; y: number; lit: boolean }) {
+  return (
+    <circle
+      className={`${styles.handle}${lit ? ` ${styles.handleLit}` : ''}`}
+      data-hover={lit || undefined}
+      cx={x}
+      cy={y}
+      r={lit ? 5 : 4}
+    />
+  );
+}
+
 // ============================================================================
 // Component
 // ============================================================================
@@ -85,6 +128,7 @@ export function DirectSelectionOverlay({
   camera,
   sceneGraph,
   getSkinPose,
+  hover,
 }: DirectSelectionOverlayProps) {
   if (
     !camera ||
@@ -146,7 +190,11 @@ export function DirectSelectionOverlay({
                             x2={hx}
                             y2={hy}
                           />
-                          <circle className={styles.handle} cx={hx} cy={hy} r={4} />
+                          <HandleEnd
+                            x={hx}
+                            y={hy}
+                            lit={isLit(hover, node.id, index, 'handle-in')}
+                          />
                         </>
                       );
                     })()}
@@ -167,7 +215,11 @@ export function DirectSelectionOverlay({
                             x2={hx}
                             y2={hy}
                           />
-                          <circle className={styles.handle} cx={hx} cy={hy} r={4} />
+                          <HandleEnd
+                            x={hx}
+                            y={hy}
+                            lit={isLit(hover, node.id, index, 'handle-out')}
+                          />
                         </>
                       );
                     })()}
@@ -181,14 +233,11 @@ export function DirectSelectionOverlay({
               const screenPos = toScreen(mat3.transformPoint(frame(index), point.position));
 
               return (
-                <rect
+                <PointMark
                   key={`point-${index}`}
-                  className={selected ? styles.pointSelected : styles.point}
-                  x={screenPos.x - 4}
-                  y={screenPos.y - 4}
-                  width={8}
-                  height={8}
-                  transform={`rotate(45 ${screenPos.x} ${screenPos.y})`}
+                  at={screenPos}
+                  selected={selected}
+                  lit={isLit(hover, node.id, index, 'point')}
                 />
               );
             })}
@@ -224,14 +273,11 @@ export function DirectSelectionOverlay({
               const selected = isPointSelected(selectedPoints, node.id, index);
               const screenPos = toScreen(mat3.transformPoint(frame(index), point.position));
               return (
-                <rect
+                <PointMark
                   key={`img-point-${index}`}
-                  className={selected ? styles.pointSelected : styles.point}
-                  x={screenPos.x - 4}
-                  y={screenPos.y - 4}
-                  width={8}
-                  height={8}
-                  transform={`rotate(45 ${screenPos.x} ${screenPos.y})`}
+                  at={screenPos}
+                  selected={selected}
+                  lit={isLit(hover, node.id, index, 'point')}
                 />
               );
             })}

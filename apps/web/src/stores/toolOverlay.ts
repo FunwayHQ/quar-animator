@@ -8,7 +8,7 @@
  */
 
 import { useSyncExternalStore } from 'react';
-import type { PenTarget, SmartGuide } from '@quar/core';
+import type { HandleTarget, PenTarget, PointTarget, SmartGuide } from '@quar/core';
 import type { ImageNode, Node, PathNode, PathPoint, Rect, Vector2 } from '@quar/types';
 
 export interface ToolOverlayState {
@@ -28,6 +28,8 @@ export interface ToolOverlayState {
   pointsTool: boolean;
   pointPaths: PathNode[];
   pointImages: ImageNode[];
+  /** The point or handle a press would take hold of, lit (T6.22). */
+  pointsHover: PointTarget | HandleTarget | null;
 }
 
 export interface ToolOverlay {
@@ -49,6 +51,7 @@ const EMPTY: ToolOverlayState = {
   pointsTool: false,
   pointPaths: [],
   pointImages: [],
+  pointsHover: null,
 };
 
 export function createToolOverlay(): ToolOverlay {

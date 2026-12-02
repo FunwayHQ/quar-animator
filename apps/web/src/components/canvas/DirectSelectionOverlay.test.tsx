@@ -108,3 +108,40 @@ describe('DirectSelectionOverlay placement', () => {
     expect(Number(circle.getAttribute('cy'))).toBeCloseTo(handle.y);
   });
 });
+
+describe('what a press would take, lit (T6.22)', () => {
+  it('lights the point under the pointer, and the handle', () => {
+    const { node, sceneGraph } = scaledPath();
+    const camera = new Camera();
+    const { container, rerender } = render(
+      <DirectSelectionOverlay
+        pathNodes={[node]}
+        selectedPoints={[{ nodeId: 'p', pointIndex: 0 }]}
+        camera={camera}
+        sceneGraph={sceneGraph}
+        hover={{ type: 'point', nodeId: 'p', pointIndex: 1 }}
+      />
+    );
+    const lit = container.querySelectorAll('[data-hover="true"]');
+    expect(lit).toHaveLength(1);
+    expect(lit[0]!.tagName.toLowerCase()).toBe('rect');
+    // The second point's, drawn at world (140, 50)
+    const at = camera.worldToScreen({ x: 140, y: 50 });
+    expect(
+      Number(lit[0]!.getAttribute('x')) + Number(lit[0]!.getAttribute('width')) / 2
+    ).toBeCloseTo(at.x);
+
+    rerender(
+      <DirectSelectionOverlay
+        pathNodes={[node]}
+        selectedPoints={[{ nodeId: 'p', pointIndex: 0 }]}
+        camera={camera}
+        sceneGraph={sceneGraph}
+        hover={{ type: 'handle-out', nodeId: 'p', pointIndex: 0 }}
+      />
+    );
+    const handle = container.querySelectorAll('[data-hover="true"]');
+    expect(handle).toHaveLength(1);
+    expect(handle[0]!.tagName.toLowerCase()).toBe('circle');
+  });
+});

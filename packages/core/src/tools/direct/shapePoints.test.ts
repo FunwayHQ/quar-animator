@@ -85,6 +85,8 @@ function setup(...nodes: Node[]) {
   const revertChange = vi.fn();
   h = managerHarness({ convertShapeToPath, onTransformStart, revertChange });
   for (const node of nodes) h.sceneGraph.addNode(node);
+  // Selected, as a shape whose points are shown is (T6.22)
+  for (const node of nodes) h.selected.add(node.id);
   h.manager.setActiveTool('direct-selection');
   return { h, convertShapeToPath, onTransformStart, revertChange, order };
 }

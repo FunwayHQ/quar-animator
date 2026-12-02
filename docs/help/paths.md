@@ -106,6 +106,12 @@ points.
    the Properties panel shows its settings (see [The Vertex section](#vertex)).
 3. Drag the point to move it.
 
+Only the points you can see can be picked: those of the selected layers.
+Click another layer to select it and show its points, or [[Shift]]-click it
+to show them as well. As you point at something, what a press would take
+hold of lights up: a point or a handle grows, and a layer that isn't
+selected shows its outline.
+
 Where points lie close together, a click takes the one nearest the pointer,
 and the one on the layer on top when two are just as near. A point comes
 before a handle over it, so a point whose handles are short on screen still
@@ -124,7 +130,9 @@ With Direct Selection you can:
 - **Pick several points.** [[Shift]]-click to add a point to the ones picked,
   or to take it away; [[Mod]]+click does the same. Drag across an empty part of
   the canvas to pick every point inside the box ([[Shift]] or [[Mod]] adds them
-  to the ones picked). [[Mod+A]] picks every point of the selected paths.
+  to the ones picked), on any layer it takes in. [[Mod+A]] picks every point
+  of the selected paths. With several picked, click one of them to pick it
+  alone; drag it to move them all.
 - **Move them.** Drag one of the picked points, and the others move with it.
   The point you drag snaps onto any other point it comes near, and onto the
   grid and the guides when **Snap to Grid** and **Snap to Guides** are on in the
@@ -163,7 +171,7 @@ points (see [Path commands](#path-commands)).
 > **Vertex** section appears once it's a path.
 
 To reshape a path inside a group, click the group to select it, then click it
-again to go inside: its paths' points can be picked. With no points picked,
+again to go inside: the path you click is selected, and its points show. With no points picked,
 [[Esc]] takes you back out.
 
 Shapes on an [artboard](artboards.md) are reshaped the same way: click one and

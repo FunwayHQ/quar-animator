@@ -46,6 +46,8 @@ function createTestPath(
   };
 
   context.sceneGraph.addNode(node);
+  // Selected: only a selected layer's points are edited (T6.22)
+  context.addToSelection(node.id);
   return node;
 }
 
@@ -79,6 +81,8 @@ function createTestPathWithSubpaths(
   };
 
   context.sceneGraph.addNode(node);
+  // Selected: only a selected layer's points are edited (T6.22)
+  context.addToSelection(node.id);
   return node;
 }
 
@@ -1863,6 +1867,8 @@ describe('DirectSelectionTool', () => {
       };
 
       ctx.sceneGraph.addNode(node);
+      // Selected: only a selected layer's points are edited (T6.22)
+      ctx.addToSelection(node.id);
       return node;
     }
 
@@ -2718,7 +2724,9 @@ describe('DirectSelectionTool', () => {
       };
       context.sceneGraph.addNode(image, artboard.id);
 
+      // A first click selects it (T6.22); then its corners can be picked.
       // Anchored at its middle: its bottom-left corner is drawn at (150, 150)
+      click({ x: 200, y: 200 });
       click({ x: 150, y: 150 });
 
       expect(tool.getSelectedPoints()).toEqual([{ nodeId: 'img', pointIndex: 0 }]);
@@ -2784,6 +2792,8 @@ describe('DirectSelectionTool', () => {
       expect(tool.getSelectedPoints()).toEqual([]);
       click({ x: 250, y: 200 });
       expect(entered).toBe('group');
+      // The path clicked is selected in it, its points shown (T6.22)
+      expect([...context.getSelectedIds()]).toEqual([path.id]);
 
       click({ x: 300, y: 200 });
       expect(tool.getSelectedPoints()).toEqual([{ nodeId: path.id, pointIndex: 1 }]);
