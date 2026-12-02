@@ -12,7 +12,7 @@ import { useEditorStore } from '../../stores/editorStore';
 import { canvasToolBusy, pointerOverCanvas, setPointerOverCanvas } from '../../services/canvasTool';
 import { takesSpace } from '../../hooks/useTimelineShortcuts';
 import type { CanvasGesture, GestureSink } from './canvasGesture';
-import { fitViewToArtwork } from './fitView';
+import { fitViewToArtwork, fitViewToSelection } from './fitView';
 import { wheelPixels, wheelZoomFactor } from './wheelZoom';
 
 /** How far the View menu's Zoom In and Zoom Out go. */
@@ -217,6 +217,10 @@ export function useCanvasNavigation(options: CanvasNavigationOptions): CanvasNav
       'menubar:zoom-100': () => camera.zoomTo(1),
       'menubar:fit-to-window': () =>
         fitViewToArtwork(camera, sceneGraph, useEditorStore.getState().symbols),
+      'menubar:zoom-to-selection': () => {
+        const { selectedNodeIds, symbols } = useEditorStore.getState();
+        fitViewToSelection(camera, sceneGraph, selectedNodeIds, symbols);
+      },
     };
     const entries = Object.entries(commands);
     for (const [type, run] of entries) window.addEventListener(type, run);

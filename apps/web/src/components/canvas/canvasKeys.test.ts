@@ -135,3 +135,18 @@ describe('canvasTakesKey: the keys the canvas takes with the focus elsewhere', (
     expect(takes({ ctrl: true, key: 'Delete' })).toBe(false);
   });
 });
+
+describe('Shift+2 zooms to the selection (T6.24)', () => {
+  it('on the canvas and with the focus elsewhere, Shift+2 alone', () => {
+    const shift2 = press({ key: '@', code: 'Digit2', shiftKey: true });
+    expect(canvasCommand(shift2, false)).toBe('zoom-to-selection');
+    expect(canvasTakesKey(shift2, 'selection')).toBe(true);
+    expect(canvasCommand(press({ key: '2', code: 'Digit2' }), false)).toBeNull();
+    expect(
+      canvasCommand(press({ key: '@', code: 'Digit2', shiftKey: true, ctrl: true }), false)
+    ).toBeNull();
+    expect(
+      canvasCommand(press({ key: '@', code: 'Digit2', shiftKey: true, altKey: true }), false)
+    ).toBeNull();
+  });
+});

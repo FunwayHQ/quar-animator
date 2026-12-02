@@ -278,13 +278,18 @@ browser doesn't let it, a message says so: press [[Mod+V]] instead.
 - **Zoom:** pinch on a trackpad, or hold [[Mod]] and scroll, to zoom in and out
   around the pointer. The bar along the bottom of the canvas shows the zoom,
   from 10% to 3200%, and where the pointer is.
+- **While you drag:** take the pointer to the edge of the canvas, or past it,
+  and the view scrolls that way, faster the further you go, so you can move a
+  layer, pull a handle, draw a shape or a selection box beyond what's in view.
+  Come back from the edge to stop it.
 
-| Choose                   | Shortcut  | To                               |
-| ------------------------ | --------- | -------------------------------- |
-| **View › Zoom In**       | [[Mod+=]] | zoom in                          |
-| **View › Zoom Out**      | [[Mod+-]] | zoom out                         |
-| **View › Zoom to 100%**  | [[Mod+1]] | show the artwork at its own size |
-| **View › Fit to Window** | [[Mod+0]] | fit all the artwork in view      |
+| Choose                       | Shortcut    | To                               |
+| ---------------------------- | ----------- | -------------------------------- |
+| **View › Zoom In**           | [[Mod+=]]   | zoom in                          |
+| **View › Zoom Out**          | [[Mod+-]]   | zoom out                         |
+| **View › Zoom to 100%**      | [[Mod+1]]   | show the artwork at its own size |
+| **View › Fit to Window**     | [[Mod+0]]   | fit all the artwork in view      |
+| **View › Zoom to Selection** | [[Shift+2]] | fit the selected layers in view  |
 
 These zoom shortcuts work wherever you are in the editor, except while you're
 typing in a field.

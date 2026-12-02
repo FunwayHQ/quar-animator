@@ -166,6 +166,7 @@ switches to Direct Selection), or double-click text to edit it.
 | [[Mod+-]]              | Zoom Out                         |
 | [[Mod+1]]              | Zoom to 100%                     |
 | [[Mod+0]]              | Fit to Window                    |
+| [[Shift+2]]            | Zoom to Selection                |
 | [[Space]]+drag         | pan the canvas (pointer over it) |
 | scroll                 | pan the canvas, any direction    |
 | [[Shift]]+scroll       | pan left and right               |

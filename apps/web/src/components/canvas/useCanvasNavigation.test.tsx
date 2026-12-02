@@ -278,6 +278,17 @@ describe('useCanvasNavigation', () => {
     } as unknown as Node);
     send('menubar:fit-to-window');
     expect(camera.position.x).toBeCloseTo(3000, -1);
+
+    // Zoom to Selection (T6.24): the selected layer alone
+    sceneGraph.addNode({
+      ...(sceneGraph.getNode('far') as Node),
+      id: 'near',
+      transform: { ...createDefaultTransform(), position: { x: -500, y: 200 } },
+    } as Node);
+    act(() => useEditorStore.setState({ selectedNodeIds: new Set(['near']) }));
+    send('menubar:zoom-to-selection');
+    expect(camera.position.x).toBeCloseTo(-500);
+    expect(camera.position.y).toBeCloseTo(200);
   });
 
   it('stops listening when the canvas goes', () => {

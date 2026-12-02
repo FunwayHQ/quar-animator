@@ -15,7 +15,8 @@ import { GradientHandleOverlay } from '../canvas/GradientHandleOverlay';
 import { CanvasRuler, RULER_SIZE } from '../canvas/CanvasRuler';
 import { TextEditOverlay } from '../canvas/TextEditOverlay';
 import { usePreviewRelease } from '../canvas/usePreviewRelease';
-import { fitViewToArtwork } from '../canvas/fitView';
+import { fitViewToArtwork, fitViewToSelection } from '../canvas/fitView';
+import { EdgePan } from '../canvas/edgePan';
 import { deleteKeyTarget } from '../canvas/deleteKeyTarget';
 import { ArtboardOverlay } from '../canvas/ArtboardOverlay';
 import { SequenceBadgesOverlay } from '../canvas/SequenceBadgesOverlay';
@@ -277,6 +278,30 @@ export function Canvas({
   toolPointerMoveRef.current = toolPointerMove;
   const toolPointerUpRef = useRef(toolPointerUp);
   toolPointerUpRef.current = toolPointerUp;
+  // A drag near the edge scrolls the view, the tool told of the pointer's
+  // new place over the scene each frame (T6.24); not the Hand's, which pans
+  const lastMoveRef = useRef<PointerEvent | null>(null);
+  const edgePanRef = useRef<EdgePan | null>(null);
+  if (!edgePanRef.current) {
+    edgePanRef.current = new EdgePan({
+      size: () => {
+        const rect = canvasRef.current?.getBoundingClientRect();
+        return { width: rect?.width ?? 0, height: rect?.height ?? 0 };
+      },
+      dragging: () =>
+        useEditorStore.getState().activeTool !== 'hand' &&
+        (_toolManagerRef.current?.isBusy() ?? false),
+      pan: (delta) => cameraRef.current?.pan(delta),
+      moved: () => {
+        const last = lastMoveRef.current;
+        const positions = last && getCanvasPositions(last);
+        if (last && positions) {
+          toolPointerMoveRef.current(positions.screenPos, positions.worldPos, last);
+        }
+      },
+    });
+  }
+  useEffect(() => () => edgePanRef.current?.end(), []);
   if (!gestureRef.current) {
     gestureRef.current = new CanvasGesture({
       move: (e: PointerEvent) => {
@@ -289,12 +314,22 @@ export function Canvas({
             toolPointerMoveRef.current(positions.screenPos, positions.worldPos, sample);
           }
         }
+        lastMoveRef.current = e;
+        const positions = getCanvasPositions(e);
+        if (positions) edgePanRef.current?.follow(positions.screenPos);
       },
       up: (e: GesturePointer) => {
+        edgePanRef.current?.end();
         const positions = getCanvasPositions(e);
         if (positions) toolPointerUpRef.current(positions.screenPos, positions.worldPos, e);
       },
-      activeChange: (active) => useEditorStore.getState().setGestureActive(active),
+      activeChange: (active) => {
+        if (!active) {
+          edgePanRef.current?.end();
+          lastMoveRef.current = null;
+        }
+        useEditorStore.getState().setGestureActive(active);
+      },
     });
   }
 
@@ -303,10 +338,16 @@ export function Canvas({
    * handle or point drawn over it. A press still held (another pointer) is
    * released first.
    */
-  const followPress = useCallback((e: PointerEvent) => {
-    const canvas = canvasRef.current;
-    if (canvas) gestureRef.current?.begin(e, canvas);
-  }, []);
+  const followPress = useCallback(
+    (e: PointerEvent) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      gestureRef.current?.begin(e, canvas);
+      const positions = getCanvasPositions(e);
+      if (positions) edgePanRef.current?.begin(positions.screenPos);
+    },
+    [getCanvasPositions]
+  );
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent) => {
@@ -426,6 +467,9 @@ export function Canvas({
           return;
         case 'fit':
           if (camera) fitViewToArtwork(camera, sceneGraph, state.symbols);
+          return;
+        case 'zoom-to-selection':
+          if (camera) fitViewToSelection(camera, sceneGraph, state.selectedNodeIds, state.symbols);
           return;
         case 'zoom-100':
           camera?.zoomTo(1);

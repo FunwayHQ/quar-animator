@@ -216,6 +216,23 @@ describe('MenuBar', () => {
     expect(screen.getByTestId('export-tab-mp4').className).toContain('active');
   });
 
+  it('View › Zoom to Selection (Shift+2) frames the selection, there only with one (T6.24)', () => {
+    const heard = vi.fn();
+    window.addEventListener('menubar:zoom-to-selection', heard);
+    useEditorStore.setState({ selectedNodeIds: new Set() });
+    render(<MenuBar />);
+    fireEvent.click(screen.getByTestId('menu-view'));
+    const item = () => screen.getByRole('menuitem', { name: /^Zoom to Selection/ });
+    expect(item()).toBeDisabled();
+    expect(item()).toHaveTextContent(/⇧2|Shift\+2/);
+
+    act(() => useEditorStore.setState({ selectedNodeIds: new Set(['a']) }));
+    fireEvent.click(item());
+    expect(heard).toHaveBeenCalledTimes(1);
+    window.removeEventListener('menubar:zoom-to-selection', heard);
+    useEditorStore.setState({ selectedNodeIds: new Set() });
+  });
+
   it('toggles the Animation Sequence window from the View menu', () => {
     useEditorStore.setState({ sequenceWindowOpen: false });
     render(<MenuBar />);

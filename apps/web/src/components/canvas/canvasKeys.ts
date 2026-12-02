@@ -23,6 +23,8 @@ export type CanvasCommand =
   /** Escape while a symbol is edited: give up the tool's drag, else leave the symbol */
   | 'leave-symbol'
   | 'fit'
+  /** Shift+2: frame the selection (T6.24) */
+  | 'zoom-to-selection'
   | 'zoom-100'
   | 'zoom-in'
   | 'zoom-out'
@@ -68,6 +70,7 @@ export function canvasCommand(event: KeyPress, editingSymbol: boolean): CanvasCo
 
   if (code === 'Space') return 'pan-key';
   if (key === 'Escape' && editingSymbol) return 'leave-symbol';
+  if (code === 'Digit2' && shiftKey && !ctrl && !altKey) return 'zoom-to-selection';
   if (ctrl) {
     if (code === 'Digit0') return 'fit';
     if (code === 'Digit1') return 'zoom-100';
@@ -108,8 +111,9 @@ export const ARROWS: ReadonlySet<string> = new Set([
 /**
  * Whether the canvas takes this key when the focus is elsewhere, with this
  * tool active: the commands that act on the selection (as the menus do),
- * Delete and the arrows, and the tool's brush keys. The view's zoom keys
- * aren't here (useViewShortcuts), nor cut, copy and paste (the browser's).
+ * Delete and the arrows, Shift+2, and the tool's brush keys. The view's Ctrl
+ * zoom keys aren't here (useViewShortcuts), nor cut, copy and paste (the
+ * browser's).
  */
 export function canvasTakesKey(event: KeyPress, activeTool: ToolType): boolean {
   const ctrl = event.ctrlKey || event.metaKey;
@@ -135,6 +139,9 @@ export function canvasTakesKey(event: KeyPress, activeTool: ToolType): boolean {
       return !event.altKey;
     case 'delete':
       return !ctrl && !event.altKey;
+    // Shift+2 frames the selection from anywhere, as Figma's
+    case 'zoom-to-selection':
+      return true;
     default:
       break;
   }

@@ -60,6 +60,7 @@ export const VIEW_EVENTS = {
   ZOOM_OUT: 'menubar:zoom-out',
   ZOOM_100: 'menubar:zoom-100',
   FIT_TO_WINDOW: 'menubar:fit-to-window',
+  ZOOM_TO_SELECTION: 'menubar:zoom-to-selection',
 } as const;
 
 function dispatchViewEvent(event: string) {
@@ -955,6 +956,15 @@ export function MenuBar({ projectActions, toolbar }: MenuBarProps) {
                     onClick={() => {
                       closeMenu();
                       dispatchViewEvent(VIEW_EVENTS.FIT_TO_WINDOW);
+                    }}
+                  />
+                  <MenuItem
+                    label="Zoom to Selection"
+                    shortcut={KEYS.zoomToSelection}
+                    disabled={!hasSelection}
+                    onClick={() => {
+                      closeMenu();
+                      dispatchViewEvent(VIEW_EVENTS.ZOOM_TO_SELECTION);
                     }}
                   />
                   <Separator />
