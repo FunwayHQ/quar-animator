@@ -12,36 +12,26 @@ import {
   DirectSelectionTool,
   SelectionTool,
   WeightPaintTool,
-  resizeKeyedProperties,
   PointMagnetTool,
   BrushTool,
   EraserTool,
-  getAllPoints,
-  pathShapeOf,
   type SmartGuide,
   type PenTarget,
 } from '@quar/core';
-import type { TransformType, PathPointsChange, ErasedLayer } from '@quar/core';
-import { findTrack, getProperty } from '@quar/animation';
-import { compactMorphOffsets, getBoneVisibility } from '@quar/rigging';
+import { compactMorphOffsets } from '@quar/rigging';
 import type { MorphVertexOffset } from '@quar/types';
 import type {
   CanvasPointerEvent,
   Node,
   PathNode,
   ImageNode,
-  Matrix3,
   PathPoint,
   Rect,
-  ToolType,
   Vector2,
 } from '@quar/types';
 import { useEditorStore } from '../stores/editorStore';
-import type { EditorStore, KeyframeEntry } from '../stores/editorStore';
-import { remapVertexTracks } from '../stores/vertexTracks';
+import { createToolHost, type ToolHost, type ToolHostCanvas } from '../stores/toolHost';
 import { setCanvasTool } from '../services/canvasTool';
-import { tracksAfterErase } from '../stores/eraseTracks';
-import { backdropColorAt, strokeAgainst } from '../components/canvas/backdrop';
 import { toast } from '../components/common/Toast';
 
 // ============================================================================
@@ -261,345 +251,47 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
   const [directSelectionPathNodes, setDirectSelectionPathNodes] = useState<PathNode[]>([]);
   const [directSelectionImageNodes, setDirectSelectionImageNodes] = useState<ImageNode[]>([]);
 
-  // Get store methods and state
+  // The tool picked in the toolbar (or by a key): the manager follows it
   const activeTool = useEditorStore((state) => state.activeTool);
-  const setSelection = useEditorStore((state) => state.setSelection);
-  const addToSelection = useEditorStore((state) => state.addToSelection);
-  const clearSelection = useEditorStore((state) => state.clearSelection);
-  const defaultFill = useEditorStore((state) => state.defaultFill);
-  const defaultStroke = useEditorStore((state) => state.defaultStroke);
-  const setActiveTool = useEditorStore((state) => state.setActiveTool);
 
-  // Auto-keyframe store actions
-  const autoKeyframeRef = useRef(useEditorStore.getState().autoKeyframe);
-  const currentFrameRef = useRef(useEditorStore.getState().currentFrame);
-
-  // Snap-to-grid refs
-  const snapToGridRef = useRef(useEditorStore.getState().snapToGrid);
-  const gridSizeRef = useRef(useEditorStore.getState().gridSize);
-
-  // Keep state values in refs for stable callbacks
-  // This prevents ToolManager from being recreated on every state change
-  const defaultFillRef = useRef(defaultFill);
-  defaultFillRef.current = defaultFill;
-  const defaultStrokeRef = useRef(defaultStroke);
-  defaultStrokeRef.current = defaultStroke;
-  const activeToolRef = useRef(activeTool);
-  activeToolRef.current = activeTool;
-
-  // Subscribe to store to keep refs fresh
-  useEffect(() => {
-    return useEditorStore.subscribe((state) => {
-      autoKeyframeRef.current = state.autoKeyframe;
-      currentFrameRef.current = state.currentFrame;
-      snapToGridRef.current = state.snapToGrid;
-      gridSizeRef.current = state.gridSize;
-    });
-  }, []);
-
-  // Create stable callbacks for ToolManager options (using refs, no dependencies)
-  // The store's own, so a tool sees at once the layers it just selected
-  const getSelectedIds = useCallback(() => useEditorStore.getState().selectedNodeIds, []);
-  const setSelectedIds = useCallback((ids: string[]) => setSelection(ids), [setSelection]);
-  const addToSelectionCb = useCallback((id: string) => addToSelection(id), [addToSelection]);
-  const clearSelectionCb = useCallback(() => clearSelection(), [clearSelection]);
-  const getDefaultFill = useCallback(() => defaultFillRef.current, []);
-  const getDefaultStroke = useCallback(() => defaultStrokeRef.current, []);
-  const getSnapToGrid = useCallback(() => snapToGridRef.current, []);
-  const onSmartGuidesChange = useCallback((guides: SmartGuide[]) => setSmartGuides(guides), []);
-  // Compute adaptive grid size matching the visible Grid rendering
-  const getGridSize = useCallback(() => {
-    if (!camera) return gridSizeRef.current;
-    const zoom = camera.zoom;
-    const majorSpacing = 100;
-    const minorDivisions = 5;
-    let spacing = majorSpacing;
-    // Match Grid.calculateAdaptiveSpacing logic
-    while (spacing * zoom < 50) spacing *= 2;
-    while (spacing * zoom > 200) spacing /= 2;
-    return spacing / minorDivisions;
-  }, [camera]);
-
-  // The undo step the tool's change began with, which Escape can revert (T2.1)
-  const changeStepRef = useRef<EditorStore['undoStack'][number] | null>(null);
-
-  // Undo snapshot before canvas transform operations (move/resize/rotate/shape create)
-  const onTransformStart = useCallback(() => {
-    changeStepRef.current = null;
-    // A Smart Bone recording is one undo step, taken when it started: strokes
-    // during it sculpt the brush's working set, which store undo can't revert
-    if (useEditorStore.getState().smartBoneRecordingActionId) return;
-    const stack = () => useEditorStore.getState().undoStack;
-    const before = stack()[stack().length - 1];
-    useEditorStore.getState().pushUndo(sceneGraphRef.current);
-    // Only a step of its own (an undo group may have taken the change in its step)
-    const top = stack()[stack().length - 1];
-    if (top && top !== before) changeStepRef.current = top;
-  }, []);
-
-  // Escape mid-gesture: the change the tool began goes, with its undo step
-  const revertChange = useCallback(() => {
-    const step = changeStepRef.current;
-    changeStepRef.current = null;
-    if (step) useEditorStore.getState().revertStep(sceneGraphRef.current, step);
-  }, []);
-
-  // Auto-keyframe callback for canvas transform operations (move/resize/rotate)
-  // Also creates keyframes when auto-keyframe is OFF but the property already has keyframes
-  const onTransformComplete = useCallback((nodeIds: Set<string>, type: TransformType) => {
-    const autoKf = autoKeyframeRef.current;
-    const frame = currentFrameRef.current;
-    const sg = sceneGraphRef.current;
-    const { timeline } = useEditorStore.getState();
-    // Every property the edit keys, written in one go at the end (T4.2): a
-    // drag of 300 points keys 1800, which one write at a time made 1800 updates
-    const entries: KeyframeEntry[] = [];
-    const key = (nodeId: string, property: string, value: unknown) =>
-      entries.push({ nodeId, property, value });
-
-    /** Returns true if auto-keyframe is on OR the property already has keyframes */
-    const shouldKf = (nodeId: string, property: string): boolean => {
-      const track = timeline ? findTrack(timeline, nodeId, property) : undefined;
-      // Sequence-animated: the edit shifts the object's rest pose instead
-      if (track?.keyframes.some((kf) => kf.sequenceStepId !== undefined)) return false;
-      if (autoKf) return true;
-      return track != null && track.keyframes.length > 0;
-    };
-
-    for (const nodeId of nodeIds) {
-      const node = sg.getNode(nodeId);
-      if (!node) continue;
-
-      if (type === 'move') {
-        if (shouldKf(nodeId, 'transform.position.x'))
-          key(nodeId, 'transform.position.x', node.transform.position.x);
-        if (shouldKf(nodeId, 'transform.position.y'))
-          key(nodeId, 'transform.position.y', node.transform.position.y);
-      } else if (type === 'resize') {
-        // What the resize changed (its position too: a top-left handle moves
-        // it), from the tool's own table of how each kind resizes (S25)
-        for (const property of resizeKeyedProperties(node)) {
-          if (shouldKf(nodeId, property)) key(nodeId, property, getProperty(node, property));
-        }
-      } else if (type === 'rotate') {
-        if (shouldKf(nodeId, 'transform.rotation'))
-          key(nodeId, 'transform.rotation', node.transform.rotation);
-      } else if (type === 'vertex-move') {
-        // A path whose Shape is keyed: the edit keys its whole shape here
-        const shapeKeyed =
-          node.type === 'path' &&
-          timeline != null &&
-          timeline.tracks.some(
-            (t) => t.nodeId === nodeId && t.property === 'points' && t.keyframes.length > 0
-          );
-        if (shapeKeyed) key(nodeId, 'points', pathShapeOf(node));
-
-        // Keyframe ALL vertex positions/handles/cornerRadius for the affected path node
-        // to prevent un-keyframed vertices from snapping to base state during interpolation.
-        // Check if auto-keyframe is on OR any vertex property already has keyframes.
-        const hasVertexTracks =
-          (autoKf && !shapeKeyed) ||
-          (timeline != null &&
-            timeline.tracks.some(
-              (t) =>
-                t.nodeId === nodeId &&
-                t.keyframes.length > 0 &&
-                (t.property.startsWith('points.') ||
-                  t.property.startsWith('subpaths.') ||
-                  t.property.startsWith('vertexOffsets.'))
-            ));
-        if (!hasVertexTracks) continue;
-
-        if (node.type === 'path') {
-          const pathNode = node;
-          const allPts = getAllPoints(pathNode);
-
-          // Determine if node uses subpaths
-          const hasSubpaths = pathNode.subpaths && pathNode.subpaths.length > 0;
-
-          if (hasSubpaths) {
-            // Primary contour
-            for (let i = 0; i < pathNode.points.length; i++) {
-              const pt = pathNode.points[i]!;
-              key(nodeId, `points.${i}.position.x`, pt.position.x);
-              key(nodeId, `points.${i}.position.y`, pt.position.y);
-              if (pt.cornerRadius !== undefined) {
-                key(nodeId, `points.${i}.cornerRadius`, pt.cornerRadius);
-              }
-              if (pt.handleIn) {
-                key(nodeId, `points.${i}.handleIn.x`, pt.handleIn.x);
-                key(nodeId, `points.${i}.handleIn.y`, pt.handleIn.y);
-              }
-              if (pt.handleOut) {
-                key(nodeId, `points.${i}.handleOut.x`, pt.handleOut.x);
-                key(nodeId, `points.${i}.handleOut.y`, pt.handleOut.y);
-              }
-            }
-            // Subpaths
-            const subpaths = pathNode.subpaths ?? [];
-            for (let s = 0; s < subpaths.length; s++) {
-              const sp = subpaths[s]!;
-              for (let i = 0; i < sp.length; i++) {
-                const pt = sp[i]!;
-                key(nodeId, `subpaths.${s}.${i}.position.x`, pt.position.x);
-                key(nodeId, `subpaths.${s}.${i}.position.y`, pt.position.y);
-                if (pt.cornerRadius !== undefined) {
-                  key(nodeId, `subpaths.${s}.${i}.cornerRadius`, pt.cornerRadius);
-                }
-                if (pt.handleIn) {
-                  key(nodeId, `subpaths.${s}.${i}.handleIn.x`, pt.handleIn.x);
-                  key(nodeId, `subpaths.${s}.${i}.handleIn.y`, pt.handleIn.y);
-                }
-                if (pt.handleOut) {
-                  key(nodeId, `subpaths.${s}.${i}.handleOut.x`, pt.handleOut.x);
-                  key(nodeId, `subpaths.${s}.${i}.handleOut.y`, pt.handleOut.y);
-                }
-              }
-            }
-          } else {
-            // Simple path — no subpaths
-            for (let i = 0; i < allPts.length; i++) {
-              const pt = allPts[i]!;
-              key(nodeId, `points.${i}.position.x`, pt.position.x);
-              key(nodeId, `points.${i}.position.y`, pt.position.y);
-              if (pt.cornerRadius !== undefined) {
-                key(nodeId, `points.${i}.cornerRadius`, pt.cornerRadius);
-              }
-              if (pt.handleIn) {
-                key(nodeId, `points.${i}.handleIn.x`, pt.handleIn.x);
-                key(nodeId, `points.${i}.handleIn.y`, pt.handleIn.y);
-              }
-              if (pt.handleOut) {
-                key(nodeId, `points.${i}.handleOut.x`, pt.handleOut.x);
-                key(nodeId, `points.${i}.handleOut.y`, pt.handleOut.y);
-              }
-            }
-          }
-        } else if (node.type === 'image') {
-          // Keyframe all 4 vertex offsets for image distortion
-          const imgNode = node;
-          const vo = imgNode.vertexOffsets;
-          if (vo) {
-            for (let i = 0; i < 4; i++) {
-              key(nodeId, `vertexOffsets.${i}.x`, vo[i]!.x);
-              key(nodeId, `vertexOffsets.${i}.y`, vo[i]!.y);
-            }
-          }
-        }
-      }
-    }
-    useEditorStore.getState().addKeyframesAtFrame(frame, entries);
-  }, []);
+  // The canvas's measures, as they are when a tool asks for them
+  const measuresRef = useRef<ToolHostCanvas>({});
+  measuresRef.current = {
+    getTessellatedVertices,
+    getDeformedVertices,
+    getVertexSkinMatrices,
+    getPosedBounds,
+  };
+  // The store as the tools see it, read when they ask (T5.3)
+  const hostRef = useRef<ToolHost | null>(null);
 
   // Initialize ToolManager when camera is available
   useEffect(() => {
-    if (!camera) {
-      return;
-    }
-
-    const manager = new ToolManager({
+    if (!camera) return;
+    // The tool to start with, read first: making the manager reports Selection, its default
+    const startingTool = useEditorStore.getState().activeTool;
+    const host = createToolHost({
       sceneGraph: sceneGraphRef.current,
       camera,
-      getSelectedIds,
-      setSelectedIds,
-      addToSelection: addToSelectionCb,
-      clearSelection: clearSelectionCb,
-      getDefaultFill,
-      getDefaultStroke,
-      onToolChange: (tool: ToolType) => {
-        setActiveTool(tool);
-        setCursor((toolManagerRef.current?.getCursor() as string) ?? 'default');
-      },
-      onTransformStart,
-      revertChange,
-      onTransformComplete,
-      strokeAt: (point: Vector2) =>
-        strokeAgainst(
-          defaultStrokeRef.current,
-          backdropColorAt(
-            sceneGraphRef.current,
-            point,
-            useEditorStore.getState().documentBackground
-          )
-        ),
-      onPathPointsChange: (nodeId: string, before: PathNode, change: PathPointsChange) => {
-        // Keep the path's per-point keyframes on their points
-        const { timeline } = useEditorStore.getState();
-        const next = remapVertexTracks(timeline, nodeId, before, change);
-        if (next !== timeline) useEditorStore.setState({ timeline: next, isDirty: true });
-      },
-      onErase: (cuts: ErasedLayer[]) => {
-        // The cut layers keep their animation, and the pieces cut off get it
-        const { timeline } = useEditorStore.getState();
-        const next = tracksAfterErase(timeline, cuts);
-        if (next !== timeline) useEditorStore.setState({ timeline: next, isDirty: true });
-      },
-      // Layers a tool took away whole go with their animation and rigging
-      removeLayers: (ids: string[]) => {
-        useEditorStore.getState().removeToolLayers(sceneGraphRef.current, ids);
-      },
-      // A layer kept in place as its artboard's middle moved: its keyframes follow
-      reexpressPlacement: (nodeId: string, m: Matrix3) => {
-        useEditorStore.getState().reexpressPlacement(sceneGraphRef.current, nodeId, m);
-      },
-      getSnapToGrid,
-      getGridSize,
-      getEnteredGroupId: () => useEditorStore.getState().enteredGroupId,
-      setEnteredGroupId: (id: string | null) => {
-        if (id === null) {
-          useEditorStore.getState().exitGroup();
-        } else {
-          useEditorStore.getState().enterGroup(id);
-        }
-      },
-      onEnterTextEdit: (nodeId: string, created?: boolean) => {
-        useEditorStore.getState().setEditingTextNodeId(nodeId, { created });
-      },
-      getTessellatedVertices: (nodeId: string) => {
-        return getTessellatedVertices?.(nodeId) ?? null;
-      },
-      getDeformedVertices: (nodeId: string) => {
-        return getDeformedVertices?.(nodeId) ?? null;
-      },
-      isHiddenOnCanvas: (nodeId: string) => {
-        const { vitruvianControllers } = useEditorStore.getState();
-        return (
-          vitruvianControllers.length > 0 && getBoneVisibility(vitruvianControllers).has(nodeId)
-        );
-      },
-      getVertexSkinMatrices: (nodeId: string) => {
-        return getVertexSkinMatrices?.(nodeId) ?? null;
-      },
-      posedBounds: (nodeId: string) => getPosedBounds?.(nodeId) ?? null,
-      // The store keeps the picked points, the tool reads and writes them there (T3.5)
-      getPickedPoints: () => useEditorStore.getState().directSelectionPoints,
-      setPickedPoints: (points) => useEditorStore.getState().setDirectSelectionPoints(points),
-      convertShapeToPath: (nodeId: string) => {
-        return useEditorStore.getState().convertShapeToPath(sceneGraphRef.current, nodeId);
-      },
-      moveNodeKeepingPlacement: (id: string, parentId: string | null, index?: number) => {
-        useEditorStore
-          .getState()
-          .moveNodeKeepingPlacement(sceneGraphRef.current, id, parentId, index);
-      },
-      getGuides: () => useEditorStore.getState().guides,
-      getSnapToGuides: () => useEditorStore.getState().snapToGuides,
-      getSymbolDefinitions: () => useEditorStore.getState().symbols,
-      onSmartGuidesChange,
+      getCanvas: () => measuresRef.current,
+      onToolChange: () => setCursor(toolManagerRef.current?.getCursor() ?? 'default'),
+      onSmartGuidesChange: setSmartGuides,
     });
+    const manager = new ToolManager(host.options);
 
-    // Set the active tool from EditorStore (ToolManager defaults to 'selection')
-    manager.setActiveTool(activeToolRef.current);
+    manager.setActiveTool(startingTool);
     applyBrushAndEraserSettings(manager);
 
+    hostRef.current = host;
     toolManagerRef.current = manager;
     setCursor(manager.getCursor());
 
     return () => {
       manager.dispose();
       toolManagerRef.current = null;
+      hostRef.current = null;
     };
-    // Callbacks are stable (use refs), so only camera triggers recreation
+    // The host reads the store and the canvas when asked: only a new camera makes a new manager
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camera]);
 
@@ -933,7 +625,7 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
   useEffect(
     () =>
       sceneGraph.on('graphReplaced', () => {
-        changeStepRef.current = null;
+        hostRef.current?.forgetChange();
         const manager = toolManagerRef.current;
         if (manager?.isBusy()) {
           manager.abandon();

@@ -875,3 +875,22 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - in a new project (never saved): a marquee over two rectangles shows while dragged and selects both in one box with eight handles and the pivot; a bone draws with its joint, tip and box; a symbol opened from the Symbols panel shows the banner in violet on one line, and a click on it leaves the symbol.
   - in the Rigging tutorial, a drag meant to draw a marquee landed on the lesson's text box and moved it. It was undone at once, but the autosave then saved the tutorial with the text back in place. The tutorial was already saved once since it was given (Oct 20; last saved 00:46 today, before this check), so its tutorial updates aren't affected.
 - Guide: `img/symbols-editing.png` taken again (`pnpm help:shots symbols-editing`): the banner is violet in it now. The text is unchanged.
+- 2026-12-02: T5.3a. The editor as the tools see it: `stores/toolHost.createToolHost` makes every ToolManager option from the store, in one place (C23). Each one reads the store when a tool asks (C22).
+  - Before: useCanvasTools built the options inline. It kept six refs of the store fresh (auto-keyframe, frame, snap to grid, grid size, default fill and stroke), some by a subscription and some by render-time assignments, so a tool could read a value one render behind.
+  - Gone from the hook: those refs and their subscription, and six store selectors. The default fill and stroke selectors redrew the canvas whenever the defaults changed.
+  - A change, from the store's side: `onTransformStart` begins it with one undo step; `revertChange` (Escape) puts it back; `onTransformComplete` keys it in one write. The step under way lives in the host; `forgetChange` drops it when another scene replaces this one.
+  - The keyframes an edit makes are a pure `editKeyframes(node, type, timeline, autoKeyframe)`. Its three copies of the per-point keying became one `keyPoint`. `snapGridSize(zoom)` is the grid the tools snap to.
+  - The canvas's measures (tessellated, deformed and skinned vertices, posed boxes) are asked through `getCanvas()` when a tool needs them.
+  - A fix the move needed: making the ToolManager reports Selection, its default, through `onToolChange`, which writes it to the store. So the tool to start with is read before the manager is made (Canvas.gestures' brush and rectangle tests caught it).
+  - useCanvasTools: 1,014 → 705 lines.
+- Tests: `toolHost.test.ts` (15).
+  - `snapGridSize` at four zooms.
+  - The options read the store as it is now (fills, strokes, snapping, guides, the entered group, picked points, the grid at the zoom now).
+  - Selection, groups and picked points go through the store; a tool picked tells the store, then the canvas.
+  - A change's undo step, put back by Escape once, forgotten when told, none while a Smart Bone records.
+  - A finished edit keyed at the frame shown, in one write (none without auto-keyframe or tracks).
+  - Erase cuts with no keyframes leave the timeline and the project alone; the canvas's measures are read when asked.
+  - `editKeyframes`: a move (auto-keyframe or keyed already); none for a property a sequence step animates; turns and resizes; every point of a path with contours (keyed points again without auto-keyframe); the whole Shape when that's keyed; a picture's four corners.
+  - Removing the sequence check fails one of them. Reverting twice can't be told apart from once (the store reverts only the step on top).
+  - useCanvasTools.test.ts and the canvas tests pass unchanged.
+- Browser (new project, never saved), 0 console errors: a rectangle drawn hands back to Selection; with auto-keyframe on, a move at frame 10 keys it there; Escape mid-drag leaves it where it was.
