@@ -48,6 +48,7 @@ you're drawing, goes to the canvas: it works once you've clicked on it.
 | [[Shift]] (hold)                                                          | Rectangle, Ellipse, Artboard                | keeps it square, or round                             |
 | [[Alt]] (hold)                                                            | Rectangle, Ellipse, Polygon, Star, Artboard | draws it out from the middle                          |
 | [[Space]] (hold)                                                          | Rectangle, Ellipse, Polygon, Star, Artboard | moves it while you draw it                            |
+| [[Up]] or [[Down]]                                                        | Polygon, Star, while drawing                | a side or point more, or fewer (3 to 12)              |
 | [[Esc]]                                                                   | any shape, a brush or eraser stroke, a drag | gives up on what you're drawing, or puts it back      |
 | [[Shift]] (hold)                                                          | Selection, moving layers                    | moves them only across, or only up and down           |
 | [[Alt]] (hold), starting to drag                                          | Selection, moving layers                    | moves a copy and leaves the layers where they were    |

@@ -114,10 +114,25 @@ export class PolygonTool extends DragCreateTool<DragPolygon> {
     return this.createPolygonNode(polygon.cx, polygon.cy, polygon.radius);
   }
 
+  /**
+   * ↑ and ↓ while it draws add a side (a star's point) or take one away
+   * (D16), from 3 to 12; the next one drawn starts with as many.
+   */
+  onKeyDown(event: KeyboardEvent): void {
+    if (this.drawing && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+      event.preventDefault();
+      this.setSides(this.options.sides + (event.key === 'ArrowUp' ? 1 : -1));
+      this.refitPreview();
+      return;
+    }
+    super.onKeyDown(event);
+  }
+
   protected fitPreview(preview: Node | null, polygon: DragPolygon): Node | null {
     if (preview?.type !== 'polygon') return preview;
     preview.transform.position = { x: polygon.cx, y: polygon.cy };
     preview.radius = polygon.radius;
+    preview.sides = this.options.sides;
     if (this.options.isStarMode) {
       preview.innerRadius = polygon.radius * this.options.innerRadiusRatio;
     }

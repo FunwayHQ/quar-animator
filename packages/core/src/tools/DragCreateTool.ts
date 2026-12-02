@@ -165,12 +165,22 @@ export abstract class DragCreateTool<G> extends BaseTool {
   /** Shift or Alt down or up mid-drag: the preview follows at once (D15). */
   private followModifiers(event: KeyboardEvent): void {
     if (event.key !== 'Shift' && event.key !== 'Alt') return;
-    if (!this.state.isDragging || !this.startPoint || !this.lastEvent) return;
-    const held = { ...this.lastEvent, shiftKey: event.shiftKey, altKey: event.altKey };
-    this.lastEvent = held;
+    if (!this.lastEvent) return;
+    this.lastEvent = { ...this.lastEvent, shiftKey: event.shiftKey, altKey: event.altKey };
+    this.refitPreview();
+  }
+
+  /** Whether a drag is drawing now. */
+  protected get drawing(): boolean {
+    return this.state.isDragging && this.startPoint !== null;
+  }
+
+  /** The preview fitted again where the pointer is, for a change made without a move. */
+  protected refitPreview(): void {
+    if (!this.drawing || !this.startPoint || !this.lastEvent) return;
     this.previewNode = this.fitPreview(
       this.previewNode,
-      this.geometry(this.startPoint, held.worldPosition, held)
+      this.geometry(this.startPoint, this.lastEvent.worldPosition, this.lastEvent)
     );
   }
 

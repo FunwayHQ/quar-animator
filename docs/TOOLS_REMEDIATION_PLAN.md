@@ -352,7 +352,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
 - [x] **T6.8 — A click without a drag makes a default-size shape** [D13] · S
   - 100×100 (artboards: 1920×1080) at the click.
 - [x] **T6.9 — Space moves the shape while drawing** [D14] · S
-- [ ] **T6.10 — Polygon and Star sides with ↑/↓ while drawing** [D16] · S
+- [x] **T6.10 — Polygon and Star sides with ↑/↓ while drawing** [D16] · S
   - The count is remembered for the next one.
 - [ ] **T6.11 — Colors before drawing** [D12] · M · Q6
   - With nothing selected, Properties gets **New layers: Fill / Stroke**, through `setDefaultFill`/`setDefaultStroke`. Text gets the contrast pick strokes already have.
@@ -983,3 +983,9 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
     - All fail on the old code except "Space before a press", which passes there too, as a guard.
   - Guide: shapes.md, artboards.md and the shortcuts table; the in-app list has the Space row.
   - Browser (new project, never saved, the focus away from the canvas): an ellipse dragged to 100 × 50, then moved 50 px each way with Space held (the key repeating), then sized to 120 wide. It was drawn at 550–670 by 350–400 and the timeline didn't start; 0 console errors.
+- 2026-12-02: T6.10. ↑ and ↓ while drawing a polygon or star add a side (a star's point) or take one away (D16), from 3 to 12, and the preview shows it at once. The tool keeps the count, so the next one drawn starts with as many, for as long as the editor is open.
+  - The keys are the tool's only while it draws: otherwise the arrows go on as before, to whatever they nudged or moved. `DragCreateTool` gets `drawing` and `refitPreview()`; Shift and Alt (T6.7) now use them too. The Star tool already said it was the Star (D25). The finding's "Shift is ignored" stays as it is: a polygon always stands with a corner at the top, so there's nothing for Shift to hold.
+  - Tests (`DragCreateTool.test.ts`, 3): sides added and taken away mid-drag, the next polygon starting with as many; a star kept to 3–12; the arrows left alone when not drawing. The first two fail on the old code; the third passes there too, as a guard.
+  - The full run had the known keyframeBatch timing test over its limit once; it passed 3 times out of 3 on its own.
+  - Guide: shapes.md (sides while drawing) and the shortcuts table; the in-app list has the row.
+  - Browser (new project, never saved): ↑ twice mid-drag showed a heptagon, and it was drawn with 7 sides, as was the next polygon; 0 console errors.

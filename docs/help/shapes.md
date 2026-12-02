@@ -56,6 +56,10 @@ inside the box you drag, as big as the box's shorter side allows. With [[Alt]], 
 center and drag outwards: how far you drag is the distance from its center to
 its corners.
 
+A new polygon has 5 sides, and a new star 5 points. While you drag, press
+[[Up]] to add one or [[Down]] to take one away, from 3 to 12. The next polygon
+or star you draw starts with as many.
+
 A shape you draw on an artboard [goes into that artboard](artboards.md#layers).
 
 Every new shape is filled cornflower blue (`#6495ED`) and outlined with a stroke

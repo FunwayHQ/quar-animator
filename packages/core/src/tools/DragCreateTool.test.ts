@@ -200,3 +200,47 @@ describe('Space held while drawing moves the shape (D14)', () => {
     expect(drawn!.radiusX).toBe(50);
   });
 });
+
+describe('↑ and ↓ while drawing a polygon or star change its sides (D16)', () => {
+  const sides = (node: unknown) => (node as { sides: number }).sides;
+
+  it('adds and takes away sides as it draws, and the next one starts with as many', () => {
+    const h = managerHarness();
+    h.manager.setActiveTool('polygon');
+    h.press({ x: 0, y: 0 });
+    h.move({ x: 100, y: 100 });
+    expect(sides(h.manager.getPreviewNode())).toBe(5);
+    const up = h.keyDown('ArrowUp');
+    h.keyDown('ArrowUp');
+    expect(up.defaultPrevented).toBe(true);
+    expect(sides(h.manager.getPreviewNode())).toBe(7);
+    h.keyDown('ArrowDown');
+    h.release();
+    expect(sides(h.sceneGraph.getRootNodes()[0])).toBe(6);
+
+    h.manager.setActiveTool('polygon');
+    h.drag({ x: 200, y: 0 }, { x: 300, y: 100 });
+    expect(sides(h.sceneGraph.getRootNodes()[1])).toBe(6);
+  });
+
+  it('keeps 3 to 12 of them, and gives a star its points', () => {
+    const h = managerHarness();
+    h.manager.setActiveTool('star');
+    h.press({ x: 0, y: 0 });
+    h.move({ x: 100, y: 100 });
+    for (let i = 0; i < 5; i++) h.keyDown('ArrowDown');
+    expect(sides(h.manager.getPreviewNode())).toBe(3);
+    for (let i = 0; i < 12; i++) h.keyDown('ArrowUp');
+    h.release();
+    expect(h.sceneGraph.getRootNodes()[0]).toMatchObject({ sides: 12, name: 'Star' });
+  });
+
+  it('leaves the arrows alone when it isn’t drawing', () => {
+    const h = managerHarness();
+    h.manager.setActiveTool('polygon');
+    const up = h.keyDown('ArrowUp');
+    expect(up.defaultPrevented).toBe(false);
+    h.drag({ x: 0, y: 0 }, { x: 100, y: 100 });
+    expect(sides(h.sceneGraph.getRootNodes()[0])).toBe(5);
+  });
+});
