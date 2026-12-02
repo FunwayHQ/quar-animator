@@ -398,7 +398,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
 
 - [x] **T7.1 — Clicks hit the shape, not its box** [S16] · L
   - Fill test through the tessellation the renderer already has; stroke reach for lines and open paths; the box only as a fast reject. Marquee "touch" by shape.
-- [ ] **T7.2 — Touch and stylus** [C17, D20] · L
+- [x] **T7.2 — Touch and stylus** [C17, D20] · L
   - On T2.3's Pointer Events: `touch-action: none`, two-finger pan and pinch, Pencil drawing with pressure and coalesced events. Opening the editor to tablets (today the DesktopOnlyGate stops touch-only screens under 1024 px) is the owner's call when this lands.
 - [ ] **T7.3 — The Eraser keeps curves and cuts lines** [D19] · L
   - Cuts open paths and stroke-only shapes as lines (cut the stroke, not its outline); results keep the original curve segments where they aren't cut, instead of becoming polylines.
@@ -1164,3 +1164,21 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - Guide: selecting-and-arranging.md, a paragraph on what a click and the selection box go by.
   - Browser, a fresh project: a rectangle under a diagonal Pen line. A click off the line in its box picked the rectangle; on the line and 3 px off it, the line. A marquee over the line's box corner selected only the rectangle, and the hover outline followed. 0 console errors.
   - Left as follow-ups: symbol instances still go by their box (their artwork would need its own scene); a bound mesh is hit by its posed box.
+- 2026-12-02: T7.2. Touch and stylus (C17, D20):
+  - Already in place from T2.3 and T6.16: the canvas takes Pointer Events, holds each press by pointer capture, ends a `pointercancel` as a release, passes the pen's pressure, and gives the Brush and Eraser every coalesced sample. So one finger and the Pencil already reached the tools.
+  - Added `components/canvas/touchNavigation.ts` (`TouchNavigation`, React-free). It sees each press first, in the canvas's capture phase, and follows the pointers on the document:
+    - A second finger gives up the first one's press: the gesture is aborted (no release) and the tool cancels, as with Escape. A layer being dragged goes back, and a shape being drawn isn't made.
+    - Two fingers move the view: the point between them pans it, and their spread zooms it about that point (`Camera.pan`, `Camera.zoomBy`). A third finger counts as down, but the pinch follows the first two.
+    - Fingers left from a pinch stay the view's until they're lifted, so a drag doesn't start again under one of them.
+    - While a pen is down, touches are a resting hand and do nothing. A hand that landed first is given up when the pen comes down, and the pen's press goes on.
+  - Wiring: `useCanvasNavigation` owns it. `isPanning()` is true while fingers move the view, and Canvas passes `giveUpPress` (gesture abort, edge-pan end, `ToolManager.cancel`). `.canvasContainer` has `touch-action: none`, so the browser neither scrolls nor zooms the page under the canvas.
+  - Tests:
+    - `touchNavigation.test.ts` (7): one finger, mouse and pen go to the tools; a second finger gives up the drag and pans by the middle; spread zooms about the middle in canvas pixels; leftover fingers; pointercancel; resting hand under the pen; a pen after a hand.
+    - `Canvas.touch.test.tsx` (6): through the real canvas. A second finger takes back a drag and pans with the scene staying under the fingers, with nothing to undo. Spread doubles the zoom about the middle. A shape being drawn isn't made. A resting hand leaves the pen's drag and the view alone. A hand that landed before the pen is given up. The CSS sets `touch-action: none`.
+    - All failed on the old code.
+  - Guide: getting-started.md, on one finger, two fingers and a resting hand.
+  - Browser, a fresh project, Chrome touch input through CDP (`Input.dispatchTouchEvent`):
+    - A one-finger drag on a rectangle, then a second finger, both spread from 100 to 200 px. The zoom went 100% → 200%, and the rectangle stayed where it was drawn (X −80, Y 81).
+    - One finger alone then moved it 30 px, 15 units at 200% (X −65).
+    - No app errors in the console.
+  - Owner's call, as planned: the DesktopOnlyGate still stops touch-only screens up to 1024 px wide (iPads in landscape, 1133 px and up, already get in).

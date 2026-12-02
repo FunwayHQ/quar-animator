@@ -2,8 +2,10 @@
  * Moving the view about (T5.2, C21): panning with a middle press or a left
  * one with Space held (a gesture of its own, T2.4), Space itself, the wheel
  * and the trackpad (a scroll pans, a pinch or Ctrl/Cmd+scroll zooms toward
- * the pointer, T6.23), and the View menu's zoom and fit. The canvas's own keys (Ctrl/Cmd+0/1/=/−) are its
- * keymap's (canvasKeys); from elsewhere, useViewShortcuts'.
+ * the pointer, T6.23), two fingers on a touch screen (they pan and pinch,
+ * T7.2: touchNavigation), and the View menu's zoom and fit. The canvas's
+ * own keys (Ctrl/Cmd+0/1/=/−) are its keymap's (canvasKeys); from
+ * elsewhere, useViewShortcuts'.
  */
 
 import { useCallback, useEffect, useMemo, useRef, type RefObject } from 'react';
@@ -13,6 +15,7 @@ import { canvasToolBusy, pointerOverCanvas, setPointerOverCanvas } from '../../s
 import { takesSpace } from '../../hooks/useTimelineShortcuts';
 import type { CanvasGesture, GestureSink } from './canvasGesture';
 import { fitViewToArtwork, fitViewToSelection } from './fitView';
+import { TouchNavigation } from './touchNavigation';
 import { wheelPixels, wheelZoomFactor } from './wheelZoom';
 
 /** How far the View menu's Zoom In and Zoom Out go. */
@@ -30,6 +33,8 @@ export interface CanvasNavigationOptions {
   gestureRef: { readonly current: CanvasGesture | null };
   /** The active tool's cursor, shown again when a pan or Space ends. */
   getToolCursor: () => string;
+  /** A second finger came down: give up what the first was doing (the tool's drag, as Escape). */
+  giveUpPress?: () => void;
 }
 
 export interface CanvasNavigation {
@@ -37,7 +42,7 @@ export interface CanvasNavigation {
   onPanPress: (e: React.PointerEvent) => void;
   /** A middle press doesn't start the browser's autoscroll. */
   onMouseDown: (e: React.MouseEvent) => void;
-  /** A pan is under way: the pointer's moves are its, not the tool's. */
+  /** A pan is under way (or fingers move the view): the pointer's moves are its, not the tool's. */
   isPanning: () => boolean;
   /** Space is held: a left press pans, and the cursor is a hand. */
   isSpaceHeld: () => boolean;
@@ -50,6 +55,22 @@ export function useCanvasNavigation(options: CanvasNavigationOptions): CanvasNav
   const lastPointerRef = useRef({ x: 0, y: 0 });
   const getToolCursorRef = useRef(options.getToolCursor);
   getToolCursorRef.current = options.getToolCursor;
+  const giveUpPressRef = useRef(options.giveUpPress);
+  giveUpPressRef.current = options.giveUpPress;
+
+  // Two fingers pan and pinch; a hand under the pen is left out (T7.2)
+  const touchRef = useRef<TouchNavigation | null>(null);
+  touchRef.current ??= new TouchNavigation({
+    origin: () => {
+      const box = canvasRef.current?.getBoundingClientRect();
+      return { left: box?.left ?? 0, top: box?.top ?? 0 };
+    },
+    pan: (delta) => cameraRef.current?.pan(delta),
+    zoomBy: (factor, at) => cameraRef.current?.zoomBy(factor, at),
+    giveUpPress: () => giveUpPressRef.current?.(),
+    activeChange: (active) => useEditorStore.getState().setGestureActive(active),
+  });
+  useEffect(() => () => touchRef.current?.dispose(), []);
 
   // A pan is a gesture of its own (T2.4): the canvas holds the pointer, so
   // crossing handles, guides and rulers, or leaving the canvas, doesn't end it
@@ -84,6 +105,12 @@ export function useCanvasNavigation(options: CanvasNavigationOptions): CanvasNav
     (e: React.PointerEvent) => {
       const canvas = canvasRef.current;
       if (!canvas) return;
+      // A second finger, or a hand under the pen: not the tools'
+      if (touchRef.current?.press(e.nativeEvent)) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       if (!(e.button === 1 || (e.button === 0 && isSpaceHeldRef.current))) return;
       e.preventDefault();
       e.stopPropagation();
@@ -229,7 +256,10 @@ export function useCanvasNavigation(options: CanvasNavigationOptions): CanvasNav
     };
   }, [cameraReady, cameraRef, sceneGraph]);
 
-  const isPanning = useCallback(() => isPanningRef.current, []);
+  const isPanning = useCallback(
+    () => isPanningRef.current || (touchRef.current?.active ?? false),
+    []
+  );
   const isSpaceHeld = useCallback(() => isSpaceHeldRef.current, []);
   return { onPanPress, onMouseDown, isPanning, isSpaceHeld };
 }

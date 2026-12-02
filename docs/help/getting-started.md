@@ -96,7 +96,11 @@ before it discards them.
    [[Space]] and drag, or drag with the middle mouse button), and pinch or
    hold [[Mod]] and scroll to zoom in and out around the pointer. That works
    wherever you click to start, even on a handle or a ruler, and with the
-   pointer over the canvas, whatever you last clicked elsewhere.
+   pointer over the canvas, whatever you last clicked elsewhere. On a touch
+   screen one finger works as the mouse does, and two fingers move the view:
+   drag them to move around, spread or pinch them to zoom. Putting a second
+   finger down gives up what the first was dragging. While you draw with a
+   pen, a hand resting on the screen is left alone.
    [[Mod+0]] fits the artwork in the window, [[Mod+1]] shows it at 100%. The
    bar along the bottom shows where the pointer is and how far you've zoomed.
 5. **Properties.** The settings of what's selected: its position and size,

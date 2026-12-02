@@ -380,6 +380,12 @@ export function Canvas({
     sceneGraph,
     gestureRef,
     getToolCursor: () => toolOverlay.get().cursor,
+    // The tool's drag goes back, as with Escape, and hears no release (T7.2)
+    giveUpPress: () => {
+      gestureRef.current?.abort();
+      edgePanRef.current?.end();
+      _toolManagerRef.current?.cancel();
+    },
   });
 
   // The tool's cursor on the canvas as it changes (over a handle, say), unless

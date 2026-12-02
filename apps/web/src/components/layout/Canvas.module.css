@@ -4,6 +4,8 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  /* Fingers on the canvas are its own (T7.2): one draws, two pan and pinch */
+  touch-action: none;
 }
 
 .canvas {
