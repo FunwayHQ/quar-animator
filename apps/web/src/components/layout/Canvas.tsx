@@ -1,40 +1,8 @@
 import { useRef, useEffect, useState, useCallback, useMemo } from 'react';
-import {
-  Camera,
-  WebGLRenderer,
-  Grid,
-  ShapeRenderer,
-  OnionSkinRenderer,
-  SelectionManager,
-  TransformHandles,
-  gridColorsFor,
-  toGlColor,
-  inTimelineScope,
-  getSelectionFrame,
-  getFontManager,
-} from '@quar/core';
-import { scopedTimeline } from '@quar/animation';
-import type { SceneGraphEvent } from '@quar/core';
-import type {
-  ArtboardNode,
-  BoneNode,
-  Color,
-  IKTargetNode,
-  Node,
-  Timeline,
-  Vector2,
-} from '@quar/types';
-import {
-  evaluateIKChains,
-  evaluateSmartBones,
-  morphOffsetsToDense,
-  evaluateVitruvianControllers,
-  evaluateDynamicChainsAtFrame,
-  resetDynamicChainStates,
-  type DynamicChainClock,
-} from '@quar/rigging';
-import type { DynamicChainState } from '@quar/types';
-import type { PointMagnetTool, SelectionTool, WeightPaintTool } from '@quar/core';
+import { SelectionManager, TransformHandles, getSelectionFrame } from '@quar/core';
+import type { SelectionTool } from '@quar/core';
+import type { ArtboardNode, BoneNode, IKTargetNode, Node, Vector2 } from '@quar/types';
+import { evaluateVitruvianControllers } from '@quar/rigging';
 import { useCanvasTools } from '../../hooks/useCanvasTools';
 import { useToolShortcuts } from '../../hooks/useToolShortcuts';
 import { useEditShortcuts } from '../../hooks/useEditShortcuts';
@@ -46,19 +14,13 @@ import { PenToolOverlay } from '../canvas/PenToolOverlay';
 import { DirectSelectionOverlay } from '../canvas/DirectSelectionOverlay';
 import { GradientHandleOverlay } from '../canvas/GradientHandleOverlay';
 import { CanvasRuler, RULER_SIZE } from '../canvas/CanvasRuler';
-import { createSmartBoneMorphCache } from '../canvas/smartBoneMorphs';
-import { DeformedBoundsCache, selectedDeformedBounds } from '../canvas/deformedBounds';
 import { TextEditOverlay } from '../canvas/TextEditOverlay';
 import { usePreviewRelease } from '../canvas/usePreviewRelease';
 import { wheelPixels, wheelZoomFactor } from '../canvas/wheelZoom';
-import { watchPixelRatio } from '../canvas/pixelRatio';
 import { BoneOverlay } from '../canvas/BoneOverlay';
-import { GhostSceneCache, poseSceneAtFrame } from '../canvas/onionSkinScenes';
-import { createCanvasVideoFrames, selectionShowsNothing } from '../canvas/canvasVideoFrames';
-import { poseScene } from '../../stores/scenePosing';
+import { selectionShowsNothing } from '../canvas/canvasVideoFrames';
 import { fitViewToArtwork } from '../canvas/fitView';
 import { deleteKeyTarget } from '../canvas/deleteKeyTarget';
-import { createDrawScheduler } from '../canvas/drawOnDemand';
 import { bindLayersToBones } from '../canvas/bindToBones';
 import { ArtboardOverlay } from '../canvas/ArtboardOverlay';
 import { SequenceBadgesOverlay } from '../canvas/SequenceBadgesOverlay';
@@ -67,14 +29,14 @@ import { SmartGuidesOverlay } from '../canvas/SmartGuidesOverlay';
 import { WeightPaintOverlay } from '../canvas/WeightPaintOverlay';
 import { PointMagnetOverlay } from '../canvas/PointMagnetOverlay';
 import { EraserCursorOverlay } from '../canvas/EraserCursorOverlay';
-import { CanvasUnavailable, type CanvasProblem } from '../canvas/CanvasUnavailable';
+import { CanvasUnavailable } from '../canvas/CanvasUnavailable';
 import { ContextMenu } from '../common/ContextMenu';
 import { buildCanvasMenu } from '../canvas/canvasMenu';
 import { useCanvasImport } from '../canvas/useCanvasImport';
 import { canvasCommand } from '../canvas/canvasKeys';
+import { useCanvasRenderer } from '../canvas/useCanvasRenderer';
 import type { ContextMenuEntry } from '../common/ContextMenu';
 import styles from './Canvas.module.css';
-import { releaseVideoFrames } from '../../services/videoFrames';
 import {
   CanvasGesture,
   ClickCounter,
@@ -87,12 +49,6 @@ import { takesSpace } from '../../hooks/useTimelineShortcuts';
 // ============================================================================
 // Constants
 // ============================================================================
-
-const MIN_ZOOM = 0.1;
-const MAX_ZOOM = 32;
-const ZOOM_SPEED = 0.001;
-/** How long lost graphics may take to come back before the canvas says they haven't. */
-const CONTEXT_RESTORE_WAIT_MS = 3000;
 
 /** Shows a world position in the status bar; set by the readout while it's mounted. */
 type ShowPointerPosition = (worldPos: Vector2) => void;
@@ -134,25 +90,6 @@ export function Canvas({
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  // Renderer refs (not state to avoid re-renders)
-  const rendererRef = useRef<WebGLRenderer | null>(null);
-  const gridRef = useRef<Grid | null>(null);
-  const cameraRef = useRef<Camera | null>(null);
-  const shapeRendererRef = useRef<ShapeRenderer | null>(null);
-  const onionSkinRendererRef = useRef<OnionSkinRenderer | null>(null);
-  // Onion-skin ghosts: posed copies of the scene, kept while it doesn't change
-  const ghostScenesRef = useRef(new GhostSceneCache());
-  const sceneVersionRef = useRef(0);
-  // The timeline in view on its own, for the ghosts (other artboards aren't at these frames)
-  const ghostTimelineRef = useRef<{ inputs: unknown[]; timeline: Timeline } | null>(null);
-  const animationFrameRef = useRef<number>(0);
-  // Frames are drawn when something shown changed, not every frame (T4.6)
-  const drawSchedulerRef = useRef(
-    createDrawScheduler({ generation: () => getFontManager().generation })
-  );
-  // While a frame is drawn: the changes it makes (IK posing its bones) are its own
-  const drawingRef = useRef(false);
-
   // Selection infrastructure (initialized immediately, doesn't depend on WebGL)
   const selectionManagerRef = useRef<SelectionManager>(new SelectionManager());
   const transformHandlesRef = useRef<TransformHandles>(new TransformHandles());
@@ -167,32 +104,12 @@ export function Canvas({
   const gestureRef = useRef<CanvasGesture | null>(null);
   const clickCounterRef = useRef(new ClickCounter());
 
-  // Dynamic chain physics state (transient, not persisted)
-  const dynamicChainStatesRef = useRef<Map<string, DynamicChainState>>(new Map());
-  const dynamicChainClockRef = useRef<DynamicChainClock>({ lastFrame: null });
-
-  // Deformed bounds cache — updated in RAF render loop after IK evaluation
-  const deformedBoundsRef = useRef<
-    Map<string, { x: number; y: number; width: number; height: number }>
-  >(new Map());
-  const deformedBoundsVersionRef = useRef(0);
-
   // UI state (for display)
-  const [zoomPercent, setZoomPercent] = useState(100);
   const showPointerPositionRef = useRef<ShowPointerPosition | null>(null);
-  const [cameraReady, setCameraReady] = useState(false);
-  // Why the canvas can't be drawn (no WebGL 2, lost graphics), said over it
-  const [canvasProblem, setCanvasProblem] = useState<CanvasProblem | null>(null);
   const [sceneGraphVersion, setSceneGraphVersion] = useState(0);
   // Layers added, removed or moved in the tree (the lists of bones, IK targets, artboards)
   const [structureVersion, setStructureVersion] = useState(0);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
-  const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>({
-    width: 0,
-    height: 0,
-  });
-  const [cameraVersion, setCameraVersion] = useState(0);
-  const [deformedBoundsVersion, setDeformedBoundsVersion] = useState(0);
   const [guideDragPreview, setGuideDragPreview] = useState<{
     axis: 'x' | 'y';
     worldPosition: number;
@@ -220,16 +137,34 @@ export function Canvas({
 
   // Get shared SceneGraph from context
   const sceneGraph = useSceneGraph();
-  useEffect(() => {
-    const changed = () => {
-      sceneVersionRef.current++;
-      if (!drawingRef.current) drawSchedulerRef.current.invalidate();
-    };
-    const off = (
-      ['nodeAdded', 'nodeRemoved', 'nodeChanged', 'nodeMoved', 'graphReplaced'] as const
-    ).map((type) => sceneGraph.on(type, changed));
-    return () => off.forEach((unsubscribe) => unsubscribe());
-  }, [sceneGraph]);
+
+  // A press still followed is let go when the canvas goes
+  useEffect(() => () => gestureRef.current?.dispose(), []);
+
+  // What a tool is drawing, for the frame loop (set below, once the tools say)
+  const previewNodeRef = useRef<Node | null>(null);
+
+  // WebGL, the camera and the frame loop: drawn when something shown changed
+  const {
+    cameraRef,
+    shapeRendererRef,
+    cameraReady,
+    zoomPercent,
+    cameraVersion,
+    viewportSize,
+    canvasProblem,
+    deformedBoundsRef,
+    deformedBoundsVersion,
+    invalidate,
+  } = useCanvasRenderer({
+    canvasRef,
+    containerRef,
+    sceneGraph,
+    selectedNodeIds,
+    getPreviewNode: () => previewNodeRef.current,
+    // The tools come next (they need the camera); asked only as frames are drawn
+    getToolManager: () => _toolManagerRef.current,
+  });
 
   // Initialize tools hook
   const {
@@ -283,49 +218,17 @@ export function Canvas({
 
     const incrementVersion = () => setSceneGraphVersion((v) => v + 1);
 
-    // Evict the removed node's cached geometry (all node types) and free its
-    // texture if it was an image or a video, so the renderer's per-node caches
-    // don't grow unbounded as nodes are deleted.
-    const handleNodeRemoved = (event: SceneGraphEvent) => {
+    // (The renderer's caches follow the scene on their own: useCanvasRenderer)
+    const handleNodeRemoved = () => {
       incrementVersion();
-      const renderer = shapeRendererRef.current;
-      if (!renderer) return;
-      if (event.nodeId) renderer.invalidateCache(event.nodeId);
-      const removed = event.node;
-      if (removed?.type === 'video') {
-        renderer.disposeVideoTexture(removed.id);
-        // Its decoding goes too, when no other layer here shows that video
-        let stillShown = false;
-        sceneGraph.traverse((n) => {
-          if (n.type === 'video' && n.videoId === removed.videoId) stillShown = true;
-        });
-        if (!stillShown) releaseVideoFrames(removed.videoId);
-      }
-      if (removed?.type === 'image') {
-        // The node is already out of the graph here (removeNode emits after
-        // deleting), so only free the shared GPU texture when no OTHER image node
-        // still references this src — data URLs are commonly shared by duplicates.
-        const { src } = removed;
-        let stillUsed = false;
-        sceneGraph.traverse((n) => {
-          if (n.type === 'image' && n.src === src) stillUsed = true;
-        });
-        if (!stillUsed) renderer.disposeTexture(src);
-      }
     };
 
-    // The whole node set was replaced (project/page switch, undo, symbol edit).
-    // No per-node nodeRemoved events fire, so purge the renderer's caches wholesale
-    // to release every prior scene's geometry and textures.
+    // The whole node set was replaced (project/page switch, undo, symbol edit)
     const handleGraphReplaced = () => {
       // A press on the old scene isn't followed on the new one (T2.3): the
       // tool forgets it (useCanvasTools) and hears no release
       gestureRef.current?.abort();
       incrementVersion();
-      const renderer = shapeRendererRef.current;
-      if (!renderer) return;
-      renderer.clearCache();
-      renderer.clearTextures();
     };
 
     // Subscribe to all scene graph events that affect selection bounds
@@ -347,18 +250,10 @@ export function Canvas({
     };
   }, [sceneGraphRef]);
 
-  // Keep preview node in a ref for the render loop (avoids stale closure)
-  const previewNodeRef = useRef(previewNode);
+  // The tool's preview, drawn on the next frame; its cached shape goes when it ends
   previewNodeRef.current = previewNode;
-  // Drawn on the next frame: a new preview, or any change to the editor's state
-  useEffect(() => drawSchedulerRef.current.invalidate(), [previewNode]);
-  useEffect(() => useEditorStore.subscribe(() => drawSchedulerRef.current.invalidate()), []);
-  // Its cached shape goes when it ends
+  useEffect(() => invalidate(), [previewNode, invalidate]);
   usePreviewRelease(previewNode?.id ?? null, shapeRendererRef);
-
-  // Keep selectedNodeIds in a ref for the render loop (avoids stale closure)
-  const selectedNodeIdsRef = useRef(selectedNodeIds);
-  selectedNodeIdsRef.current = selectedNodeIds;
 
   // Enable tool shortcuts
   useToolShortcuts();
@@ -508,455 +403,6 @@ export function Canvas({
   }, [marqueeRect, cameraVersion]);
 
   // --------------------------------------------------------------------------
-  // Initialization
-  // --------------------------------------------------------------------------
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const container = containerRef.current;
-    if (!canvas || !container) return;
-
-    // Initialize WebGL renderer
-    try {
-      const renderer = new WebGLRenderer({
-        canvas,
-        antialias: true,
-        alpha: false,
-      });
-      rendererRef.current = renderer;
-
-      // Initialize camera
-      const camera = new Camera({
-        minZoom: MIN_ZOOM,
-        maxZoom: MAX_ZOOM,
-        zoomSensitivity: ZOOM_SPEED,
-      });
-      cameraRef.current = camera;
-      setCameraReady(true);
-
-      // Initialize grid (let: rebuilt on WebGL context restore)
-      let grid = new Grid(renderer, {
-        majorSpacing: 100,
-        minorDivisions: 5,
-      });
-      gridRef.current = grid;
-      // The background the grid's colors were last matched to
-      let gridBackground: Color | null = null;
-      // Smart Bone morphs, kept while their driver bones don't move
-      const smartBoneMorphs = createSmartBoneMorphCache();
-      // The selection's bounds as bones bend it, kept while nothing changes
-      const deformedBoundsCache = new DeformedBoundsCache();
-
-      // Video layers show the picture of their clip at the playhead (or their first)
-      const videoFrames = createCanvasVideoFrames(
-        () => sceneGraphRef.current,
-        () => {
-          const { timelineScope, currentFrame, frameRate, isPlaying } = useEditorStore.getState();
-          return { scope: timelineScope, frame: currentFrame, frameRate, playing: isPlaying };
-        }
-      );
-
-      // Initialize shape renderer (let: rebuilt on WebGL context restore)
-      let shapeRenderer = new ShapeRenderer(renderer);
-      shapeRenderer.setVideoFrames(videoFrames);
-      shapeRendererRef.current = shapeRenderer;
-
-      // Initialize onion skin renderer (let: rebuilt on WebGL context restore)
-      let onionSkinRenderer = new OnionSkinRenderer(shapeRenderer);
-      onionSkinRendererRef.current = onionSkinRenderer;
-
-      // Listen to camera changes
-      const scheduler = drawSchedulerRef.current;
-      const invalidate = () => scheduler.invalidate();
-      const unsubscribe = camera.on('change', () => {
-        invalidate();
-        setZoomPercent(Math.round(camera.zoom * 100));
-        setCameraVersion((v) => v + 1);
-      });
-
-      // Set up resize observer (track last size to re-apply on context restore)
-      let lastWidth = 0;
-      let lastHeight = 0;
-      const resizeObserver = new ResizeObserver((entries) => {
-        for (const entry of entries) {
-          const width = Math.round(entry.contentRect.width);
-          const height = Math.round(entry.contentRect.height);
-          if (width > 0 && height > 0) {
-            lastWidth = width;
-            lastHeight = height;
-            renderer.setViewport(width, height);
-            camera.setViewport(width, height);
-            setViewportSize({ width, height });
-            invalidate();
-          }
-        }
-      });
-
-      resizeObserver.observe(container);
-      // Moved to a screen with another pixel ratio: size the backing store
-      // for it, so the drawing stays sharp (C20)
-      const stopWatchingRatio = watchPixelRatio(() => {
-        if (lastWidth > 0 && lastHeight > 0) renderer.setViewport(lastWidth, lastHeight);
-        invalidate();
-      });
-      // A press, a move or a key: tools draw what they hold (the Point
-      // Magnet's working offsets, a weight-paint brush) without saying so
-      const inputEvents = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel'];
-      for (const type of inputEvents) {
-        container.addEventListener(type, invalidate, { capture: true, passive: true });
-      }
-      window.addEventListener('keydown', invalidate, true);
-      window.addEventListener('keyup', invalidate, true);
-
-      // Start render loop
-      const drawFrame = () => {
-        if (renderer.isContextLost()) return;
-
-        // The document background, with a grid that reads on it
-        const { documentBackground } = useEditorStore.getState();
-        if (documentBackground !== gridBackground) {
-          grid.setConfig(gridColorsFor(documentBackground));
-          gridBackground = documentBackground;
-        }
-        renderer.clear(toGlColor(documentBackground));
-
-        const viewProjectionMatrix = camera.getViewProjectionMatrix();
-        const visibleBounds = camera.getVisibleBounds();
-
-        // Render grid
-        grid.render(viewProjectionMatrix, visibleBounds, camera.zoom);
-
-        // Render onion skin ghost frames (before current frame shapes; the
-        // shape renderer lays them again over each artboard's background)
-        if (sceneGraphRef.current && onionSkinRenderer) {
-          const {
-            onionSkin,
-            isPlaying: playing,
-            timeline: pageTimeline,
-            timelineScope: ghostScope,
-            currentFrame: frame,
-            timelineDuration: tlDuration,
-          } = useEditorStore.getState();
-          if (onionSkin.enabled && (!playing || onionSkin.showDuringPlayback)) {
-            const sg = sceneGraphRef.current;
-            // Ghosts of the timeline in view: the other artboards stay as they are
-            const ghostInputs = [pageTimeline, ghostScope, sceneVersionRef.current];
-            const known = ghostTimelineRef.current;
-            const tl =
-              known && known.inputs.every((v, i) => v === ghostInputs[i])
-                ? known.timeline
-                : scopedTimeline(pageTimeline, ghostScope, inTimelineScope(sg, ghostScope));
-            ghostTimelineRef.current = { inputs: ghostInputs, timeline: tl };
-            const { ikChains: ghostIK, vitruvianControllers: ghostVit } = useEditorStore.getState();
-            // Ghosts show bones as the canvas does
-            shapeRenderer.setHiddenBones(
-              ghostVit.length > 0 ? evaluateVitruvianControllers(ghostVit) : null
-            );
-            const inputs = [sceneVersionRef.current, tl, ghostIK];
-            const shown = new Set<number>();
-            onionSkinRenderer.render(
-              onionSkin,
-              frame,
-              (f) => {
-                // Only frames with something animated: else the ghost is the scene itself
-                if (tl.tracks.length === 0) return null;
-                shown.add(f);
-                return ghostScenesRef.current.get(inputs, f, () =>
-                  poseSceneAtFrame(sg, tl, f, ghostIK)
-                );
-              },
-              viewProjectionMatrix,
-              tlDuration
-            );
-            ghostScenesRef.current.keepOnly(shown);
-          }
-        }
-
-        // Evaluate IK chains for interactive posing (when NOT playing)
-        if (sceneGraphRef.current) {
-          const { ikChains, isPlaying: ikPlaying } = useEditorStore.getState();
-          if (ikChains.length > 0 && !ikPlaying) {
-            const sg = sceneGraphRef.current;
-            // The bones IK poses aren't edits (moving the target is)
-            poseScene(() => evaluateIKChains(ikChains, sg));
-          }
-        }
-
-        // Evaluate Dynamic Bone Chains (physics, after IK, before Smart Bones)
-        if (sceneGraphRef.current) {
-          const {
-            dynamicChains,
-            globalWind,
-            isPlaying: dcPlaying,
-            currentFrame: dcFrame,
-            frameRate: dcFrameRate,
-          } = useEditorStore.getState();
-          const sg = sceneGraphRef.current;
-          if (dynamicChains.length > 0 && dcPlaying) {
-            // One fixed step per timeline frame, as exports simulate it; physics isn't an edit
-            poseScene(() =>
-              evaluateDynamicChainsAtFrame(
-                dynamicChains,
-                dynamicChainStatesRef.current,
-                sg as any,
-                dcFrame,
-                dcFrameRate,
-                globalWind,
-                dynamicChainClockRef.current
-              )
-            );
-          } else if (!dcPlaying) {
-            // Stopped: the bones get their own rotations back, and the next play starts afresh
-            if (dynamicChainStatesRef.current.size > 0) {
-              poseScene(() => resetDynamicChainStates(dynamicChainStatesRef.current, sg as any));
-            }
-            dynamicChainClockRef.current.lastFrame = null;
-          }
-        }
-
-        // Evaluate Smart Bones (corrective morph targets after FK+IK+Physics)
-        let morphOffsetsMap: Map<string, Float32Array> | undefined;
-        if (sceneGraphRef.current && shapeRenderer) {
-          const { smartBoneActions, smartBoneRecordingActionId } = useEditorStore.getState();
-
-          // Build vertex count map (needed for Smart Bones evaluation AND recording preview)
-          const needVertexCounts =
-            smartBoneActions.length > 0 || smartBoneRecordingActionId != null;
-          const nodeVertexCounts = new Map<string, number>();
-          if (needVertexCounts) {
-            sceneGraphRef.current.traverse((n: Node) => {
-              if ((n as any).skinData) {
-                const verts = shapeRenderer.getTessellatedVertices(n.id);
-                if (verts) nodeVertexCounts.set(n.id, verts.length / 2);
-              }
-            });
-          }
-
-          if (smartBoneActions.length > 0) {
-            const result = smartBoneRecordingActionId
-              ? // The action being recorded shows as the Point Magnet's working
-                // offsets, added into a fresh map below (the kept one is shared)
-                evaluateSmartBones(
-                  smartBoneActions.filter((a) => a.id !== smartBoneRecordingActionId),
-                  sceneGraphRef.current,
-                  nodeVertexCounts
-                )
-              : smartBoneMorphs(smartBoneActions, sceneGraphRef.current, nodeVertexCounts);
-            if (result.size > 0) morphOffsetsMap = result;
-          }
-
-          // During recording, merge PointMagnetTool working offsets for live preview
-          if (smartBoneRecordingActionId) {
-            const pmTool = _toolManagerRef.current?.getTool<PointMagnetTool>('point-magnet');
-            if (pmTool) {
-              const workingOffsets = pmTool.getWorkingOffsets();
-              if (workingOffsets.size > 0) {
-                if (!morphOffsetsMap) morphOffsetsMap = new Map();
-                for (const [nodeId, sparseOffsets] of workingOffsets) {
-                  const vertCount = nodeVertexCounts.get(nodeId) ?? 0;
-                  if (vertCount === 0) continue;
-                  const dense = morphOffsetsToDense(sparseOffsets, vertCount);
-                  const existing = morphOffsetsMap.get(nodeId);
-                  if (existing) {
-                    // Merge additively
-                    for (let i = 0; i < Math.min(dense.length, existing.length); i++) {
-                      existing[i] = existing[i]! + dense[i]!;
-                    }
-                  } else {
-                    morphOffsetsMap.set(nodeId, dense);
-                  }
-                }
-              }
-            }
-          }
-        }
-
-        // Render shapes from scene graph
-        if (sceneGraphRef.current && shapeRenderer) {
-          // Pass symbol definitions to renderer
-          const syms = useEditorStore.getState().symbols;
-          if (syms.length > 0) {
-            const symMap = new Map<string, import('@quar/types').SymbolDefinition>();
-            for (const s of syms) symMap.set(s.id, s);
-            shapeRenderer.setSymbolDefinitions(symMap);
-          }
-
-          // Bones outside their Vitruvian controller's active group aren't drawn
-          const { vitruvianControllers: vitControllers } = useEditorStore.getState();
-          shapeRenderer.setHiddenBones(
-            vitControllers.length > 0 ? evaluateVitruvianControllers(vitControllers) : null
-          );
-
-          shapeRenderer.render(
-            sceneGraphRef.current,
-            viewProjectionMatrix,
-            selectedNodeIdsRef.current,
-            useEditorStore.getState().editingTextNodeId,
-            morphOffsetsMap
-          );
-
-          // Update deformed bounds for selected skinned nodes (post IK + render),
-          // measured again only when the scene or the selection changed
-          const selIds = selectedNodeIdsRef.current;
-          if (selIds.size > 0) {
-            const sg = sceneGraphRef.current;
-            const newBounds = deformedBoundsCache.get(sceneVersionRef.current, selIds, () =>
-              selectedDeformedBounds(selIds, sg, (node) =>
-                shapeRenderer.getDeformedBounds(node, sg)
-              )
-            );
-            // Only bump version if bounds actually changed
-            if (newBounds.size > 0) {
-              const prev = deformedBoundsRef.current;
-              let changed = newBounds.size !== prev.size;
-              if (!changed) {
-                for (const [k, v] of newBounds) {
-                  const pv = prev.get(k);
-                  if (
-                    !pv ||
-                    pv.x !== v.x ||
-                    pv.y !== v.y ||
-                    pv.width !== v.width ||
-                    pv.height !== v.height
-                  ) {
-                    changed = true;
-                    break;
-                  }
-                }
-              }
-              if (changed) {
-                deformedBoundsRef.current = newBounds;
-                deformedBoundsVersionRef.current++;
-                setDeformedBoundsVersion(deformedBoundsVersionRef.current);
-              }
-            } else if (deformedBoundsRef.current.size > 0) {
-              deformedBoundsRef.current = newBounds;
-              deformedBoundsVersionRef.current++;
-              setDeformedBoundsVersion(deformedBoundsVersionRef.current);
-            }
-          }
-        }
-
-        // Render preview node (if drawing)
-        if (previewNodeRef.current && shapeRenderer) {
-          shapeRenderer.renderNode(previewNodeRef.current, viewProjectionMatrix);
-        }
-
-        // Render weight paint visualization overlay
-        const edState = useEditorStore.getState();
-        if (
-          edState.activeTool === 'weight-paint' &&
-          edState.weightPaintBoneId &&
-          sceneGraphRef.current &&
-          shapeRenderer
-        ) {
-          // The layers being painted (groups' bound layers included)
-          const wpTool = _toolManagerRef.current?.getActiveTool();
-          const nodeIds: string[] =
-            wpTool?.type === 'weight-paint'
-              ? (wpTool as WeightPaintTool).getBoundNodeIds()
-              : [...edState.selectedNodeIds];
-          for (const nodeId of nodeIds) {
-            const node = sceneGraphRef.current.getNode(nodeId);
-            if (node) {
-              shapeRenderer.renderWeightVisualization(
-                node,
-                edState.weightPaintBoneId,
-                viewProjectionMatrix,
-                sceneGraphRef.current
-              );
-            }
-          }
-        }
-      };
-
-      // The next frame is asked for whatever this one does, and drawn when
-      // something it shows changed (T4.6): a frame that fails (a damaged
-      // file's node) is reported once, and tried again on the next
-      let lastFailure = '';
-      const render = (now: number) => {
-        animationFrameRef.current = requestAnimationFrame(render);
-        if (!scheduler.shouldDraw(now)) return;
-        let failed = false;
-        drawingRef.current = true;
-        try {
-          drawFrame();
-          lastFailure = '';
-        } catch (error) {
-          failed = true;
-          const said = error instanceof Error ? error.message : String(error);
-          if (said !== lastFailure) console.error('A canvas frame failed to draw:', error);
-          lastFailure = said;
-        } finally {
-          drawingRef.current = false;
-        }
-        // A picture still loading or a video: the next frame shows more
-        scheduler.drew(now, shapeRenderer.takeIncomplete() || failed);
-      };
-
-      animationFrameRef.current = requestAnimationFrame(render);
-
-      // Rebuild GPU-dependent renderers when the WebGL context is restored.
-      // WebGLRenderer has already dropped its stale program/buffer wrappers;
-      // recreate the renderers so their programs/VAOs/buffers are re-made on the
-      // fresh context, reassign the closure vars (the render loop reads them) and
-      // the refs, and re-apply the last known viewport. (The timer says the
-      // graphics are lost when they don't come back: see below.)
-      let lostTimer: ReturnType<typeof setTimeout> | undefined;
-      renderer.setContextRestoredHandler(() => {
-        clearTimeout(lostTimer);
-        try {
-          grid = new Grid(renderer, { majorSpacing: 100, minorDivisions: 5 });
-          gridRef.current = grid;
-          gridBackground = null;
-          shapeRenderer = new ShapeRenderer(renderer);
-          shapeRenderer.setVideoFrames(videoFrames);
-          shapeRendererRef.current = shapeRenderer;
-          onionSkinRenderer = new OnionSkinRenderer(shapeRenderer);
-          onionSkinRendererRef.current = onionSkinRenderer;
-          if (lastWidth > 0 && lastHeight > 0) {
-            renderer.setViewport(lastWidth, lastHeight);
-          }
-          invalidate();
-          setCanvasProblem(null);
-        } catch (error) {
-          console.error('Failed to restore WebGL:', error);
-          setCanvasProblem('context-lost');
-        }
-      });
-      // Lost graphics usually come back at once; when they don't, say so
-      renderer.setContextLostHandler(() => {
-        clearTimeout(lostTimer);
-        lostTimer = setTimeout(() => setCanvasProblem('context-lost'), CONTEXT_RESTORE_WAIT_MS);
-      });
-
-      // Cleanup
-      return () => {
-        // Let go of a press still followed
-        gestureRef.current?.dispose();
-
-        cancelAnimationFrame(animationFrameRef.current);
-        clearTimeout(lostTimer);
-        for (const type of inputEvents) container.removeEventListener(type, invalidate, true);
-        window.removeEventListener('keydown', invalidate, true);
-        window.removeEventListener('keyup', invalidate, true);
-        resizeObserver.disconnect();
-        stopWatchingRatio();
-        unsubscribe();
-        grid.dispose();
-        shapeRenderer.dispose();
-        renderer.dispose();
-        setCameraReady(false);
-      };
-    } catch (error) {
-      console.error('Failed to initialize WebGL:', error);
-      setCanvasProblem('no-webgl2');
-      return;
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- initialization should only run once on mount
-  }, []);
-
-  // --------------------------------------------------------------------------
   // MenuBar View Event Listeners
   // --------------------------------------------------------------------------
 
@@ -1065,6 +511,8 @@ export function Canvas({
     };
   }, [
     cameraReady,
+    cameraRef,
+    shapeRendererRef,
     sceneGraph,
     sceneGraphRef,
     bindMeshToBones,
@@ -1092,7 +540,7 @@ export function Canvas({
 
       return { screenPos, worldPos };
     },
-    []
+    [cameraRef]
   );
 
   // The gesture tells the tool of the press's moves and its one release,
@@ -1169,7 +617,7 @@ export function Canvas({
       },
       activeChange: (active) => useEditorStore.getState().setGestureActive(active),
     }),
-    []
+    [cameraRef]
   );
 
   /**
@@ -1273,43 +721,46 @@ export function Canvas({
         canvas.style.cursor = toolCursor;
       }
     },
-    [getCanvasPositions, toolPointerMove, toolCursor]
+    [getCanvasPositions, toolPointerMove, toolCursor, cameraRef]
   );
 
   // --------------------------------------------------------------------------
   // Wheel Handler (Zoom)
   // --------------------------------------------------------------------------
 
-  const handleWheel = useCallback((e: WheelEvent) => {
-    const camera = cameraRef.current;
-    const canvas = canvasRef.current;
-    if (!camera || !canvas) return;
+  const handleWheel = useCallback(
+    (e: WheelEvent) => {
+      const camera = cameraRef.current;
+      const canvas = canvasRef.current;
+      if (!camera || !canvas) return;
 
-    const shouldPanHorizontally =
-      !e.ctrlKey && !e.metaKey && (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY));
-    if (shouldPanHorizontally) {
-      const panDelta = wheelPixels(
-        e.deltaX !== 0 ? e.deltaX : e.deltaY,
-        e.deltaMode,
-        canvas.clientWidth
-      );
+      const shouldPanHorizontally =
+        !e.ctrlKey && !e.metaKey && (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY));
+      if (shouldPanHorizontally) {
+        const panDelta = wheelPixels(
+          e.deltaX !== 0 ? e.deltaX : e.deltaY,
+          e.deltaMode,
+          canvas.clientWidth
+        );
+
+        e.preventDefault();
+        camera.pan({ x: -panDelta, y: 0 });
+        return;
+      }
 
       e.preventDefault();
-      camera.pan({ x: -panDelta, y: 0 });
-      return;
-    }
 
-    e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const screenPos: Vector2 = {
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top,
+      };
 
-    const rect = canvas.getBoundingClientRect();
-    const screenPos: Vector2 = {
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top,
-    };
-
-    // Zoom toward the cursor, by a factor (lines and pages counted in pixels)
-    camera.zoomBy(wheelZoomFactor(e, canvas.clientHeight), screenPos);
-  }, []);
+      // Zoom toward the cursor, by a factor (lines and pages counted in pixels)
+      camera.zoomBy(wheelZoomFactor(e, canvas.clientHeight), screenPos);
+    },
+    [cameraRef]
+  );
 
   // Attach wheel listener as non-passive so preventDefault() blocks browser zoom (Ctrl+Scroll)
   useEffect(() => {
@@ -1419,7 +870,7 @@ export function Canvas({
           return;
       }
     },
-    [toolKeyDown, cancelTool, sceneGraph, isPenToolDrawing, isDirectSelectionActive]
+    [toolKeyDown, cancelTool, sceneGraph, isPenToolDrawing, isDirectSelectionActive, cameraRef]
   );
 
   const handleKeyUp = useCallback(
@@ -1536,7 +987,7 @@ export function Canvas({
       toolPointerDown(screenPos, worldPos, e.nativeEvent, clickCounterRef.current.press(e));
       followPress(e.nativeEvent);
     },
-    [toolPointerDown, followPress]
+    [toolPointerDown, followPress, cameraRef]
   );
 
   // --------------------------------------------------------------------------

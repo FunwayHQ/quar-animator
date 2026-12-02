@@ -819,3 +819,23 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - from a layer row: Cmd+Shift+G ungroups, Cmd+A then Cmd+Shift+U make a Boolean Union, Cmd+Z undoes it;
   - Cmd+= zooms to 125% and Cmd+1 back to 100%;
   - Space picks no tool.
+- 2026-12-02: T5.2d. The canvas's drawing moves to `components/canvas/useCanvasRenderer` (C21), out of Canvas.tsx's 450-line mount effect.
+  - It holds the WebGL renderer, camera, grid, shape and onion-skin renderers; the frame loop and its draw-on-demand scheduler (T4.6); lost graphics (rebuilt when they come back, said when they don't); resizes and pixel ratios.
+  - Each frame as before: background and grid, onion-skin ghosts, IK, physics and Smart Bones, the scene, the tool's preview, the weight-paint view, and the selection's boxes as bones bend them.
+  - The renderer's caches now follow the scene from the hook: a removed layer's geometry, a picture or video no other layer shows, everything when the scene is replaced.
+  - It returns the camera and shape renderer (refs), whether the camera is ready, the zoom, the camera's and the posed boxes' counts, the viewport's size, the canvas's problem, and `invalidate`.
+  - The tool's preview and the tool manager are asked as each frame is drawn (getters): the tools come after the renderer, since they need its camera.
+  - Canvas.tsx: 1,799 → 1,247 lines. It lets go of a press still followed on unmount, as the effect did.
+- Tests: `useCanvasRenderer.test.tsx` (11).
+  - Made on mount; draws when the scene, the store, the camera or `invalidate` says so, and not on the frames between.
+  - The zoom and the camera's count; the preview and the selection drawn.
+  - A removed layer's geometry freed; a shared picture's texture kept until its last layer goes; the caches emptied when the scene is replaced.
+  - No WebGL 2 said; lost graphics rebuilt when they come back, said when they don't; the tool manager asked only as frames are drawn; on unmount, the frame cancelled and WebGL let go.
+  - Canvas.webgl.test.tsx passes unchanged.
+- Browser (Rigging tutorial, nothing saved), 0 console errors:
+  - the pages draw, and switching pages draws the new one;
+  - Cmd+= zooms to 125% and Cmd+1 back to 100%;
+  - a smaller window resizes the canvas's backing store to fit (660 × 481 at 1×);
+  - onion skin shows the posed arm's ghosts at frame 30;
+  - playback poses the arm;
+  - the bound Limb's selection box frames it as its bones bend it.
