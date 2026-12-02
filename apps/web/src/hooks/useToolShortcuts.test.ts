@@ -4,7 +4,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
-import { useToolShortcuts, getToolShortcut } from './useToolShortcuts';
+import { useToolShortcuts } from './useToolShortcuts';
 import { useEditorStore, DEFAULT_FILL, DEFAULT_STROKE } from '../stores/editorStore';
 import { setCanvasTool } from '../services/canvasTool';
 
@@ -345,41 +345,6 @@ describe('useToolShortcuts', () => {
 
       expect(useEditorStore.getState().activeTool).toBe('selection');
     });
-  });
-});
-
-// ============================================================================
-// getToolShortcut Tests
-// ============================================================================
-
-describe('getToolShortcut', () => {
-  it('should return V for selection', () => {
-    expect(getToolShortcut('selection')).toBe('V');
-  });
-
-  it('should return R for rectangle', () => {
-    expect(getToolShortcut('rectangle')).toBe('R');
-  });
-
-  it('should return O for ellipse', () => {
-    expect(getToolShortcut('ellipse')).toBe('O');
-  });
-
-  it('should return P for pen', () => {
-    expect(getToolShortcut('pen')).toBe('P');
-  });
-
-  it('should return F for artboard', () => {
-    expect(getToolShortcut('artboard')).toBe('F');
-  });
-
-  it('should return B for brush and E for eraser, as the toolbar shows', () => {
-    expect(getToolShortcut('brush')).toBe('B');
-    expect(getToolShortcut('eraser')).toBe('E');
-  });
-
-  it('should return null for a tool without a key', () => {
-    expect(getToolShortcut('point-magnet')).toBeNull();
   });
 });
 

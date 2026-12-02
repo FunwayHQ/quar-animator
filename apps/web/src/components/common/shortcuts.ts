@@ -10,6 +10,8 @@
  * Shift, as Mac apps print them ("⇧⌘Z").
  */
 
+import { TOOL_SHORTCUTS, toolKey } from '@quar/core';
+
 /** The keys the menus show, so a menu and the list can't tell different keys. */
 export const KEYS = {
   // Files
@@ -66,9 +68,9 @@ export const KEYS = {
   goToEnd: 'End',
   loop: 'L',
   autoKeyframe: 'K',
-  // Tools the Rigging menu picks
-  boneTool: 'J',
-  weightPaintTool: 'W',
+  // Tools the Rigging menu picks, by their keys in core's table
+  boneTool: toolKey('bone'),
+  weightPaintTool: toolKey('weight-paint'),
   // Help
   userGuide: 'F1',
 } as const;
@@ -97,20 +99,8 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     title: 'Tools',
     entries: [
-      key('V', 'Selection'),
-      key('A', 'Direct Selection'),
-      key('H', 'Hand'),
-      key('R', 'Rectangle'),
-      key('O', 'Ellipse'),
-      key('U', 'Polygon'),
-      key('S', 'Star'),
-      key('P', 'Pen'),
-      key('B', 'Brush'),
-      key('E', 'Eraser'),
-      key('T', 'Text'),
-      key('F', 'Artboard'),
-      key(KEYS.boneTool, 'Bone'),
-      key(KEYS.weightPaintTool, 'Weight Paint'),
+      // Core's table, as the toolbar shows it (T5.1)
+      ...TOOL_SHORTCUTS.map(({ key: letter, label }) => key(letter, label)),
     ],
   },
   {

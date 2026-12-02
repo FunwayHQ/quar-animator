@@ -320,7 +320,7 @@ _Every drag gets one owner from press to release: it ends cleanly however the po
 
 _Behaviour-preserving. The suite and the T1–T4 tests guard them._
 
-- [ ] **T5.1 — One tool shortcut table** [D24] · S
+- [x] **T5.1 — One tool shortcut table** [D24] · S
   - **Approach:** core exports the table; `ToolManager`, `useToolShortcuts`, `Toolbar` and `components/common/shortcuts.ts` use it.
 - [ ] **T5.2 — Split Canvas.tsx** [C21] · M
   - **Approach:** split out `useCanvasRenderer` (WebGL, frame loop, lost context, DPR), the gesture machine (T2.3), a pure `buildCanvasMenu(state, sceneGraph)` (T1.5b), `useCanvasImport` (paste and drop), and one canvas keymap with one focus check. Canvas.tsx should end up under ~800 lines.
@@ -760,4 +760,19 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - A new project: a rectangle's preview shows mid-draw (the size dragged), a move held mid-way shows it moved, text shows, and undo and redo redraw.
   - A brush stroke's preview mid-stroke was byte-identical at 150 ms and 1,450 ms (after a backstop draw): it trails the pointer by its smoothing, not a stale frame.
   - The diorama and Ram were only opened, viewed and played (their saved dates unchanged). The test project was deleted.
+- Guide: no change.
+- 2026-12-02: T5.1. One tool shortcut table (D24).
+  - Core's `tools/toolShortcuts.ts` holds it: `TOOL_SHORTCUTS` (tool, letter, name, in the toolbar's order), `toolForKey` (`event.key`, either case), `toolShortcut` and `toolKey`.
+  - It's read by:
+    - `ToolManager` (its own `getToolForShortcut` table is gone);
+    - `useToolShortcuts` (its `TOOL_SHORTCUTS` and the unused `getToolShortcut` are gone);
+    - the Toolbar (names and keys; it keeps only its icons, and leaves out Weight Paint, which the Rigging menu picks);
+    - Help › Keyboard Shortcuts' Tools group;
+    - the Rigging menu's `KEYS.boneTool` / `KEYS.weightPaintTool`.
+  - No key changed.
+- Tests:
+  - `toolShortcuts.test.ts` (4): one key per tool and one tool per key; the 14 keys the editor has always had; the lookups; the tool manager picks a tool by every letter in the table and by no other.
+  - `toolShortcutTable.test.tsx` (3): the keys that work wherever focus is, the toolbar's tooltips, and the Help list and Rigging menu keys all follow the table.
+  - The old `getToolShortcut` tests went with it.
+- Browser: the toolbar's 13 tooltips read as before, and R, P, J, F, H and V pick their tools with a layer row focused.
 - Guide: no change.

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Play } from 'lucide-react';
-import type { SceneGraph } from '@quar/core';
+import { TOOL_SHORTCUTS, type SceneGraph } from '@quar/core';
 import type { ToolType } from '@quar/types';
 import { useSceneGraph } from '../../contexts/SceneGraphContext';
 import { useActiveTool, useEditorStore, useSetActiveTool } from '../../stores/editorStore';
@@ -32,7 +32,7 @@ function ToolButton({ tool, icon, label, shortcut, active, onClick }: ToolButton
 }
 
 // Simple SVG icons
-const icons = {
+const icons: Partial<Record<ToolType, React.ReactNode>> = {
   selection: (
     <svg
       width="20"
@@ -205,26 +205,12 @@ const icons = {
   ),
 };
 
-const tools: Array<{ type: ToolType; icon: React.ReactNode; label: string; shortcut: string }> = [
-  { type: 'selection', icon: icons.selection, label: 'Selection', shortcut: 'V' },
-  {
-    type: 'direct-selection',
-    icon: icons['direct-selection'],
-    label: 'Direct Selection',
-    shortcut: 'A',
-  },
-  { type: 'hand', icon: icons.hand, label: 'Hand', shortcut: 'H' },
-  { type: 'rectangle', icon: icons.rectangle, label: 'Rectangle', shortcut: 'R' },
-  { type: 'ellipse', icon: icons.ellipse, label: 'Ellipse', shortcut: 'O' },
-  { type: 'polygon', icon: icons.polygon, label: 'Polygon', shortcut: 'U' },
-  { type: 'star', icon: icons.star, label: 'Star', shortcut: 'S' },
-  { type: 'pen', icon: icons.pen, label: 'Pen', shortcut: 'P' },
-  { type: 'brush', icon: icons.brush, label: 'Brush', shortcut: 'B' },
-  { type: 'eraser', icon: icons.eraser, label: 'Eraser', shortcut: 'E' },
-  { type: 'text', icon: icons.text, label: 'Text', shortcut: 'T' },
-  { type: 'artboard', icon: icons.artboard, label: 'Artboard', shortcut: 'F' },
-  { type: 'bone', icon: icons.bone, label: 'Bone', shortcut: 'J' },
-];
+// The tools in core's shortcut table, in its order, with their names and keys.
+// Weight Paint isn't here: the Rigging menu picks it, with a bound shape selected.
+const tools = TOOL_SHORTCUTS.flatMap(({ tool, label, key }) => {
+  const icon = icons[tool];
+  return tool === 'weight-paint' || !icon ? [] : [{ type: tool, icon, label, shortcut: key }];
+});
 
 /** Whether the page has slides to present: a visible artboard at its top level. */
 function hasSlides(sceneGraph: SceneGraph): boolean {

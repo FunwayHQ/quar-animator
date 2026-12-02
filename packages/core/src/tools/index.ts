@@ -20,4 +20,5 @@ export * from './WeightPaintTool';
 export * from './PointMagnetTool';
 export * from './ArtboardTool';
 export * from './ToolManager';
+export * from './toolShortcuts';
 export * from './smartGuides';

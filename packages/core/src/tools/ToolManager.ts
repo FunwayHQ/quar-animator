@@ -35,6 +35,7 @@ import { BoneTool } from './BoneTool';
 import { WeightPaintTool } from './WeightPaintTool';
 import { PointMagnetTool } from './PointMagnetTool';
 import { ArtboardTool } from './ArtboardTool';
+import { toolForKey } from './toolShortcuts';
 import type { SceneGraph } from '../SceneGraph';
 import type { Camera } from '../Camera';
 import type { SmartGuide } from './smartGuides';
@@ -261,7 +262,7 @@ export class ToolManager {
 
     // Check for tool shortcuts first (skip when Shift is held — Shift+letter is reserved for other shortcuts)
     if (!event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
-      const newTool = this.getToolForShortcut(event.key);
+      const newTool = toolForKey(event.key);
       if (newTool) {
         // Not mid-drag: the switch would drop the stroke, or the move's keyframes
         if (!this.isBusy()) this.setActiveTool(newTool);
@@ -343,27 +344,6 @@ export class ToolManager {
 
   private generateId(): string {
     return `node_${Date.now()}_${this.idCounter++}`;
-  }
-
-  private getToolForShortcut(key: string): ToolType | null {
-    const shortcuts: Record<string, ToolType> = {
-      v: 'selection',
-      a: 'direct-selection',
-      h: 'hand',
-      r: 'rectangle',
-      o: 'ellipse',
-      u: 'polygon',
-      s: 'star',
-      p: 'pen',
-      b: 'brush',
-      e: 'eraser',
-      t: 'text',
-      j: 'bone',
-      f: 'artboard',
-      w: 'weight-paint',
-    };
-
-    return shortcuts[key.toLowerCase()] ?? null;
   }
 
   // --------------------------------------------------------------------------

@@ -7,31 +7,12 @@ import { useEffect, useCallback } from 'react';
 import { useEditorStore } from '../stores/editorStore';
 import { keyStaysThere } from './useEditShortcuts';
 import { canvasToolBusy } from '../services/canvasTool';
-import { POINT_MAGNET_KEYS } from '@quar/core';
+import { POINT_MAGNET_KEYS, toolForKey } from '@quar/core';
 import type { ToolType } from '@quar/types';
 
 // ============================================================================
 // Shortcut Mapping
 // ============================================================================
-
-// Every key the toolbar and menus show, so each works wherever focus is
-// (not only on the canvas, whose tool manager knows them too)
-const TOOL_SHORTCUTS: Record<string, ToolType> = {
-  v: 'selection',
-  a: 'direct-selection',
-  h: 'hand',
-  r: 'rectangle',
-  o: 'ellipse',
-  u: 'polygon',
-  s: 'star',
-  p: 'pen',
-  b: 'brush',
-  e: 'eraser',
-  t: 'text',
-  f: 'artboard',
-  j: 'bone',
-  w: 'weight-paint',
-};
 
 // Keys a tool uses itself while it's active, which then switch no tool (the
 // canvas's tool manager hands them to the tool)
@@ -44,11 +25,10 @@ const TOOL_OWN_KEYS: Partial<Record<ToolType, readonly string[]>> = {
 // ============================================================================
 
 /**
- * Hook that listens for global keyboard shortcuts to switch tools
- *
- * Shortcuts: V selection, A direct selection, H hand, R rectangle, O ellipse,
- * U polygon, S star, P pen, B brush, E eraser, T text, F artboard, J bone,
- * W weight paint
+ * Hook that listens for global keyboard shortcuts to switch tools: every key
+ * in core's TOOL_SHORTCUTS (V Selection, R Rectangle…), which the toolbar and
+ * the menus show, so each works wherever focus is (not only on the canvas,
+ * whose tool manager knows them too)
  *
  * Shortcuts are ignored when:
  * - the key stays where it was pressed (`keyStaysThere`): typing, a dialog,
@@ -78,8 +58,7 @@ export function useToolShortcuts() {
       }
 
       // Check for tool shortcut (case-insensitive)
-      const key = event.key.toLowerCase();
-      const tool = TOOL_SHORTCUTS[key];
+      const tool = toolForKey(event.key);
 
       if (tool) {
         event.preventDefault();
@@ -96,16 +75,4 @@ export function useToolShortcuts() {
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [handleKeyDown]);
-}
-
-/**
- * Get the shortcut key for a tool type
- */
-export function getToolShortcut(tool: ToolType): string | null {
-  for (const [key, value] of Object.entries(TOOL_SHORTCUTS)) {
-    if (value === tool) {
-      return key.toUpperCase();
-    }
-  }
-  return null;
 }
