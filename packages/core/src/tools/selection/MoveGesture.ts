@@ -3,13 +3,14 @@
  * snaps once, in the world (S5): every layer then moves by the same world
  * delta, so gaps between them hold and layers in groups or on artboards land
  * on the grid and guides as drawn. A released move puts what it dropped onto
- * an artboard into it, and what it took off one out.
+ * an artboard into it, and what it took off one out. Shift keeps it on one
+ * axis (S17): across or up and down, whichever the pointer has gone further on.
  */
 
 import type { Node, Rect, Vector2 } from '@quar/types';
 import type { ToolContext } from '../BaseTool';
 import type { SceneGraph } from '../../SceneGraph';
-import type { SmartGuide } from '../smartGuides';
+import { guideAxis, type SmartGuide } from '../smartGuides';
 import { mat3, vec2 } from '../../math';
 import type { SelectionGesture } from './SelectionGesture';
 
@@ -31,6 +32,13 @@ export function worldDeltaToLocal(
 
 export function translateRect(bounds: Rect, offset: Vector2): Rect {
   return { ...bounds, x: bounds.x + offset.x, y: bounds.y + offset.y };
+}
+
+/** `v` with only its `axis` part (all of it with no axis). */
+function onAxis(v: Vector2, axis: 'x' | 'y' | null): Vector2 {
+  if (axis === 'x') return { x: v.x, y: 0 };
+  if (axis === 'y') return { x: 0, y: v.y };
+  return v;
 }
 
 export class MoveGesture implements SelectionGesture {
@@ -62,15 +70,18 @@ export class MoveGesture implements SelectionGesture {
     return new Set(this.start.keys());
   }
 
-  update(world: Vector2): void {
+  update(world: Vector2, shift = false): void {
     this.changed = true;
     const sg = this.context.sceneGraph;
-    const pointerDelta = vec2.subtract(world, this.from);
+    const moved = vec2.subtract(world, this.from);
+    const axis = shift ? (Math.abs(moved.x) >= Math.abs(moved.y) ? 'x' : 'y') : null;
+    const pointerDelta = onAxis(moved, axis);
     const snap = this.box
       ? this.snap(translateRect(this.box, pointerDelta))
       : { offset: { x: 0, y: 0 }, guides: [] };
-    this.showGuides(snap.guides);
-    const worldDelta = vec2.add(pointerDelta, snap.offset);
+    // Locked, it snaps and shows guides only along the axis it moves on
+    this.showGuides(axis ? snap.guides.filter((guide) => guideAxis(guide) === axis) : snap.guides);
+    const worldDelta = vec2.add(pointerDelta, onAxis(snap.offset, axis));
 
     for (const [id, startPos] of this.start) {
       const node = sg.getNode(id);

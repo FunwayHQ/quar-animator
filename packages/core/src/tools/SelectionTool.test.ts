@@ -7,6 +7,7 @@ import { SelectionTool, textResizeAfterHandle } from './SelectionTool';
 import { getTextLocalBounds } from '../font/textPlacement';
 import type { ToolContext } from './BaseTool';
 import { createMockToolContext, createMockPointerEvent } from '../test/setup';
+import { toolHarness } from '../test/toolHarness';
 import { createDefaultTransform } from '../SceneGraph';
 import { SelectionManager } from '../selection/SelectionManager';
 import type {
@@ -2964,5 +2965,73 @@ describe('the selection snaps once, in world space (S5)', () => {
     context.setSelectedIds(['r']);
     drag({ x: 100, y: 0 }, { x: 101, y: 0 });
     expect(edges('r').left).toBeCloseTo(83, 6);
+  });
+});
+
+describe('Shift locks a move to one axis (S17)', () => {
+  const setup = () => {
+    const h = toolHarness((context) => new SelectionTool(context));
+    h.context.sceneGraph.addNode(createTestRectangle('r', 0, 0, 100, 100));
+    h.context.setSelectedIds(['r']);
+    return h;
+  };
+  type Harness = ReturnType<typeof setup>;
+  const position = (h: Harness) => h.context.sceneGraph.getNode('r')!.transform.position;
+  const shift = { shiftKey: true };
+
+  it('moves along the axis the pointer has gone further on, the other held', () => {
+    const h = setup();
+    h.press({ x: 0, y: 0 });
+    h.move({ x: 40, y: 10 }, shift);
+    expect(position(h)).toEqual({ x: 40, y: 0 });
+    // Further down than across: the other axis
+    h.move({ x: 10, y: -50 }, shift);
+    expect(position(h)).toEqual({ x: 0, y: -50 });
+    h.release(undefined, shift);
+    expect(position(h)).toEqual({ x: 0, y: -50 });
+  });
+
+  it('follows the pointer again once Shift is let go', () => {
+    const h = setup();
+    h.press({ x: 0, y: 0 });
+    h.move({ x: 40, y: 10 }, shift);
+    h.move({ x: 40, y: 10 });
+    expect(position(h)).toEqual({ x: 40, y: 10 });
+    h.release();
+  });
+
+  it('snaps only along the axis it moves on', () => {
+    const h = setup();
+    h.context.getSnapToGrid = () => true;
+    h.context.getGridSize = () => 20;
+    h.press({ x: 0, y: 0 });
+    // Its left edge, -50 + 33, snaps to -20; its top stays where it was
+    h.move({ x: 33, y: 7 }, shift);
+    expect(position(h).x).toBeCloseTo(30, 6);
+    expect(position(h).y).toBe(0);
+    h.release(undefined, shift);
+  });
+
+  it('draws only the smart guides along the axis it moves on', () => {
+    const h = setup();
+    // Its bottom edge 3 below the moving one's
+    h.context.sceneGraph.addNode(createTestRectangle('target', 300, 3, 100, 100));
+    h.context.getSnapToGuides = () => true;
+    const guides = vi.fn();
+    h.context.onSmartGuidesChange = guides;
+    const acrossGuides = () =>
+      (guides.mock.calls.at(-1)?.[0] as { kind: string; axis?: string }[]).filter(
+        (guide) => guide.kind === 'alignment' && guide.axis === 'y'
+      );
+    h.press({ x: 0, y: 0 });
+    // Free, it snaps down onto the other's bottom edge
+    h.move({ x: 150, y: 0 });
+    expect(position(h)).toEqual({ x: 150, y: 3 });
+    expect(acrossGuides().length).toBeGreaterThan(0);
+    // Locked across, neither
+    h.move({ x: 151, y: 0 }, shift);
+    expect(position(h)).toEqual({ x: 151, y: 0 });
+    expect(acrossGuides()).toEqual([]);
+    h.release(undefined, shift);
   });
 });

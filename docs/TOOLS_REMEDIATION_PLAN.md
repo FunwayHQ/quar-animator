@@ -335,7 +335,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
 
 **Selection**
 
-- [ ] **T6.1 — Shift locks the axis while moving** [S17] · S
+- [x] **T6.1 — Shift locks the axis while moving** [S17] · S
 - [ ] **T6.2 — Alt-drag duplicates** [S18] · S-M
   - The copy keeps its animation, as Duplicate does; one undo step.
 - [ ] **T6.3 — Hover outline** [S19] · M
@@ -914,3 +914,8 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - a marquee shows and goes;
   - the Pen's dashed line follows the pointer, and a click on the first point closes the path;
   - Direct Selection shows its points, with the selection box out of the way.
+- 2026-12-02: T6.1. Shift keeps a move on one axis (S17): only across, or only up and down, whichever way the pointer has gone further from the press. It's decided again at each move, and letting go of Shift frees the move.
+  - `MoveGesture.update` takes Shift. A locked move snaps (grid, ruler guides, smart guides) and shows smart guides only along its own axis, so a snap can't push it off the line. `smartGuides.guideAxis` says which axis a guide moves things along, shared with `SelectionTool.snapMovedBox`.
+  - Tests (`SelectionTool.test.ts`, 4): Shift moves across (40, 10 → 40, 0), then up and down once that's further; letting go of Shift follows the pointer again; a locked move's left edge snaps to the grid and its top stays put; a smart guide that pulls a free move down by 3 is neither used nor drawn once Shift locks the move across. Three of them fail on the old code; the Shift-released one passes there too and stays as a guard.
+  - Guide: "Move, resize and rotate" in selecting-and-arranging.md; a row in shortcuts.md's "While you draw", and the same in Help › Keyboard Shortcuts (`components/common/shortcuts.ts`).
+  - Browser (new project, never saved): a rectangle Shift-dragged 100 across and 20 down moves 100 across and none down.

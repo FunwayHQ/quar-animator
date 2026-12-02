@@ -45,7 +45,8 @@ Double-click a path with the Selection tool to reshape its points (see
 ## Move, resize and rotate {#transform}
 
 To move layers, drag them. Dragging a layer that isn't selected selects it
-and moves it in one go.
+and moves it in one go. Hold [[Shift]] as you drag to move them only across
+or only up and down, whichever way you've dragged further.
 
 A selection has eight square handles around it:
 

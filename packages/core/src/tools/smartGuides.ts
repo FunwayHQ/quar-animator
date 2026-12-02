@@ -23,6 +23,12 @@ export type SmartGuide =
       label: string;
     };
 
+/** The axis a guide moves the selection along: x for a vertical line or a gap across. */
+export function guideAxis(guide: SmartGuide): 'x' | 'y' {
+  if (guide.kind === 'alignment') return guide.axis;
+  return guide.from.y === guide.to.y ? 'x' : 'y';
+}
+
 export interface SmartGuideSnap {
   offset: Vector2;
   guides: SmartGuide[];

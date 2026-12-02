@@ -12,7 +12,12 @@ import { getSymbolBounds } from '../symbols/symbolResolver';
 import { isEffectivelyLocked } from '../SceneGraph';
 import { getNodeLocalBounds, pointInImage, transformBoundsToWorld } from '../selection/localBounds';
 import { getSelectionFrame, type SelectionFrame } from '../selection/selectionFrame';
-import { calculateSmartGuideSnap, type SmartGuide, type SmartGuideTarget } from './smartGuides';
+import {
+  calculateSmartGuideSnap,
+  guideAxis,
+  type SmartGuide,
+  type SmartGuideTarget,
+} from './smartGuides';
 import type { SelectionGesture } from './selection/SelectionGesture';
 import { MoveGesture, translateRect, worldDeltaToLocal } from './selection/MoveGesture';
 import { ResizeGesture } from './selection/ResizeGesture';
@@ -796,11 +801,9 @@ export class SelectionTool extends BaseTool {
     const y = axis([top, bottom, (top + bottom) / 2], top, 'y');
 
     // Smart guides drawn only for an axis they decided
-    const guides = smartSnap.guides.filter((guide) => {
-      const along =
-        guide.kind === 'alignment' ? guide.axis : guide.from.y === guide.to.y ? 'x' : 'y';
-      return along === 'x' ? x.smart : y.smart;
-    });
+    const guides = smartSnap.guides.filter((guide) =>
+      guideAxis(guide) === 'x' ? x.smart : y.smart
+    );
     return { offset: { x: x.offset, y: y.offset }, guides };
   }
 
