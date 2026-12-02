@@ -8,7 +8,7 @@
  * - Drag guide back onto ruler area to remove it (Figma behavior)
  */
 
-import { useMemo, useState, useCallback, useRef, useEffect } from 'react';
+import { memo, useMemo, useState, useCallback, useRef, useEffect } from 'react';
 import type { Camera } from '@quar/core';
 import type { Guide } from '../../stores/editorStore';
 
@@ -43,7 +43,8 @@ interface GuideOverlayProps {
 // Component
 // ============================================================================
 
-export function GuideOverlay({
+// Drawn again only when its props change: not for each move of a drag (T4.1)
+export const GuideOverlay = memo(function GuideOverlay({
   guides,
   camera,
   viewportWidth,
@@ -307,4 +308,4 @@ export function GuideOverlay({
         ))}
     </svg>
   );
-}
+});

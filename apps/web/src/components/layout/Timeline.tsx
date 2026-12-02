@@ -1,7 +1,7 @@
 import { useRef, useCallback, useState, useEffect, useMemo, useLayoutEffect } from 'react';
 import { useSceneGraph } from '../../contexts/SceneGraphContext';
 import { useEditorStore } from '../../stores/editorStore';
-import { isPosingScene } from '../../stores/scenePosing';
+import { followScene } from '../../stores/sceneFollow';
 import { getAnimationEnd, getAnimationStart } from '../../hooks/usePlayback';
 import { undoGroupUntilRelease } from '../../stores/undoGroups';
 import { KEYS, formatShortcut } from '../common/shortcuts';
@@ -504,15 +504,10 @@ export function Timeline({ playback }: TimelineProps = {}) {
     };
     update();
     // Showing the animation changes no layer's name or place: the rows aren't
-    // rebuilt for it, frame after frame (see isPosingScene)
-    const changed = () => {
-      if (!isPosingScene()) update();
-    };
-    // A loaded project replaces the whole graph at once (graphReplaced)
-    const off = (
-      ['nodeAdded', 'nodeRemoved', 'nodeMoved', 'nodeChanged', 'graphReplaced'] as const
-    ).map((type) => sceneGraph.on(type, changed));
-    return () => off.forEach((unsubscribe) => unsubscribe());
+    // rebuilt for it, frame after frame; nor for each move of a drag on the
+    // canvas, only when it ends (followScene, T4.1). A loaded project replaces
+    // the whole graph at once (graphReplaced)
+    return followScene(sceneGraph, update);
   }, [sceneGraph, timelineScope]);
 
   // Build a lookup from keyframe ID -> { nodeId, property } for store operations

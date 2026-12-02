@@ -3,7 +3,7 @@
  * Renders labels above the top-left corner of each artboard
  */
 
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import type { ArtboardNode } from '@quar/types';
 import type { Camera } from '@quar/core';
 import type { SceneGraph } from '@quar/core';
@@ -21,7 +21,9 @@ const LABEL_OFFSET_Y = 8; // pixels above artboard top edge
 const LABEL_COLOR = '#999';
 const LABEL_COLOR_SELECTED = '#A855F7'; // Violet accent
 
-export function ArtboardOverlay({
+// Drawn again only when its props change: its lists stay the same while
+// nothing it shows moves (useListedNodes, T4.1)
+export const ArtboardOverlay = memo(function ArtboardOverlay({
   artboardNodes,
   selectedNodeIds,
   camera,
@@ -93,6 +95,6 @@ export function ArtboardOverlay({
       ))}
     </svg>
   );
-}
+});
 
 export default ArtboardOverlay;

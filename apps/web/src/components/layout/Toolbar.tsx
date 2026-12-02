@@ -4,7 +4,7 @@ import type { SceneGraph } from '@quar/core';
 import type { ToolType } from '@quar/types';
 import { useSceneGraph } from '../../contexts/SceneGraphContext';
 import { useActiveTool, useEditorStore, useSetActiveTool } from '../../stores/editorStore';
-import { isPosingScene } from '../../stores/scenePosing';
+import { followScene } from '../../stores/sceneFollow';
 import { startPresentation } from '../presentation/presentation';
 import styles from './Toolbar.module.css';
 
@@ -237,15 +237,11 @@ function PresentButton() {
   const editingSymbol = useEditorStore((state) => state.editingSymbolId !== null);
   const [slides, setSlides] = useState(() => hasSlides(sceneGraph));
   useEffect(() => {
-    // Showing the animation never adds, hides or moves an artboard
-    const check = () => {
-      if (!isPosingScene()) setSlides(hasSlides(sceneGraph));
-    };
+    // Showing the animation never adds, hides or moves an artboard; a drag on
+    // the canvas is looked at when it ends (followScene, T4.1)
+    const check = () => setSlides(hasSlides(sceneGraph));
     check();
-    const off = (
-      ['nodeAdded', 'nodeRemoved', 'nodeChanged', 'nodeMoved', 'graphReplaced'] as const
-    ).map((type) => sceneGraph.on(type, check));
-    return () => off.forEach((unsubscribe) => unsubscribe());
+    return followScene(sceneGraph, check);
   }, [sceneGraph]);
   if (!slides || editingSymbol) return null;
   return (

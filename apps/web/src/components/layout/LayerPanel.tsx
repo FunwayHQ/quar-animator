@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { memo, useState, useEffect, useCallback, useRef, useSyncExternalStore } from 'react';
 import {
   Bone,
   Circle,
@@ -24,7 +24,7 @@ import {
 import type { Node, GroupNode, MaskMode } from '@quar/types';
 import { useSceneGraph } from '../../contexts/SceneGraphContext';
 import { useEditorStore, getMaskSelection } from '../../stores/editorStore';
-import { isPosingScene } from '../../stores/scenePosing';
+import { followScene } from '../../stores/sceneFollow';
 import { ContextMenu } from '../common/ContextMenu';
 import type { ContextMenuEntry } from '../common/ContextMenu';
 import styles from './LayerPanel.module.css';
@@ -219,8 +219,12 @@ function InlineRenameInput({
 
 interface LayerRowProps {
   node: Node;
+  /** Its revision in the scene: the node is changed in place, so this says it changed. */
+  revision: number;
   depth: number;
   selected: boolean;
+  /** Whether it masks the group it's in (its parent's to say). */
+  isMaskSource: boolean;
   /** The layer being renamed, wherever it is in the tree. */
   renamingNodeId: string | null;
   isDragging: boolean;
@@ -235,10 +239,17 @@ interface LayerRowProps {
   onPointerDown: (id: string, e: React.PointerEvent) => void;
 }
 
-function LayerRow({
+/**
+ * A layer's row, drawn again only when what it shows changes (T4.1): its own
+ * layer or its list of children (its revision), its place, its selection. Its
+ * children's rows follow their own layers (LayerRowById).
+ */
+const LayerRow = memo(function LayerRow({
   node,
+  revision: _revision,
   depth,
   selected,
+  isMaskSource,
   renamingNodeId,
   isDragging,
   isEnteredGroup,
@@ -252,10 +263,7 @@ function LayerRow({
   onPointerDown,
 }: LayerRowProps) {
   const [expanded, setExpanded] = useState(true);
-  const sceneGraph = useSceneGraph();
   const hasChildren = node.children && node.children.length > 0;
-  const parent = node.parent ? sceneGraph.getNode(node.parent) : undefined;
-  const isMaskSource = parent?.type === 'group' && parent.maskNodeId === node.id;
   const isRenaming = renamingNodeId === node.id;
 
   const dropClass =
@@ -404,9 +412,12 @@ function LayerRow({
           ))}
     </>
   );
-}
+});
 
-// Wrapper that resolves a child node by ID from SceneGraph
+/**
+ * A child layer's row, by its id: it follows its own layer — an edit of it
+ * redraws this row alone, at the end of a drag for the drag's moves (T4.1)
+ */
 function LayerRowById({
   nodeId,
   depth,
@@ -435,16 +446,28 @@ function LayerRowById({
   dropTarget: DropTarget | null;
 }) {
   const sceneGraph = useSceneGraph();
-  const selectedNodeIds = useEditorStore((state) => state.selectedNodeIds);
+  const selected = useEditorStore((state) => state.selectedNodeIds.has(nodeId));
   const enteredGroupId = useEditorStore((state) => state.enteredGroupId);
+  const followOwnLayer = useCallback(
+    (changed: () => void) =>
+      followScene(sceneGraph, changed, {
+        events: ['nodeChanged', 'nodeMoved', 'graphReplaced'],
+        concerns: (event) => event.type === 'graphReplaced' || event.nodeId === nodeId,
+      }),
+    [sceneGraph, nodeId]
+  );
+  const revision = useSyncExternalStore(followOwnLayer, () => sceneGraph.getRevision(nodeId));
   const node = sceneGraph.getNode(nodeId);
   if (!node) return null;
+  const parent = node.parent ? sceneGraph.getNode(node.parent) : undefined;
 
   return (
     <LayerRow
       node={node}
+      revision={revision}
       depth={depth}
-      selected={selectedNodeIds.has(node.id)}
+      selected={selected}
+      isMaskSource={parent?.type === 'group' && parent.maskNodeId === node.id}
       renamingNodeId={renamingNodeId}
       isDragging={draggedIds !== null && draggedIds.has(node.id)}
       isEnteredGroup={enteredGroupId === node.id}
@@ -502,19 +525,12 @@ export function LayerPanel() {
   // Ref to track whether drag was initiated (prevents click from firing after drag)
   const didDragRef = useRef(false);
 
-  useEffect(() => {
-    // Showing the animation (playback, scrubbing, IK) changes only animated
-    // values — never a name, an icon or a toggle shown here — so the list
-    // isn't redrawn for it, frame after frame
-    const increment = () => {
-      if (!isPosingScene()) setVersion((v) => v + 1);
-    };
-    // A loaded project replaces the whole graph at once (graphReplaced)
-    const off = (
-      ['nodeAdded', 'nodeRemoved', 'nodeChanged', 'nodeMoved', 'graphReplaced'] as const
-    ).map((type) => sceneGraph.on(type, increment));
-    return () => off.forEach((unsubscribe) => unsubscribe());
-  }, [sceneGraph]);
+  // Showing the animation (playback, scrubbing, IK) changes only animated
+  // values — never a name, an icon or a toggle shown here — so the list isn't
+  // redrawn for it, frame after frame; nor for each move of a drag on the
+  // canvas, only once when it ends (followScene, T4.1). A loaded project
+  // replaces the whole graph at once (graphReplaced)
+  useEffect(() => followScene(sceneGraph, () => setVersion((v) => v + 1)), [sceneGraph]);
 
   const rootNodes = [...sceneGraph.getRootNodes()].reverse();
 
@@ -1043,8 +1059,10 @@ export function LayerPanel() {
             <LayerRow
               key={node.id}
               node={node}
+              revision={sceneGraph.getRevision(node.id)}
               depth={0}
               selected={selectedNodeIds.has(node.id)}
+              isMaskSource={false}
               renamingNodeId={renamingNodeId}
               isDragging={draggedIdSet !== null && draggedIdSet.has(node.id)}
               isEnteredGroup={enteredGroupId === node.id}

@@ -3,7 +3,7 @@
  * Visible when bone tool is active or any bone/IK target is selected
  */
 
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import type { BoneNode, IKTargetNode, IKChain } from '@quar/types';
 import type { Camera } from '@quar/core';
 import type { SceneGraph } from '@quar/core';
@@ -28,7 +28,9 @@ const IK_POLE_SIZE = 6; // Diamond size
 
 const DYNAMIC_COLOR = '#FF9800'; // Orange for dynamic chain bones
 
-export function BoneOverlay({
+// Drawn again only when its props change: its lists stay the same while
+// nothing it shows moves (useListedNodes, T4.1)
+export const BoneOverlay = memo(function BoneOverlay({
   boneNodes,
   ikTargetNodes = [],
   ikChains = [],
@@ -276,4 +278,4 @@ export function BoneOverlay({
       ))}
     </svg>
   );
-}
+});

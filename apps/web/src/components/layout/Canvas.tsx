@@ -17,7 +17,16 @@ import {
 } from '@quar/core';
 import { scopedTimeline } from '@quar/animation';
 import type { SceneGraph, SceneGraphEvent } from '@quar/core';
-import type { Color, Node, PathNode, Timeline, Vector2 } from '@quar/types';
+import type {
+  ArtboardNode,
+  BoneNode,
+  Color,
+  IKTargetNode,
+  Node,
+  PathNode,
+  Timeline,
+  Vector2,
+} from '@quar/types';
 import {
   evaluateIKChains,
   evaluateSmartBones,
@@ -40,6 +49,7 @@ import { keyStaysThere, useEditShortcuts } from '../../hooks/useEditShortcuts';
 import { useEditorStore } from '../../stores/editorStore';
 import { useSceneGraph } from '../../contexts/SceneGraphContext';
 import { SelectionOverlay } from '../canvas/SelectionOverlay';
+import { idsOfType, useListedNodes } from '../canvas/listedNodes';
 import { PenToolOverlay } from '../canvas/PenToolOverlay';
 import { DirectSelectionOverlay } from '../canvas/DirectSelectionOverlay';
 import { GradientHandleOverlay } from '../canvas/GradientHandleOverlay';
@@ -232,6 +242,8 @@ export function Canvas({
   // Why the canvas can't be drawn (no WebGL 2, lost graphics), said over it
   const [canvasProblem, setCanvasProblem] = useState<CanvasProblem | null>(null);
   const [sceneGraphVersion, setSceneGraphVersion] = useState(0);
+  // Layers added, removed or moved in the tree (the lists of bones, IK targets, artboards)
+  const [structureVersion, setStructureVersion] = useState(0);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
   const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>({
     width: 0,
@@ -399,12 +411,17 @@ export function Canvas({
     const unsubscribeAdded = sceneGraph.on('nodeAdded', incrementVersion);
     const unsubscribeRemoved = sceneGraph.on('nodeRemoved', handleNodeRemoved);
     const unsubscribeReplaced = sceneGraph.on('graphReplaced', handleGraphReplaced);
+    const restructured = () => setStructureVersion((v) => v + 1);
+    const unsubscribeStructure = (
+      ['nodeAdded', 'nodeRemoved', 'nodeMoved', 'graphReplaced'] as const
+    ).map((type) => sceneGraph.on(type, restructured));
 
     return () => {
       unsubscribeChanged();
       unsubscribeAdded();
       unsubscribeRemoved();
       unsubscribeReplaced();
+      unsubscribeStructure.forEach((unsubscribe) => unsubscribe());
     };
   }, [sceneGraphRef]);
 
@@ -511,51 +528,28 @@ export function Canvas({
   const selectionBounds = selectionDisplay?.bounds ?? null;
   const selectionRotation = selectionDisplay?.rotation ?? 0;
 
-  // Collect bone nodes and IK target nodes for overlay
-  const boneNodes = useMemo(() => {
-    const graph = sceneGraphRef.current;
-    if (!graph) return [];
-    const bones: import('@quar/types').BoneNode[] = [];
-    const collectBones = (nodes: Node[]) => {
-      for (const node of nodes) {
-        if (node.type === 'bone') {
-          bones.push(node);
-        }
-        if (node.children.length > 0) {
-          const children = node.children.map((id) => graph.getNode(id)).filter(Boolean) as Node[];
-          collectBones(children);
-        }
-      }
-    };
-    collectBones(sceneGraphRef.current.getRootNodes());
-    return bones;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sceneGraphVersion]);
-
-  const ikTargetNodes = useMemo(() => {
-    if (!sceneGraphRef.current) return [];
-    const targets: import('@quar/types').IKTargetNode[] = [];
-    sceneGraphRef.current.traverse((node) => {
-      if (node.type === 'ik-target') {
-        targets.push(node);
-      }
-    });
-    return targets;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sceneGraphVersion]);
-
-  // Collect artboard nodes for overlay
-  const artboardNodes = useMemo(() => {
-    if (!sceneGraphRef.current) return [];
-    const artboards: import('@quar/types').ArtboardNode[] = [];
-    sceneGraphRef.current.traverse((node) => {
-      if (node.type === 'artboard') {
-        artboards.push(node);
-      }
-    });
-    return artboards;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sceneGraphVersion]);
+  // The bones, IK targets and artboards the overlays draw: found again only
+  // when the scene's structure changes, and the same lists while none of them
+  // changed or moved, so a drag of another layer doesn't redraw their overlays
+  // or walk the scene for each move (T4.1)
+  const boneIds = useMemo(
+    () => idsOfType(sceneGraph, 'bone'),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- structureVersion says layers came, went or moved in the tree
+    [sceneGraph, structureVersion]
+  );
+  const ikTargetIds = useMemo(
+    () => idsOfType(sceneGraph, 'ik-target'),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- as the bones'
+    [sceneGraph, structureVersion]
+  );
+  const artboardIds = useMemo(
+    () => idsOfType(sceneGraph, 'artboard'),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- as the bones'
+    [sceneGraph, structureVersion]
+  );
+  const boneNodes = useListedNodes<BoneNode>(sceneGraph, boneIds, sceneGraphVersion);
+  const ikTargetNodes = useListedNodes<IKTargetNode>(sceneGraph, ikTargetIds, sceneGraphVersion);
+  const artboardNodes = useListedNodes<ArtboardNode>(sceneGraph, artboardIds, sceneGraphVersion);
 
   const ikChains = useEditorStore((state) => state.ikChains);
   const vitruvianControllers = useEditorStore((state) => state.vitruvianControllers);
@@ -1964,7 +1958,22 @@ export function Canvas({
     [isDirectSelectionActive]
   );
 
+  // A guide dragged out of a ruler (kept the same, so the rulers aren't redrawn for each move, T4.1)
+  const handleGuideDrag = useCallback(
+    (axis: 'x' | 'y', worldPosition: number) => setGuideDragPreview({ axis, worldPosition }),
+    []
+  );
+  const handleGuideDragEnd = useCallback(
+    (axis: 'x' | 'y', worldPosition: number) => {
+      setGuideDragPreview(null);
+      if (!isNaN(worldPosition)) addGuide(axis, worldPosition);
+    },
+    [addGuide]
+  );
+
   const contextMenuItems = useMemo((): ContextMenuEntry[] => {
+    // Only for the menu open (not for each move of a drag: it walks the scene, T4.1)
+    if (!contextMenu) return [];
     // Direct Selection Tool with selected points — show point-specific menu
     if (isDirectSelectionActive && directSelectionPoints.length > 0) {
       const pointCount = directSelectionPoints.length;
@@ -2809,13 +2818,8 @@ export function Canvas({
           viewportHeight={viewportSize.height}
           cameraVersion={cameraVersion}
           canvasRef={canvasRef}
-          onGuideDrag={(axis, worldPosition) => setGuideDragPreview({ axis, worldPosition })}
-          onGuideDragEnd={(axis, worldPosition) => {
-            setGuideDragPreview(null);
-            if (!isNaN(worldPosition)) {
-              addGuide(axis, worldPosition);
-            }
-          }}
+          onGuideDrag={handleGuideDrag}
+          onGuideDragEnd={handleGuideDragEnd}
         />
       )}
       {editingTextNodeId &&

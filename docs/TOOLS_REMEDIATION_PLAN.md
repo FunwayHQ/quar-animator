@@ -286,7 +286,7 @@ _Every drag gets one owner from press to release: it ends cleanly however the po
 
 ## <a id="t4"></a>T4 — Drag performance
 
-- [ ] **T4.1 — Panels wait for the drag to end** [C5] · M · risk medium
+- [x] **T4.1 — Panels wait for the drag to end** [C5] · M · risk medium
   - **Approach:**
     - While `gestureActive`, the Layers panel, Timeline, Properties and menu bar don't follow the scene, as with `isPosingScene()` during playback. They refresh once at the end; Properties' Transform numbers may follow live through a narrow subscription.
     - Overlays and Layers rows are `React.memo`.
@@ -663,3 +663,33 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - the Vertex section shows for a picked point and goes with it.
 - Guide: no change (what you see is the same).
 - T3 done: suggest a deploy.
+- 2026-12-02: T4.1. A drag redraws what it moves, not the panels (C5).
+  - `stores/sceneFollow.followScene(sceneGraph, update, {events, concerns})` is how a panel follows the scene. It skips showing the animation (`isPosingScene`, as before). While a press is held on the canvas (`gestureActive`), it notes the edits and runs `update` once when the press ends, an abort included (one store watch for every follower).
+  - The Layers panel, Timeline's layer rows and the toolbar's Play button follow through it. Timeline and the Play button walked the scene for each move before.
+  - Properties still follows each move, so X and Y count live. It's one 4,800-line component, so a narrow Transform subscription waits for a split (not in this plan).
+- Layers rows are `React.memo`. Nodes are changed in place, so a row can't tell an edit by its node's identity:
+  - core's `SceneGraph.getRevision(id)` changes with each event naming the node, or a parent whose children it joined or left;
+  - `nodeRemoved` now carries `parentId`;
+  - a graph replace starts every node on a new revision.
+  - A row gets its revision as a prop. A child row (`LayerRowById`) follows its own layer through `useSyncExternalStore` and `followScene`, filtered to its id, so renaming a layer inside a group redraws that row alone.
+  - Whether a row is a mask is its parent's to say (an `isMaskSource` prop), as rows no longer read their parent.
+- Canvas (`components/canvas/listedNodes.ts`):
+  - The bone, IK-target and artboard lists find their ids only when the structure changes (added, removed, moved in the tree or replaced: `structureVersion`).
+  - `useListedNodes` returns the same array while each listed node's revision and world transform are the same. A parent moving a bone changes its world transform, so the overlay follows.
+  - `ArtboardOverlay` and `BoneOverlay` are memoised on those lists. `CanvasRuler` and `GuideOverlay` are memoised too, the rulers' guide callbacks made stable.
+  - The canvas menu's items are built only while the menu is open: they walked the scene for each move.
+  - Overlays that read the scene, or a tool's state, while drawing (Selection, Direct Selection, gradient handles, sequence badges, weight paint, Point Magnet) are left as they are: they follow the drag, or need their own version to be memoised.
+- Tests:
+  - `Canvas.dragRenders.test.tsx`: 50 squares and an artboard with the Layers panel beside the canvas. All three fail on the old code:
+    - Layers drawn 0 times over 10 moves and once at the release (10 before);
+    - no `traverse`, `traverseVisible` or `getRootNodes` call for a move (27 calls over 9 moves before);
+    - the artboard overlay not drawn while a square moves (12 times before), but drawn when the artboard moves.
+  - `sceneFollow.test.ts` (posing, once at the drag's end, unsubscribe drops it, `concerns`), `listedNodes.test.ts` (same list for others' moves, new for a parent's move or the node's change), and `SceneGraph.test.ts`'s `getRevision` cases.
+  - `canvasHarness` takes `beside` (more of the editor on the same scene).
+- Browser:
+  - a rectangle dragged into an artboard lists inside it at the release;
+  - renaming that child shows at once, and two undos bring it back out;
+  - moving an artboard carries its bones along mid-drag;
+  - the rigging tutorial plays.
+  - Playback A/B on the 118-layer savanna scene (production builds: live T3 vs this): 60 fps both. Dragging a layer there held about 60 fps on both too (the scene isn't heavy enough to drop frames here), so the gain shows in the counts above.
+- Guide: no change (the panels show the same; the Layers panel catches up as the drag ends).

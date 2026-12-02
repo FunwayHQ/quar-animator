@@ -328,6 +328,50 @@ describe('SceneGraph', () => {
     });
   });
 
+  describe('getRevision (T4.1)', () => {
+    // Nodes are changed in place, so their identity never says they changed:
+    // a revision does, for a panel row or an overlay drawn only on change
+    it('changes with a layer, and with the list of its children', () => {
+      const group = createGroupNode('g', 'Group');
+      const a = createGroupNode('a', 'A');
+      const b = createGroupNode('b', 'B');
+      sceneGraph.addNode(group);
+      sceneGraph.addNode(b);
+      const seen = () => ({
+        g: sceneGraph.getRevision('g'),
+        a: sceneGraph.getRevision('a'),
+        b: sceneGraph.getRevision('b'),
+      });
+
+      let before = seen();
+      sceneGraph.addNode(a, 'g');
+      expect(sceneGraph.getRevision('g')).not.toBe(before.g);
+      expect(sceneGraph.getRevision('b')).toBe(before.b);
+
+      before = seen();
+      sceneGraph.updateNode('a', { name: 'Renamed' });
+      expect(seen()).toEqual({ ...before, a: sceneGraph.getRevision('a') });
+      expect(sceneGraph.getRevision('a')).not.toBe(before.a);
+
+      before = seen();
+      sceneGraph.moveNode('b', 'g');
+      expect(sceneGraph.getRevision('b')).not.toBe(before.b);
+      expect(sceneGraph.getRevision('g')).not.toBe(before.g);
+
+      before = seen();
+      sceneGraph.removeNode('b');
+      expect(sceneGraph.getRevision('g')).not.toBe(before.g);
+      expect(sceneGraph.getRevision('a')).toBe(before.a);
+    });
+
+    it('starts every layer on a new one when the graph is replaced', () => {
+      sceneGraph.addNode(createGroupNode('a', 'A'));
+      const before = sceneGraph.getRevision('a');
+      sceneGraph.fromJSON(sceneGraph.toJSON());
+      expect(sceneGraph.getRevision('a')).not.toBe(before);
+    });
+  });
+
   describe('updateNode', () => {
     it('updates node properties', () => {
       const node = createGroupNode('node-1', 'Node 1');

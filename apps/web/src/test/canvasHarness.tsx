@@ -21,6 +21,7 @@
  */
 
 import { onTestFinished, vi } from 'vitest';
+import type { ReactNode } from 'react';
 import { Camera } from '@quar/core';
 import type { SceneGraph } from '@quar/core';
 import type { ToolType, Vector2 } from '@quar/types';
@@ -46,6 +47,8 @@ export interface CanvasHarnessOptions {
   center?: Vector2;
   /** The tool to start with. */
   tool?: ToolType;
+  /** More of the editor, drawn beside the canvas on the same scene (a panel). */
+  beside?: ReactNode;
 }
 
 export interface Modifiers {
@@ -163,6 +166,7 @@ export function renderCanvasHarness(options: CanvasHarnessOptions = {}): CanvasH
       <SceneGraphProvider>
         <GrabScene />
         <Canvas />
+        {options.beside}
       </SceneGraphProvider>
     );
   } finally {

@@ -86,6 +86,11 @@ export class SceneGraph {
   private rootNodeIds: string[] = [];
   private worldTransformCache: Map<string, Matrix3> = new Map();
   private listeners: Map<SceneGraphEventType, Set<EventCallback>> = new Map();
+  // Each node's revision (T4.1): the count of the last change to it, or to its
+  // list of children; `baseRevision` for those unchanged since the graph was filled
+  private readonly revisions = new Map<string, number>();
+  private revisionCount = 0;
+  private baseRevision = 0;
 
   // --------------------------------------------------------------------------
   // Node CRUD Operations
@@ -149,7 +154,7 @@ export class SceneGraph {
 
     this.nodes.delete(id);
     this.worldTransformCache.delete(id);
-    this.emit({ type: 'nodeRemoved', nodeId: id, node });
+    this.emit({ type: 'nodeRemoved', nodeId: id, parentId: node.parent ?? undefined, node });
   }
 
   moveNode(id: string, newParentId: string | null, index?: number): void {
@@ -637,7 +642,34 @@ export class SceneGraph {
     };
   }
 
+  /**
+   * A number that changes whenever a node, or its list of children, does
+   * (T4.1): nodes are changed in place, so their identity can't tell a row or
+   * an overlay drawn only on change that they need drawing. A node's place on
+   * the page can change without it (a parent moved): compare its world
+   * transform for that.
+   */
+  getRevision(id: string): number {
+    return this.revisions.get(id) ?? this.baseRevision;
+  }
+
+  /** The nodes an event changes get new revisions. */
+  private noteRevisions(event: SceneGraphEvent): void {
+    if (event.type === 'graphReplaced') {
+      this.revisions.clear();
+      this.baseRevision = ++this.revisionCount;
+      return;
+    }
+    if (event.type === 'selectionChanged') return;
+    // The node, and the parents whose children it joined or left
+    for (const id of [event.nodeId, event.parentId, event.previousParentId]) {
+      if (id) this.revisions.set(id, ++this.revisionCount);
+    }
+    if (event.type === 'nodeRemoved' && event.nodeId) this.revisions.delete(event.nodeId);
+  }
+
   private emit(event: SceneGraphEvent): void {
+    this.noteRevisions(event);
     const callbacks = this.listeners.get(event.type);
     if (callbacks) {
       for (const callback of callbacks) {

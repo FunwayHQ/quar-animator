@@ -6,7 +6,7 @@
  * Supports drag-to-create guide lines.
  */
 
-import { useMemo, useCallback, useRef, useEffect } from 'react';
+import { memo, useMemo, useCallback, useRef, useEffect } from 'react';
 import type { Camera } from '@quar/core';
 import styles from './CanvasRuler.module.css';
 
@@ -95,7 +95,8 @@ function generateTicks(camera: Camera, viewportSize: number, axis: 'x' | 'y'): T
 // Component
 // ============================================================================
 
-export function CanvasRuler({
+// Drawn again only when its props change: not for each move of a drag (T4.1)
+export const CanvasRuler = memo(function CanvasRuler({
   camera,
   viewportWidth,
   viewportHeight,
@@ -276,6 +277,6 @@ export function CanvasRuler({
       <div className={styles.corner} style={{ width: RULER_SIZE, height: RULER_SIZE }} />
     </>
   );
-}
+});
 
 export default CanvasRuler;
