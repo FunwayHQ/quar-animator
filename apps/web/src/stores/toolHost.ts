@@ -280,6 +280,8 @@ export function createToolHost(host: ToolHostOptions): ToolHost {
     reexpressPlacement: (nodeId: string, m: Matrix3) =>
       store().reexpressPlacement(scene(), nodeId, m),
     convertShapeToPath: (nodeId: string) => store().convertShapeToPath(scene(), nodeId),
+    setPivot: (nodeId: string, world: Vector2, placed: boolean) =>
+      store().setPivot(scene(), nodeId, world, placed),
     moveNodeKeepingPlacement: (id: string, parentId: string | null, index?: number) =>
       store().moveNodeKeepingPlacement(scene(), id, parentId, index),
 

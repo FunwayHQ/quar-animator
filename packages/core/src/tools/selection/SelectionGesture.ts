@@ -11,7 +11,7 @@
 import type { Vector2 } from '@quar/types';
 
 export interface SelectionGesture {
-  readonly kind: 'move' | 'resize' | 'rotate';
+  readonly kind: 'move' | 'resize' | 'rotate' | 'pivot';
   /** Whether an update has come: before it, a release changes nothing. */
   readonly changed: boolean;
   /** The pointer is at `world` (Shift and Alt as held): the layers follow. */

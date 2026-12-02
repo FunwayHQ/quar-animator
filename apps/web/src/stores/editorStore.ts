@@ -154,8 +154,10 @@ import {
   inTimelineScope,
   isOutlineShape,
   outlinePath,
+  pivotKind,
   SceneGraph as PageScene,
 } from '@quar/core';
+import { canMovePivot, movePivot } from './pivot';
 import type { OnionSkinSettings, BooleanOp, SceneGraph } from '@quar/core';
 import { applySkinSnapshots, DEFAULT_WIND_SETTINGS } from '@quar/rigging';
 import { toast } from '../components/common/Toast';
@@ -1616,6 +1618,18 @@ export interface EditorStore
    * of the undo step the tool just began, the selection kept (T6.20).
    */
   convertShapeToPath: (sceneGraph: SceneGraphLike, nodeId: string) => string | null;
+  /**
+   * Move a layer's pivot to `world` (on the page), the layer staying where it
+   * is on screen (T7.4, stores/pivot.ts): `placed` by hand, or (false) back
+   * to its middle. An ellipse, polygon or star becomes a path. Its own undo
+   * step, or part of the edit begun. False when its pivot can't move.
+   */
+  setPivot: (
+    sceneGraph: SceneGraphLike,
+    nodeId: string,
+    world: Vector2,
+    placed: boolean
+  ) => boolean;
   /**
    * Rectangles, ellipses and polygons to paths, in place (same layer, its
    * size animation as outline keyframes); returns the ids converted. Undoable.
@@ -4414,6 +4428,50 @@ function createBooleanActions(
       return converted[0] ?? null;
     },
 
+    setPivot: (sceneGraph: SceneGraphLike, nodeId: string, world: Vector2, placed: boolean) => {
+      const node = sceneGraph.getNode(nodeId);
+      if (!node) return false;
+      if (!canMovePivot(sceneGraph, get().timeline, node)) {
+        if (pivotKind(node, sceneGraph)) toast.info('Its anchor is animated: its pivot stays');
+        return false;
+      }
+      // Already there: nothing to do, no step
+      const m = sceneGraph.getWorldTransform(nodeId);
+      const there = Math.hypot(m.tx - world.x, m.ty - world.y) < 1e-6;
+      if (there && !!node.pivotPlaced === placed) return false;
+      get().pushUndoStep(sceneGraph);
+      // A shape drawn from its size moves its drawing as a path's points
+      if (
+        pivotKind(node, sceneGraph) === 'outline' &&
+        !get().convertShapeToPath(sceneGraph, nodeId)
+      ) {
+        return false;
+      }
+      const state = get();
+      const moved = movePivot(
+        sceneGraph,
+        state.timeline,
+        state.animationSequence.restPoses,
+        nodeId,
+        world,
+        placed
+      );
+      if (!moved) return false;
+      if (moved.restPoses !== state.animationSequence.restPoses) {
+        // Recompiled, so the sequence's own keyframes follow its rest poses
+        set(
+          applySequence(
+            sceneGraph,
+            { ...state, timeline: moved.timeline },
+            { ...state.animationSequence, restPoses: moved.restPoses }
+          )
+        );
+      } else {
+        set({ timeline: moved.timeline, isDirty: true });
+      }
+      return true;
+    },
+
     convertShapesToPaths: (sceneGraph: SceneGraphLike, nodeIds: string[]): string[] => {
       const shapes = nodeIds
         .map((id) => sceneGraph.getNode(id))
@@ -4455,6 +4513,8 @@ function createBooleanActions(
           fills: structuredClone(node.fills ?? []),
           strokes: structuredClone(node.strokes ?? []),
           ...(node.exports ? { exports: structuredClone(node.exports) } : {}),
+          // Its pivot where it was placed (T7.4)
+          ...(node.pivotPlaced ? { pivotPlaced: true } : {}),
           // Still bound to its bones (the weights refit to the path's mesh)
           ...(node.skinData ? { skinData: structuredClone(node.skinData) } : {}),
         };

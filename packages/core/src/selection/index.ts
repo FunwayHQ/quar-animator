@@ -8,3 +8,4 @@ export * from './SelectionManager';
 export * from './TransformHandles';
 export * from './artworkBounds';
 export * from './selectionFrame';
+export * from './pivot';

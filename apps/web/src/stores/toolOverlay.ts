@@ -19,6 +19,8 @@ export interface ToolOverlayState {
   marquee: Rect | null;
   /** Alignment and spacing guides while a selection moves. */
   smartGuides: SmartGuide[];
+  /** Where a layer's pivot being dragged is, on the page (T7.4). */
+  pivotDrag: Readonly<Vector2> | null;
   /** The Pen is drawing a path: its points, its line to the pointer, what a press would take. */
   penDrawing: boolean;
   penPath: PathPoint[];
@@ -44,6 +46,7 @@ const EMPTY: ToolOverlayState = {
   cursor: 'default',
   marquee: null,
   smartGuides: [],
+  pivotDrag: null,
   penDrawing: false,
   penPath: [],
   penRubberBand: null,

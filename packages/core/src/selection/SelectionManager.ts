@@ -17,6 +17,7 @@ import { rect, mat3 } from '../math';
 import { getSymbolBounds } from '../symbols/symbolResolver';
 import { getNodeLocalBounds, transformBoundsToWorld } from './localBounds';
 import { getSelectionFrame, groupContentBox, type SelectionFrame } from './selectionFrame';
+import { frameMiddle } from './pivot';
 
 // ============================================================================
 // SelectionManager Class
@@ -247,9 +248,10 @@ export class SelectionManager {
   /**
    * The point the rotate handle turns the selection about, in world space.
    * One layer turns about its own pivot, its origin, when that lies inside it
-   * (a drawn shape's center, a rigged part's joint). A layer whose origin is
-   * outside it (a Pen path or brush stroke whose origin is the page corner, a
-   * Ctrl+G group) turns about its center, and so do several layers together.
+   * (a drawn shape's center, a rigged part's joint) or was placed there by
+   * hand (`pivotPlaced`, T7.4). A layer whose origin is outside it (a Pen
+   * path or brush stroke whose origin is the page corner, a Ctrl+G group)
+   * turns about its center, and so do several layers together.
    * `frame` is the selection's frame (getSelectionFrame).
    */
   getRotationPivot(ids: Iterable<string>, sceneGraph: SceneGraph, frame: SelectionFrame): Vector2 {
@@ -265,12 +267,13 @@ export class SelectionManager {
         y: turnCenter.y + dx * Math.sin(rad) + dy * Math.cos(rad),
       };
     };
-    const middle = turn({ x: r.x + r.width / 2, y: r.y + r.height / 2 }, frame.rotation);
+    const middle = frameMiddle(frame);
     const list = [...ids];
     if (list.length !== 1) return middle;
 
     const m = sceneGraph.getWorldTransform(list[0]!);
     const origin = { x: m.tx, y: m.ty };
+    if (sceneGraph.getNode(list[0]!)?.pivotPlaced) return origin;
     const inFrame = turn(origin, -frame.rotation);
     // A joint on the outline counts as inside
     const slack = 1e-6 * Math.max(1, r.width, r.height);

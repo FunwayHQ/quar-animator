@@ -73,8 +73,9 @@ A selection has eight square handles around it:
    opposite side and the layer flips, mirrored, on the other side of it;
    drag back over to unflip it.
 3. **Rotate:** point just outside a corner, until the pointer becomes a curved
-   arrow, and drag around. A layer turns about its pivot: its middle, or the
-   joint a rigged part hangs from. Several layers turn together, about their
+   arrow, and drag around. A layer turns about its pivot: its middle, the
+   joint a rigged part hangs from, or wherever you've moved it to (see
+   [Move the pivot](#pivot)). Several layers turn together, about their
    middle. A small ring marks the pivot.
 
 The box sits on what you see. A turned layer or group gets a box turned with
@@ -92,11 +93,41 @@ While you drag a handle:
   shrinks the other way, evenly about its middle, so the side you hold stays
   centred where it was.
 - Hold [[Alt]] to resize around the middle, so the opposite side moves too.
+  If you've moved the layer's pivot, it resizes around the pivot instead.
 
 [[Shift]] and [[Alt]] act as soon as you press or let go of them, while you
 move layers too, without moving the mouse.
 
 Press [[Esc]] before you let go to put things back as they were.
+
+## Move the pivot {#pivot}
+
+The pivot is the point a layer turns about, the ring in the middle of a
+selected layer. Move it to make a door swing on its hinge, a clock hand
+turn about its end, or a planet circle a sun.
+
+1. Select one layer.
+2. Drag the ring to where the layer should turn. It snaps to the corners,
+   the middles of the sides and the middle of the layer's box. You can drag
+   it outside the layer, too.
+
+The layer itself doesn't move. From then on, the rotate handle turns it
+about the new pivot, and so does any rotation animation. [[Alt]] with a
+handle resizes it about the pivot, and so does any scale animation. The
+layer's position keyframes are kept, so it plays where it did. To put the
+pivot back in the middle, double-click the ring. One [[Mod+Z]] undoes a
+move of the pivot.
+
+A few things to know:
+
+- Press a little off the middle to drag the layer itself. A layer that is
+  small on screen moves from anywhere, so zoom in to reach its pivot.
+- An ellipse, polygon or star becomes a path when you move its pivot, as it
+  does when you edit its points.
+- Text, symbols, artboards, bones and layers bound to bones keep their
+  pivot. So does a group that holds bones. To turn text about another point,
+  put it in a group and move the group's pivot.
+- A rectangle or picture whose anchor is animated keeps its pivot, too.
 
 ## Type exact values {#fields}
 

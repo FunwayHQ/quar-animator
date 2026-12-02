@@ -207,6 +207,12 @@ export interface BaseNode {
   blendMode: BlendMode;
   effects?: Effect[];
   exports?: ExportSetting[];
+  /**
+   * Its pivot was placed by hand (T7.4): the rotate handle and an Alt-drag
+   * of a handle go about its origin wherever that lies. Without it, a layer
+   * whose origin is outside it turns about its middle.
+   */
+  pivotPlaced?: boolean;
 }
 
 export type BlendMode =

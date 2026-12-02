@@ -13,6 +13,8 @@ import { DirectSelectionOverlay, type DirectSelectionOverlayProps } from './Dire
 import { PenToolOverlay } from './PenToolOverlay';
 import { SmartGuidesOverlay } from './SmartGuidesOverlay';
 import { rectOnScreen } from './useSelectionOverlay';
+import { PIVOT_RADIUS } from './SelectionOverlay';
+import selectionStyles from './SelectionOverlay.module.css';
 
 /** The marquee being dragged, while it has an area. */
 export function ToolMarquee({
@@ -41,6 +43,32 @@ export function ToolMarquee({
         strokeWidth="1"
         strokeDasharray="4 4"
       />
+    </svg>
+  );
+}
+
+/**
+ * A layer's pivot being dragged (T7.4), where it is now: the selection
+ * overlay leaves its own ring out meanwhile, and only this redraws as it moves.
+ */
+export function ToolPivotDrag({
+  overlay,
+  camera,
+  className,
+}: {
+  overlay: ToolOverlay;
+  camera: Camera | null;
+  className?: string;
+}) {
+  const at = useToolOverlay(overlay, (state) => state.pivotDrag);
+  if (!at || !camera) return null;
+  const { x, y } = camera.worldToScreen(at);
+  return (
+    <svg className={className} data-testid="pivot-drag">
+      <g className={selectionStyles.pivot}>
+        <circle cx={x} cy={y} r={PIVOT_RADIUS} />
+        <circle className={selectionStyles.pivotDot} cx={x} cy={y} r={1.25} />
+      </g>
     </svg>
   );
 }

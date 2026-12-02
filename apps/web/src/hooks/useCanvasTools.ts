@@ -253,15 +253,18 @@ export function useCanvasTools(options: UseCanvasToolsOptions): UseCanvasToolsRe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camera]);
 
-  // The marquee being dragged, if the tool drags one
+  // The marquee being dragged, if the tool drags one, and a pivot (T7.4)
   const syncMarqueeState = useCallback(() => {
     const tool = toolManagerRef.current?.getActiveTool();
     let marquee: Rect | null = null;
-    if (tool?.type === 'selection') marquee = (tool as SelectionTool).getMarqueeRect();
-    else if (tool?.type === 'direct-selection') {
+    let pivotDrag: Readonly<Vector2> | null = null;
+    if (tool?.type === 'selection') {
+      marquee = (tool as SelectionTool).getMarqueeRect();
+      pivotDrag = (tool as SelectionTool).getPivotDrag();
+    } else if (tool?.type === 'direct-selection') {
       marquee = (tool as DirectSelectionTool).getMarqueeRect();
     }
-    overlay.set({ marquee });
+    overlay.set({ marquee, pivotDrag });
   }, [overlay]);
 
   // The Pen's path, its line to the pointer, and what a press would take hold of

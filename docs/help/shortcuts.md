@@ -56,6 +56,8 @@ instead, and [[Enter]] on a button presses the button.
 | [[Esc]]                                                                   | any shape, a brush or eraser stroke, a drag | gives up on what you're drawing, or puts it back      |
 | [[Shift]] (hold)                                                          | Selection, moving layers                    | moves them only across, or only up and down           |
 | [[Alt]] (hold), starting to drag                                          | Selection, moving layers                    | moves a copy and leaves the layers where they were    |
+| [[Alt]] (hold), dragging a handle                                         | Selection, a layer whose pivot you've moved | resizes it about its pivot                            |
+| double-click the pivot                                                    | Selection, a pivot you've moved             | puts it back in the middle                            |
 | [[Shift]] (hold)                                                          | Pen                                         | keeps the line to steps of 45°                        |
 | [[Enter]] or [[Esc]]                                                      | Pen                                         | finishes the path, open, and keeps it                 |
 | double-click                                                              | Pen                                         | places the last point and finishes the path           |
@@ -136,7 +138,9 @@ More in [Path commands](paths.md#path-commands),
 [Combine shapes](paths.md#boolean).
 
 With the Selection tool, double-click a path or a shape to edit its points (it
-switches to Direct Selection), or double-click text to edit it.
+switches to Direct Selection), or double-click text to edit it. Drag the ring
+in a selected layer's middle to move its pivot (see
+[Move the pivot](selecting-and-arranging.md#pivot)).
 
 **Editing points with [Direct Selection](paths.md#direct-selection):**
 

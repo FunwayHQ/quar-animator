@@ -103,6 +103,13 @@ export interface ToolContext {
   /** The Eraser cut these layers: their keyframes are the app's to follow. */
   onErase?: (cuts: ErasedLayer[]) => void;
   /**
+   * Move a layer's pivot to `world`, keeping the layer where it is on screen
+   * (T7.4; see selection/pivot.ts): `placed` by hand, or (false) back to its
+   * middle. The tool has begun the undo step. False when the app won't (its
+   * anchor is animated, say).
+   */
+  setPivot?: (nodeId: string, world: Vector2, placed: boolean) => boolean;
+  /**
    * A layer stayed where it is on screen while its parent's space moved under
    * it (an artboard resized by a side): its place in that space changes by
    * `m`. The app re-expresses its transform, keyframes, rest pose and binding.

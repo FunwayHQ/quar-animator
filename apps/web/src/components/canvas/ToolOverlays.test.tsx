@@ -10,7 +10,13 @@ import { Camera, SceneGraph } from '@quar/core';
 import type { PathNode, PathPoint } from '@quar/types';
 import { useEditorStore } from '../../stores/editorStore';
 import { createToolOverlay, type ToolOverlay } from '../../stores/toolOverlay';
-import { ToolMarquee, ToolPenPath, ToolPoints, ToolSmartGuides } from './ToolOverlays';
+import {
+  ToolMarquee,
+  ToolPenPath,
+  ToolPivotDrag,
+  ToolPoints,
+  ToolSmartGuides,
+} from './ToolOverlays';
 
 const shown = vi.hoisted(() => ({ points: [] as unknown[], guides: [] as unknown[] }));
 
@@ -68,6 +74,22 @@ describe('ToolMarquee', () => {
     overlay.set({ marquee: { x: 0, y: 0, width: 50, height: 30 } });
     const view = render(<ToolMarquee overlay={overlay} camera={null} />);
     expect(view.queryByTestId('marquee')).toBeNull();
+  });
+});
+
+describe('ToolPivotDrag', () => {
+  it('draws a dragged pivot where it is now, on screen, and nothing otherwise (T7.4)', () => {
+    const view = render(<ToolPivotDrag overlay={overlay} camera={camera} className="p" />);
+    expect(view.queryByTestId('pivot-drag')).toBeNull();
+
+    set({ pivotDrag: { x: 40, y: 25 } });
+    const ring = view.getByTestId('pivot-drag').querySelector('circle');
+    const at = camera.worldToScreen({ x: 40, y: 25 });
+    expect(Number(ring?.getAttribute('cx'))).toBeCloseTo(at.x);
+    expect(Number(ring?.getAttribute('cy'))).toBeCloseTo(at.y);
+
+    set({ pivotDrag: null });
+    expect(view.queryByTestId('pivot-drag')).toBeNull();
   });
 });
 

@@ -402,7 +402,7 @@ _Each is small on the T2/T3 structure. Items marked with a Q follow the owner's 
   - On T2.3's Pointer Events: `touch-action: none`, two-finger pan and pinch, Pencil drawing with pressure and coalesced events. Opening the editor to tablets (today the DesktopOnlyGate stops touch-only screens under 1024 px) is the owner's call when this lands.
 - [x] **T7.3 — The Eraser keeps curves and cuts lines** [D19] · L
   - Cuts open paths and stroke-only shapes as lines (cut the stroke, not its outline); results keep the original curve segments where they aren't cut, instead of becoming polylines.
-- [ ] **T7.4 — Pivot editing on the canvas** [S23] · L
+- [x] **T7.4 — Pivot editing on the canvas** [S23] · L
   - A draggable transform point (Animate's) that rotation and scale use, kept per layer.
 
 ---
@@ -1200,3 +1200,27 @@ _Update as items land: commit hashes, deviations, follow-ups found on the way._
   - Guide: brush-and-eraser.md, on what it cuts (open paths too), kept curves, and lines.
   - Browser, a fresh project: an Ellipse erased down its middle became Ellipse and Ellipse 2. In Direct Selection, one half had 3 points: the cut ends and the left anchor, joined by arcs. An open Pen line erased across became Path and Path 2 with a gap. No app errors.
   - Left as follow-ups: the guide's `brush-erased.png` shows the older cut (the same look, slightly coarser) until the next shots run; bound (skinned) shapes are still cut by their rest outline.
+- 2026-12-02: T7.4. Pivot editing on the canvas (S23):
+  - The model, in core's `selection/pivot.ts` (new):
+    - `pivotKind` says how a layer's drawing shifts when its pivot moves: a group's children, a rectangle's, picture's or video's anchor, a path's points, or (an ellipse, polygon or star) as a path's after converting. Text, symbol instances, artboards, bones, IK targets, Vitruvian controllers, bound layers, groups holding a rig and locked layers keep theirs.
+    - `pivotSnapPoints` gives the frame's corners, side middles and middle, turned with it. `frameMiddle` gives the frame's middle. A single layer's `bounds.center` is the point its frame turns about (its origin), not its middle; `getRotationPivot` and the reset now use `frameMiddle`.
+    - `BaseNode.pivotPlaced`, new: the pivot was placed by hand. `getRotationPivot` then turns about the origin wherever it lies, inside the layer or not; without the flag, an origin outside the layer still means its middle.
+  - The Selection tool:
+    - With one layer selected, a press within 6 px of its ring starts a `PivotGesture`, checked before the handles. The ring follows the pointer and snaps within 8 px. At the release, `ToolContext.setPivot(id, at, true)` is called, and one the app refuses takes back its begun step.
+    - A double-click on a pivot placed by hand calls `setPivot(id, middle, false)`. On one never placed, a double-click is the layer's own (enter a group, edit points).
+    - Hovering the ring shows the move cursor and no hover outline. A layer under 24 px on screen either way is moved from anywhere.
+    - An Alt-resize goes about a placed pivot: `resizedBox` takes a point (`scaledAbout`, where each moving edge's distance from the point scales; Shift keeps the leading factor both ways).
+  - The app, in `stores/pivot.ts` (new):
+    - `movePivot` moves the origin to the point: position := parent⁻¹·world, and the node's position keyframes and rest pose shift by as much.
+    - Then the drawing shifts back by d = world⁻¹·point. For a group, its children, their position keyframes and their rest poses. For a rectangle, picture or video, its anchor += d/size. For a path, its points and subpaths, its `points.N`/`subpaths.C.N` position keyframes, its Shape (`points`) keyframes, and a brush stroke's spine and erased polygons; handles are the points' own, so they don't shift.
+    - `canMovePivot` refuses an animated anchor.
+    - The store's `setPivot` converts an ellipse, polygon or star to a path first (`convertShapeToPath`), takes one undo step (`pushUndoStep`, joining the tool's), recompiles the Animation Sequence when rest poses moved, and takes no step when nothing would change. Converting a shape to a path keeps `pivotPlaced`.
+    - The canvas: `toolOverlay.pivotDrag` and `ToolPivotDrag` draw the dragged ring. The selection overlay leaves its own ring out meanwhile, so a drag redraws only the ring, not the canvas.
+  - Tests:
+    - `tools/SelectionTool.pivot.test.ts` (18): drag, nothing before the release and one step; snapping; a press elsewhere moves the layer; small layers move; a click takes no step; Escape; a refusal reverts; several layers have no pivot; text keeps its; the hover cursor; double-click reset, and a group entered when never placed; a turn about a placed pivot outside the layer; Alt-resize about it; `resizedBox` about a point; snap points turned.
+    - `stores/pivot.test.ts` (10): a turned rectangle stays put and then turns about the corner; position keyframes keep every frame; a turned group's children keep their world transforms and keyframes and rest poses; path points with point and Shape keyframes (handles kept); a brush stroke's spine and erased parts; back to the middle; refusals; the store's ellipse becomes a path in one undoable step; no step for nothing; keyframes through the store and undo.
+    - `Canvas.pivot.test.tsx` (1): a real drag; the ring follows without the canvas redrawn; the corner snap; one step; undo. `ToolOverlays.test.tsx` (+1).
+    - The T6.24 edge-scroll tests pressed a selected rectangle on its exact middle to move it; they now press 20 off it, as that's where its pivot is.
+  - Guide: selecting-and-arranging.md has a new Move the pivot section, and its rotate and Alt notes point there. Shortcuts (dialog and shortcuts.md): Alt while resizing about a moved pivot, and a double-click on a moved pivot.
+  - Browser, a fresh project: in a drawn rectangle, the ring dragged to the bottom-left corner snapped there (move cursor, the static ring hidden while dragging). The rotate handle turned it −90° about that corner, which stayed put. A double-click on the ring put it back in the middle without moving the layer. Three Cmd+Z steps undid the reset, the turn and the pivot move, in that order.
+  - Left as follow-ups: text can't move its pivot (its anchor is tied to its layout box), so the guide says to group it; the server's `set_pivot` still takes only groups, rectangles and pictures, while the editor also does paths and shapes.

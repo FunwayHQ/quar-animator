@@ -33,7 +33,7 @@ export interface SelectionOverlayProps {
 // ============================================================================
 
 const DEFAULT_HANDLE_SIZE = 8;
-const PIVOT_RADIUS = 4.5;
+export const PIVOT_RADIUS = 4.5;
 
 // ============================================================================
 // Component

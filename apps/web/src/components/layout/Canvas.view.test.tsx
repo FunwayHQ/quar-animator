@@ -120,7 +120,8 @@ describe('a drag near the edge scrolls the view (T6.24)', () => {
 
   it('moving a layer to the right edge scrolls right, the layer kept under the pointer', () => {
     const h = withRectangle();
-    h.press({ x: 0, y: 0 });
+    // Off its middle, where its pivot is (T7.4): a press there drags the pivot
+    h.press({ x: 20, y: 0 });
     h.move(at(h, 600, 300));
     h.move(at(h, 795, 300));
     runFrames(4);
@@ -130,7 +131,7 @@ describe('a drag near the edge scrolls the view (T6.24)', () => {
     expect(h.camera.position.y).toBeCloseTo(0);
     const under = at(h, 795, 300);
     const moved = h.sceneGraph.getNode('r')!.transform.position;
-    expect(moved.x).toBeCloseTo(under.x, 0);
+    expect(moved.x).toBeCloseTo(under.x - 20, 0);
     expect(moved.y).toBeCloseTo(0, 0);
 
     // Released: no more scrolling
@@ -142,7 +143,7 @@ describe('a drag near the edge scrolls the view (T6.24)', () => {
 
   it('past the edge, it scrolls faster', () => {
     const h = withRectangle();
-    h.press({ x: 0, y: 0 });
+    h.press({ x: 20, y: 0 });
     h.move(at(h, 790, 300));
     runFrames(3);
     const near = h.camera.position.x;
@@ -154,7 +155,7 @@ describe('a drag near the edge scrolls the view (T6.24)', () => {
 
   it('stops when the drag is given up with Escape, the button still down', () => {
     const h = withRectangle();
-    h.press({ x: 0, y: 0 });
+    h.press({ x: 20, y: 0 });
     h.move(at(h, 795, 300));
     runFrames(2);
     h.key('Escape');

@@ -67,9 +67,13 @@ export class ResizeGesture implements SelectionGesture {
   private readonly layers = new Map<string, ResizedLayer>();
   private readonly artboards = new Map<string, ResizedArtboard>();
 
+  /** Where Alt resizes about, in the box's unturned frame: a placed pivot (T7.4), else its middle. */
+  private readonly about: Vector2 | null;
+
   /**
    * `bounds` is the box shown at the press and `rotation` its turn in degrees
-   * (a single turned layer's; else 0), `from` the press in the world.
+   * (a single turned layer's; else 0), `from` the press in the world, and
+   * `pivot` a point Alt resizes about instead of the middle (in the world).
    */
   constructor(
     private readonly context: ToolContext,
@@ -79,8 +83,16 @@ export class ResizeGesture implements SelectionGesture {
     private readonly rotation: number,
     private readonly from: Vector2,
     private readonly snap: ResizeSnap | null = null,
-    private readonly showGuides: (guides: SmartGuide[]) => void = () => {}
+    private readonly showGuides: (guides: SmartGuide[]) => void = () => {},
+    pivot: Vector2 | null = null
   ) {
+    const rad = (rotation * Math.PI) / 180;
+    const c = bounds.center;
+    this.about = pivot
+      ? rad
+        ? vec2.add(c, vec2.rotate(vec2.subtract(pivot, c), -rad))
+        : { ...pivot }
+      : null;
     const sg = context.sceneGraph;
     for (const id of ids) {
       const node = sg.getNode(id);
@@ -170,8 +182,9 @@ export class ResizeGesture implements SelectionGesture {
    * shown only while the edge is still on them (Shift's proportions or the
    * smallest size can take it off).
    */
-  private snappedBox(delta: Vector2, constrained: boolean, fromCenter: boolean): ResizedBox {
+  private snappedBox(delta: Vector2, constrained: boolean, alt: boolean): ResizedBox {
     const initial = this.bounds.rect;
+    const fromCenter = alt ? (this.about ?? true) : false;
     const box = resizedBox(initial, this.handle, delta, constrained, fromCenter);
     if (!this.snap || this.rotation !== 0) return box;
     const edges = movingEdges(box, this.handle);
@@ -266,15 +279,16 @@ export interface ResizedBox extends Rect {
 /**
  * The box `initial` resized by dragging `handle` by `delta` (in the box's
  * frame): kept in proportion when `constrained`, about its middle when
- * `fromCenter`, never under 1 unit. Dragged past the side across from it, a
- * handle turns the box inside out (S22): it's returned upright, flipped.
+ * `fromCenter` (or about that point, a pivot, T7.4), never under 1 unit.
+ * Dragged past the side across from it, a handle turns the box inside out
+ * (S22): it's returned upright, flipped.
  */
 export function resizedBox(
   initial: Rect,
   handle: HandlePosition,
   delta: Vector2,
   constrained: boolean,
-  fromCenter = false
+  fromCenter: boolean | Vector2 = false
 ): ResizedBox {
   // Its edges, the moving ones dragged: the size is signed, below zero once
   // a handle has crossed the other side
@@ -319,10 +333,20 @@ export function resizedBox(
     }
   }
 
-  // Alt: about the middle (the change doubled, both ways)
-  const centerX = initial.x + initial.width / 2;
-  const centerY = initial.y + initial.height / 2;
-  if (fromCenter) {
+  // Alt: about the middle (the change doubled, both ways), or about a pivot
+  let centerX = initial.x + initial.width / 2;
+  let centerY = initial.y + initial.height / 2;
+  if (typeof fromCenter === 'object') {
+    ({ x, y, width, height } = scaledAbout(
+      initial,
+      handle,
+      { x, y, width, height },
+      fromCenter,
+      constrained
+    ));
+    centerX = fromCenter.x;
+    centerY = fromCenter.y;
+  } else if (fromCenter) {
     width = initial.width + (width - initial.width) * 2;
     height = initial.height + (height - initial.height) * 2;
     x = centerX - width / 2;
@@ -359,6 +383,51 @@ export function resizedBox(
     flipX: across.flipped,
     flipY: up.flipped,
   };
+}
+
+/**
+ * The box scaled about a point (a pivot, T7.4) so the handle's edge goes
+ * where `dragged` has it: each moving edge's distance from the point grows
+ * or shrinks by the same factor as the side across from it; an axis the
+ * handle doesn't move stays, unless `constrained` keeps the proportions,
+ * when both go by the leading factor. A pivot on the moving edge scales
+ * nothing that way.
+ */
+function scaledAbout(
+  initial: Rect,
+  handle: HandlePosition,
+  dragged: Rect,
+  about: Vector2,
+  constrained: boolean
+): Rect {
+  const factor = (
+    start0: number,
+    size0: number,
+    start: number,
+    size: number,
+    a: number,
+    low: boolean
+  ) => {
+    const reach = (low ? start0 : start0 + size0) - a;
+    if (Math.abs(reach) < 1e-9) return 1;
+    return ((low ? start : start + size) - a) / reach;
+  };
+  const movesX = handle.includes('left') || handle.includes('right');
+  const movesY = handle.includes('top') || handle.includes('bottom');
+  let fx = movesX
+    ? factor(initial.x, initial.width, dragged.x, dragged.width, about.x, handle.includes('left'))
+    : 1;
+  let fy = movesY
+    ? factor(initial.y, initial.height, dragged.y, dragged.height, about.y, handle.includes('top'))
+    : 1;
+  if (constrained) {
+    const lead = !movesY ? fx : !movesX ? fy : Math.abs(fx - 1) >= Math.abs(fy - 1) ? fx : fy;
+    fx = lead;
+    fy = lead;
+  }
+  const x = about.x + (initial.x - about.x) * fx;
+  const y = about.y + (initial.y - about.y) * fy;
+  return { x, y, width: initial.width * fx, height: initial.height * fy };
 }
 
 /** Where the edges a handle moves are: left or right across, top or bottom up and down. */

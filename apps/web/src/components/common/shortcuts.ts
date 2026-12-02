@@ -115,6 +115,8 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       key('Esc', 'Give up on the shape, brush or eraser stroke, or the drag'),
       key('Shift', 'Hold, moving layers: only across, or only up and down'),
       key('Alt+Drag', 'Selection, on layers: move a copy, the layers left in place'),
+      key('Alt', 'Hold, resizing a layer whose pivot was moved: about the pivot'),
+      key('Double-click', 'Selection, on a moved pivot: back to the middle'),
       key('Shift', 'Hold, with the Pen: lines in steps of 45°'),
       either(['Enter', 'Esc'], 'Pen: finish the path, open, and keep it'),
       key('Double-click', 'Pen: place the last point and finish the path'),

@@ -32,6 +32,8 @@ import type { SelectionGesture } from './selection/SelectionGesture';
 import { MoveGesture, translateRect, worldDeltaToLocal } from './selection/MoveGesture';
 import { ResizeGesture, type ResizeSnap } from './selection/ResizeGesture';
 import { RotateGesture } from './selection/RotateGesture';
+import { PivotGesture } from './selection/PivotGesture';
+import { frameMiddle, pivotKind, pivotSnapPoints } from '../selection/pivot';
 import { MIN_DRAG_PX } from './DragCreateTool';
 import { isOutlineShape } from '../path/vertexSource';
 
@@ -72,8 +74,24 @@ function smartGuidesEqual(a: SmartGuide[], b: SmartGuide[]): boolean {
 const HIT_GRACE_PX = 5;
 /** The marquee's: it touches a shape where it's drawn, give or take a pixel. */
 const MARQUEE_GRACE_PX = 1;
+/** How near the pivot's ring a press takes hold of it, in screen pixels (T7.4). */
+const PIVOT_HIT_PX = 6;
+/**
+ * A layer smaller than this on screen (either way) is moved from anywhere:
+ * its pivot would take up most of it. Zoomed in, its pivot can be dragged.
+ */
+const PIVOT_MIN_FRAME_PX = 24;
+/** How near a corner, side middle or the middle a dragged pivot snaps to it, in screen pixels. */
+const PIVOT_SNAP_PX = 8;
 
-type SelectionMode = 'idle' | 'selecting' | 'moving' | 'marquee' | 'resizing' | 'rotating';
+type SelectionMode =
+  | 'idle'
+  | 'selecting'
+  | 'moving'
+  | 'marquee'
+  | 'resizing'
+  | 'rotating'
+  | 'pivoting';
 
 // ============================================================================
 // SelectionTool Class
@@ -142,6 +160,31 @@ export class SelectionTool extends BaseTool {
     // First, check if clicking on a transform handle (if there's a selection)
     // Skip transform handle check on double-click — double-click should enter group/text edit
     const selectedIds = this.context.getSelectedIds();
+    // The pivot's ring, before the handles: a drag moves it, a double-click
+    // puts it back in the middle (T7.4)
+    const pivot = this.pivotUnder(selectedIds, screenPos);
+    // (A double-click on one not placed is a double-click on the layer)
+    const placed = pivot ? !!this.context.sceneGraph.getNode(pivot.id)?.pivotPlaced : false;
+    if (pivot && (event.clickCount !== 2 || placed)) {
+      if (event.clickCount === 2) {
+        this.beginChange();
+        if (this.context.setPivot?.(pivot.id, frameMiddle(pivot.frame), false)) this.endChange();
+        else this.revertBegunChange();
+        return;
+      }
+      this.beginGesture(
+        'pivoting',
+        new PivotGesture(
+          this.context,
+          pivot.id,
+          pivot.at,
+          worldPos,
+          pivotSnapPoints(pivot.frame),
+          this.screenPx(PIVOT_SNAP_PX)
+        )
+      );
+      return;
+    }
     if (selectedIds.size > 0 && event.clickCount !== 2) {
       const displayResult = this.frameOf(selectedIds);
 
@@ -178,7 +221,8 @@ export class SelectionTool extends BaseTool {
               rotation,
               worldPos,
               this.resizeSnap(resized),
-              (guides) => this.publishSmartGuides(guides)
+              (guides) => this.publishSmartGuides(guides),
+              this.placedPivotOf(resized)
             )
           );
           return;
@@ -324,7 +368,10 @@ export class SelectionTool extends BaseTool {
       !this.draggedFrom(this.startPoint, event.screenPosition)
         ? this.pointsOnRelease
         : null;
-    if (this.gesture) {
+    if (this.gesture instanceof PivotGesture) {
+      // Its change comes at the release: one the app won't make takes no step
+      if (!this.gesture.commit()) this.revertBegunChange();
+    } else if (this.gesture) {
       // Only a gesture that moved tells the app: a click without a move
       // never reparents or keys
       this.gesture.commit();
@@ -1020,6 +1067,10 @@ export class SelectionTool extends BaseTool {
       this.currentCursor = 'default';
       return false;
     }
+    if (this.pivotUnder(selectedIds, screenPos)) {
+      this.currentCursor = 'move';
+      return true;
+    }
 
     const displayResult = this.frameOf(selectedIds);
 
@@ -1051,10 +1102,53 @@ export class SelectionTool extends BaseTool {
    */
   getRotationPivot(): Vector2 | null {
     if (this.gesture instanceof RotateGesture) return { ...this.gesture.pivot };
+    if (this.gesture instanceof PivotGesture) return { ...this.gesture.at };
     const selectedIds = this.context.getSelectedIds();
     if (selectedIds.size === 0) return null;
     this.selectionManager.setSymbolDefinitions(this.context.getSymbolDefinitions?.() ?? []);
     return this.rotationPivotOf(this.turningIds(selectedIds));
+  }
+
+  /**
+   * Where the pivot being dragged is now (T7.4), the same object until it
+   * moves again; null when none is (before its first move, too).
+   */
+  getPivotDrag(): Readonly<Vector2> | null {
+    return this.gesture instanceof PivotGesture && this.gesture.changed ? this.gesture.at : null;
+  }
+
+  /**
+   * The pivot whose ring is under the pointer: one layer selected whose
+   * pivot can move (selection/pivot.ts), the ring within PIVOT_HIT_PX.
+   */
+  private pivotUnder(
+    selectedIds: Set<string>,
+    screenPos: Vector2
+  ): { id: string; at: Vector2; frame: SelectionFrame } | null {
+    if (!this.context.setPivot || selectedIds.size !== 1) return null;
+    const ids = this.turningIds(selectedIds);
+    const id = ids[0];
+    const node = id !== undefined ? this.context.sceneGraph.getNode(id) : undefined;
+    if (!node || ids.length !== 1 || !pivotKind(node, this.context.sceneGraph)) return null;
+    const frame = this.frameOf(ids);
+    if (!frame) return null;
+    this.selectionManager.setSymbolDefinitions(this.context.getSymbolDefinitions?.() ?? []);
+    const zoom = this.context.camera.zoom;
+    const { width, height } = frame.bounds.rect;
+    if (Math.min(width, height) * zoom < PIVOT_MIN_FRAME_PX) return null;
+    const at = this.selectionManager.getRotationPivot(ids, this.context.sceneGraph, frame);
+    const onScreen = this.context.camera.worldToScreen(at);
+    if (vec2.distance(onScreen, screenPos) > PIVOT_HIT_PX) return null;
+    return { id: node.id, at, frame };
+  }
+
+  /** One layer's pivot placed by hand, which an Alt-resize goes about (T7.4); else null. */
+  private placedPivotOf(ids: string[]): Vector2 | null {
+    if (ids.length !== 1) return null;
+    const id = ids[0]!;
+    if (!this.context.sceneGraph.getNode(id)?.pivotPlaced) return null;
+    const m = this.context.sceneGraph.getWorldTransform(id);
+    return { x: m.tx, y: m.ty };
   }
 
   /** The selected layers the rotate handle turns: the movable ones, artboards left out. */

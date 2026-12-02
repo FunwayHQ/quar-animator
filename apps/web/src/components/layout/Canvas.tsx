@@ -21,7 +21,13 @@ import { deleteKeyTarget } from '../canvas/deleteKeyTarget';
 import { ArtboardOverlay } from '../canvas/ArtboardOverlay';
 import { SequenceBadgesOverlay } from '../canvas/SequenceBadgesOverlay';
 import { GuideOverlay } from '../canvas/GuideOverlay';
-import { ToolMarquee, ToolPenPath, ToolPoints, ToolSmartGuides } from '../canvas/ToolOverlays';
+import {
+  ToolMarquee,
+  ToolPenPath,
+  ToolPivotDrag,
+  ToolPoints,
+  ToolSmartGuides,
+} from '../canvas/ToolOverlays';
 import { HoverOutline } from '../canvas/HoverOutline';
 import { useHoveredLayer } from '../../stores/hoveredLayer';
 import { WeightPaintOverlay } from '../canvas/WeightPaintOverlay';
@@ -200,6 +206,8 @@ export function Canvas({
   // canvas reads only whether Direct Selection shows points
   toolOverlayRef.current = toolOverlay;
   const pointsTool = useToolOverlay(toolOverlay, (state) => state.pointsTool);
+  // Whether a pivot is being dragged: only its start and end redraw the canvas
+  const pivotDragging = useToolOverlay(toolOverlay, (state) => state.pivotDrag !== null);
   const pointsShown = useToolOverlay(
     toolOverlay,
     (state) => state.pointsTool && (state.pointPaths.length > 0 || state.pointImages.length > 0)
@@ -697,13 +705,19 @@ export function Canvas({
           handles={pointsTool || activeTool === 'pen' ? [] : selectionOverlay.handles}
           rotation={selectionOverlay.rotation}
           unseen={selectionOverlay.unseen}
-          pivot={selectionOverlay.pivot}
+          // A pivot being dragged is drawn by ToolPivotDrag, as it moves
+          pivot={pivotDragging ? null : selectionOverlay.pivot}
           onHandlePointerDown={
             pointsTool || activeTool === 'pen' ? undefined : handleOverlayPointerDown
           }
         />
       )}
       <ToolMarquee
+        overlay={toolOverlay}
+        camera={cameraRef.current}
+        className={styles.marqueeOverlay}
+      />
+      <ToolPivotDrag
         overlay={toolOverlay}
         camera={cameraRef.current}
         className={styles.marqueeOverlay}

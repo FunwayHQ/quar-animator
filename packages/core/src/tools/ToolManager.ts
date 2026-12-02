@@ -73,6 +73,8 @@ export interface ToolManagerOptions {
   setEnteredGroupId?: (id: string | null) => void;
   onEnterTextEdit?: (nodeId: string, created?: boolean) => void;
   convertShapeToPath?: (nodeId: string) => string | null;
+  /** Move a layer's pivot, keeping it in place (T7.4). */
+  setPivot?: (nodeId: string, world: Vector2, placed: boolean) => boolean;
   getTessellatedVertices?: (nodeId: string) => Float32Array | null;
   /** A bound node's vertices as its bones pose them, in world space */
   getDeformedVertices?: (nodeId: string) => Float32Array | null;
@@ -334,6 +336,7 @@ export class ToolManager {
       setEnteredGroupId: options.setEnteredGroupId,
       onEnterTextEdit: options.onEnterTextEdit,
       convertShapeToPath: options.convertShapeToPath,
+      setPivot: options.setPivot,
       getTessellatedVertices: options.getTessellatedVertices,
       getDeformedVertices: options.getDeformedVertices,
       isHiddenOnCanvas: options.isHiddenOnCanvas,
